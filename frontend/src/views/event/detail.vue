@@ -8,7 +8,7 @@
             <el-button v-if="eventData.id" type="primary" plain @click="showProjects">查看项目</el-button>
             <el-button v-if="userStore.isStudent && [3, 4].includes(eventData.status)" type="primary" plain
               @click="router.push({ name: 'StudentResults', query: { tab: 'published', eventId: eventData.id } })">查看公示</el-button>
-            <el-button @click="goBack">返回列表</el-button>
+            <el-button @click="goBack">{{ previousPage === 'Schedules' ? '返回赛程' : '返回列表' }}</el-button>
           </div>
         </div>
       </template>
@@ -115,6 +115,7 @@
             <p>地点：{{ item.location || '-' }}</p>
             <p v-if="item.groupNo">分组：{{ item.groupNo }}</p>
             <p>状态：<el-tag :type="getScheduleStatusType(item.status)">{{ scheduleStatusName(item.status) }}</el-tag></p>
+            <StudentScheduleAction v-if="userStore.isStudent" :schedule="item" :publication="publicationFor(item)" />
           </el-card>
         </el-timeline-item>
       </el-timeline>
@@ -185,10 +186,18 @@ import { ElMessage, FormInstance, FormRules } from 'element-plus'
 import dayjs from 'dayjs'
 import { useUserStore } from '@/stores/user'
 import { get, post } from '@/utils/request'
+import StudentScheduleAction from '@/views/schedule/StudentScheduleAction.vue'
+import { useProjectPublication } from '@/views/schedule/useProjectPublication'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const publicationFor = useProjectPublication()
+const previousPage = computed(() => {
+  if (route.name !== 'EventDetail') return undefined
+  const back = router.options.history.state.back
+  return typeof back === 'string' ? router.resolve(back).name : undefined
+})
 
 const loading = ref(false)
 const eventData = ref<any>({})
@@ -300,8 +309,7 @@ async function loadEventDetail() {
 }
 
 function goBack() {
-  const previous = router.options.history.state.back
-  if (typeof previous === 'string' && router.resolve(previous).name === 'Events') {
+  if (previousPage.value === 'Events' || previousPage.value === 'Schedules') {
     router.back()
   } else {
     router.push({ name: 'Events' })

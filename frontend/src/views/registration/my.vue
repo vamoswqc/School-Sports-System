@@ -5,65 +5,56 @@
         <span>我的报名</span>
       </template>
 
-      <!-- 搜索表单 -->
-      <el-form :inline="true" class="search-form" @submit.prevent="search">
-        <el-form-item label="赛事">
-          <el-select v-model="filters.eventId" class="event-filter" placeholder="全部赛事" clearable filterable>
-            <el-option v-for="event in eventOptions" :key="event.id" :label="event.name" :value="event.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="filters.status" class="status-filter" placeholder="全部状态" clearable>
-            <el-option label="待审核" value="PENDING" />
-            <el-option label="已通过" value="APPROVED" />
-            <el-option label="已拒绝" value="REJECTED" />
-            <el-option label="已取消" value="CANCELLED" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
-          <el-button :disabled="loading" @click="resetQuery">重置</el-button>
-        </el-form-item>
-      </el-form>
+      <div class="registration-filters">
+        <el-select v-model="eventId" class="event-filter" aria-label="赛事" placeholder="全部赛事" clearable filterable>
+          <el-option v-for="event in eventOptions" :key="event.id" :label="event.name" :value="event.id" />
+        </el-select>
+        <el-button :loading="loading" @click="loadData">刷新</el-button>
+      </div>
 
-      <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" :empty-text="emptyText" border stripe>
-        <el-table-column prop="eventName" label="赛事名称" min-width="150" />
-        <el-table-column prop="sportItemName" label="运动项目" width="140" />
-        <el-table-column label="个人 / 团队" min-width="180">
-          <template #default="{ row }">
-            <span>{{ row.teamName ? row.teamName + ' · ' + row.teamSize + '人' : '个人' }}</span>
-            <div v-if="row.teamName" style="font-size: 12px">{{ row.memberNames?.join('、') }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="statusName" label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">{{ row.statusName }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="createTime" label="报名时间" width="160" />
-        <el-table-column label="操作" min-width="170">
-          <template #default="{ row }">
-            <el-button type="primary" link @click="details = row">报名详情</el-button>
-            <el-button v-if="[2, 3, 4].includes(row.eventStatus)" type="primary" link @click="handleViewEvent(row)">查看赛事</el-button>
-            <el-button 
-              v-if="row.status === 'PENDING' && [2, 3].includes(row.eventStatus) && row.userId === userStore.userInfo?.userId"
-              type="danger" 
-              link 
-              @click="handleCancel(row)"
-            >取消报名</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <div class="status-filters" role="group" aria-label="报名状态">
+        <el-button v-for="option in statusOptions" :key="option.value"
+          :type="status === option.value ? 'primary' : 'default'" :aria-pressed="status === option.value"
+          @click="status = option.value">{{ option.label }} {{ statusCounts[option.value] }}</el-button>
+      </div>
+
+      <div class="registration-results" v-loading="loading">
+        <el-empty v-if="!loading && (loadFailed || !total)" :description="emptyText" />
+        <ul v-if="!loadFailed && total" class="registration-list" aria-label="报名记录">
+          <li v-for="row in pageRecords" :key="row.id" class="registration-entry">
+            <div class="registration-heading">
+              <h3>{{ row.sportItemName || '运动项目' }}</h3>
+              <el-tag :type="getStatusType(row.status)">{{ row.statusName }}</el-tag>
+            </div>
+            <p class="registration-event">{{ row.eventName || '—' }}</p>
+            <p class="registration-participant">
+              {{ row.teamName ? row.teamName + ' · ' + row.teamSize + ' 人 · ' + teamRole(row) : '个人报名' }}
+            </p>
+            <div class="registration-footer">
+              <span class="registration-time">报名时间 {{ row.createTime?.slice(0, 16) || '—' }}</span>
+              <div class="registration-actions">
+                <el-button type="primary" link @click="details = row">报名详情</el-button>
+                <el-button v-if="[2, 3, 4].includes(row.eventStatus)" type="primary" link
+                  @click="handleViewEvent(row)">查看赛事</el-button>
+                <el-button
+                  v-if="row.status === 'PENDING' && [2, 3].includes(row.eventStatus) && row.userId === userStore.userInfo?.userId"
+                  type="danger" link @click="handleCancel(row)">取消报名</el-button>
+              </div>
+            </div>
+          </li>
+        </ul>
+      </div>
 
       <!-- 分页 -->
       <el-pagination
-        class="mt-20"
+        v-if="!loadFailed && total > 0"
+        class="mt-20 registration-pagination"
         v-model:current-page="queryParams.current"
         v-model:page-size="queryParams.size"
         :page-sizes="[10, 20, 50, 100]"
         :total="total"
-        layout="total, sizes, prev, pager, next, jumper"
+        :pager-count="5"
+        layout="total, sizes, prev, pager, next"
       />
     </el-card>
 
@@ -71,6 +62,13 @@
       <el-descriptions v-if="details" :column="1" border>
         <el-descriptions-item label="赛事">{{ details.eventName || '—' }}</el-descriptions-item>
         <el-descriptions-item label="项目">{{ details.sportItemName || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="参赛形式">
+          {{ details.teamName ? '团队 · ' + teamRole(details) : '个人' }}
+        </el-descriptions-item>
+        <template v-if="details.teamName">
+          <el-descriptions-item label="队伍">{{ details.teamName }} · {{ details.teamSize }} 人</el-descriptions-item>
+          <el-descriptions-item label="队员名单">{{ details.memberNames?.join('、') || '—' }}</el-descriptions-item>
+        </template>
         <el-descriptions-item label="状态">{{ details.statusName }}</el-descriptions-item>
         <el-descriptions-item label="报名时间">{{ details.createTime || '—' }}</el-descriptions-item>
         <el-descriptions-item label="审核时间">{{ details.auditTime || '—' }}</el-descriptions-item>
@@ -81,7 +79,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -111,25 +109,44 @@ interface Registration {
 const records = ref<Registration[]>([])
 const details = ref<Registration | null>(null)
 const loadFailed = ref(false)
-const filters = reactive({ eventId: undefined as number | undefined, status: '' })
-const appliedFilters = ref({ ...filters })
+const statusOptions = [
+  { value: '', label: '全部' },
+  { value: 'PENDING', label: '待审核' },
+  { value: 'APPROVED', label: '已通过' },
+  { value: 'REJECTED', label: '已拒绝' },
+  { value: 'CANCELLED', label: '已取消' }
+] as const
+const eventId = ref<number>()
+const status = ref<typeof statusOptions[number]['value']>('')
 const queryParams = reactive({ current: 1, size: 10 })
 const eventOptions = computed(() => Array.from(
   new Map(records.value.map(row => [row.eventId, row.eventName || '赛事 #' + row.eventId])),
   ([id, name]) => ({ id, name })
 ))
-const filtered = computed(() => records.value.filter(row =>
-  (!appliedFilters.value.eventId || row.eventId === appliedFilters.value.eventId) &&
-  (!appliedFilters.value.status || row.status === appliedFilters.value.status)
-))
+const eventRecords = computed(() => eventId.value
+  ? records.value.filter(row => row.eventId === eventId.value)
+  : records.value)
+const statusCounts = computed(() => {
+  const counts: Record<string, number> = { PENDING: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0 }
+  for (const row of eventRecords.value) counts[row.status] = (counts[row.status] || 0) + 1
+  counts[''] = eventRecords.value.length
+  return counts
+})
+const filtered = computed(() => status.value
+  ? eventRecords.value.filter(row => row.status === status.value)
+  : eventRecords.value)
 const total = computed(() => filtered.value.length)
 const emptyText = computed(() => {
-  if (loadFailed.value) return '报名记录加载失败，请重新查询'
-  return appliedFilters.value.eventId || appliedFilters.value.status ? '没有符合条件的报名记录' : '暂无报名记录'
+  if (loadFailed.value) return '报名记录加载失败，请刷新重试'
+  return eventId.value || status.value ? '没有符合条件的报名记录' : '暂无报名记录'
 })
-const tableData = computed(() => {
+const pageRecords = computed(() => {
   const offset = (queryParams.current - 1) * queryParams.size
   return filtered.value.slice(offset, offset + queryParams.size)
+})
+
+watch([eventId, status, () => queryParams.size], () => {
+  queryParams.current = 1
 })
 
 onMounted(() => {
@@ -137,6 +154,7 @@ onMounted(() => {
 })
 
 async function loadData() {
+  if (loading.value) return
   loading.value = true
   try {
     const res = await get<Registration[]>('/registrations/my')
@@ -144,33 +162,25 @@ async function loadData() {
     loadFailed.value = false
     queryParams.current = Math.min(queryParams.current, Math.max(1, Math.ceil(total.value / queryParams.size)))
   } catch {
+    records.value = []
     loadFailed.value = true
   } finally {
     loading.value = false
   }
 }
 
-function search() {
-  if (loading.value) return
-  appliedFilters.value = { ...filters }
-  queryParams.current = 1
-  void loadData()
+function teamRole(row: Registration) {
+  return row.userId === userStore.userInfo?.userId ? '我是队长' : '我是队员'
 }
 
-function resetQuery() {
-  filters.eventId = undefined
-  filters.status = ''
-  search()
-}
-
-function getStatusType(status: string): any {
-  const map: Record<string, string> = {
+function getStatusType(status: string) {
+  const map = {
     PENDING: 'warning',
     APPROVED: 'success',
     REJECTED: 'danger',
     CANCELLED: 'info'
-  }
-  return map[status] || 'info'
+  } as const
+  return map[status as keyof typeof map] || 'info'
 }
 
 function handleViewEvent(row: Registration) {
@@ -190,11 +200,81 @@ async function handleCancel(row: Registration) {
 </script>
 
 <style scoped>
-.event-filter {
-  width: min(260px, 45vw);
+.registration-filters,
+.status-filters,
+.registration-heading,
+.registration-footer,
+.registration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
-.status-filter {
-  width: 132px;
+.registration-filters,
+.status-filters {
+  margin-bottom: 14px;
+}
+
+.status-filters .el-button + .el-button,
+.registration-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.event-filter {
+  width: min(300px, 100%);
+}
+
+.registration-results {
+  min-height: 100px;
+}
+
+.registration-list {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.registration-entry {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.registration-heading,
+.registration-footer {
+  justify-content: space-between;
+}
+
+.registration-heading h3 {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+}
+
+.registration-event,
+.registration-participant {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+
+.registration-event,
+.registration-time {
+  color: var(--el-text-color-secondary);
+}
+
+.registration-footer {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.registration-pagination {
+  flex-wrap: wrap;
+  row-gap: 8px;
 }
 </style>

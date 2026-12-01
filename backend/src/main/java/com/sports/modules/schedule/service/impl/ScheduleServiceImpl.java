@@ -90,6 +90,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
             SportItem sportItem = sportItemService.getById(schedule.getSportItemId());
             if (sportItem != null) {
                 vo.setSportItemName(sportItem.getName());
+                vo.setProjectActive(Integer.valueOf(1).equals(sportItem.getStatus()));
             }
         }
 

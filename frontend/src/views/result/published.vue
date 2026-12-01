@@ -1,6 +1,7 @@
 <template>
   <section v-loading="loadingCatalog" aria-label="公示成绩">
     <div v-if="linkedProject" class="board-toolbar">
+      <el-button v-if="scheduleOrigin" @click="router.back()">{{ scheduleOrigin }}</el-button>
       <el-button @click="backToOverview">返回公示概览</el-button>
       <el-button :loading="loadingCatalog" @click="refreshCatalog">刷新</el-button>
     </div>
@@ -94,6 +95,9 @@ interface PersonalPlacement {
 
 const route = useRoute()
 const router = useRouter()
+const previousPath = router.options.history.state.back
+const previousPage = typeof previousPath === 'string' ? router.resolve(previousPath).name : undefined
+const scheduleOrigin = previousPage === 'Schedules' ? '返回赛程' : previousPage === 'EventDetail' ? '返回赛事' : ''
 const linkedEvent = Number(route.query.eventId) || undefined
 const linkedProject = Number(route.query.sportItemId) || undefined
 const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')

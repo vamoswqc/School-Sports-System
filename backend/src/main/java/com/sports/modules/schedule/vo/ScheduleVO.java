@@ -39,6 +39,8 @@ public class ScheduleVO {
      */
     private String sportItemName;
 
+    private boolean projectActive;
+
     /**
      * 赛程名称
      */
