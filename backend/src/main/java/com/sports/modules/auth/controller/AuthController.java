@@ -10,6 +10,8 @@ import com.sports.modules.auth.vo.LoginVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import com.sports.security.service.LoginRetryLimit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,11 +27,13 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final LoginRetryLimit loginRetryLimit;
 
     @Operation(summary = "登录")
     @PostMapping("/login")
-    public Result<LoginVO> login(@Valid @RequestBody LoginDTO loginDTO) {
-        LoginVO loginVO = authService.login(loginDTO);
+    public Result<LoginVO> login(@Valid @RequestBody LoginDTO loginDTO, HttpServletRequest request) {
+        LoginVO loginVO = loginRetryLimit.authenticate(request.getRemoteAddr(), loginDTO.getUsername(),
+                () -> authService.login(loginDTO));
         return Result.success(loginVO);
     }
 
@@ -49,14 +53,14 @@ public class AuthController {
 
     @Operation(summary = "修改个人资料")
     @PutMapping("/profile")
-    public Result<Void> updateProfile(@RequestBody ProfileDTO profileDTO) {
+    public Result<Void> updateProfile(@Valid @RequestBody ProfileDTO profileDTO) {
         authService.updateProfile(profileDTO);
         return Result.success();
     }
 
     @Operation(summary = "修改密码")
     @PostMapping({"/password", "/change-password"})
-    public Result<Void> changePassword(@RequestBody ChangePasswordDTO dto) {
+    public Result<Void> changePassword(@Valid @RequestBody ChangePasswordDTO dto) {
         authService.changePassword(dto.getOldPassword(), dto.getNewPassword(), dto.getConfirmPassword());
         return Result.success();
     }

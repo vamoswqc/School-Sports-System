@@ -1,6 +1,8 @@
 package com.sports.modules.system.dto;
 
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -24,7 +26,7 @@ public class UserDTO {
     /**
      * 密码
      */
-    @Size(min = 6, max = 20, message = "密码长度为6-20个字符")
+    @Pattern(regexp = "^(?:.{6,20})?$", message = "密码长度为6-20个字符")
     private String password;
 
     /**
@@ -38,7 +40,7 @@ public class UserDTO {
      * 角色
      */
     @NotBlank(message = "角色不能为空")
-    @Pattern(regexp = "^(ADMIN|TEACHER|STUDENT)$", message = "角色只能是ADMIN、TEACHER或STUDENT")
+    @Pattern(regexp = "^(ADMIN|EVENT_ADMIN|TEACHER|STUDENT)$", message = "请选择有效的用户角色")
     private String role;
 
     /**
@@ -62,7 +64,7 @@ public class UserDTO {
     /**
      * 手机号
      */
-    @Pattern(regexp = "^1[3-9]\\d{9}$", message = "手机号格式不正确")
+    @Pattern(regexp = "^(?:$|1[3-9]\\d{9})$", message = "手机号格式不正确")
     private String phone;
 
     /**
@@ -74,7 +76,7 @@ public class UserDTO {
     /**
      * 性别
      */
-    @Pattern(regexp = "^[MF]$", message = "性别只能是M或F")
+    @Pattern(regexp = "^[MF]?$", message = "性别只能是M或F")
     private String gender;
 
     /**
@@ -85,5 +87,7 @@ public class UserDTO {
     /**
      * 状态
      */
+    @Min(0)
+    @Max(1)
     private Integer status;
 }

@@ -21,6 +21,8 @@ public interface SportMatchService extends IService<SportMatch> {
     /**
      * 新增对阵（自动判定胜者）
      */
+    int generateMatches(Long scheduleId);
+
     void saveMatch(SportMatch match);
 
     /**

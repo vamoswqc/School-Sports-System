@@ -35,4 +35,13 @@ public class ResultImportRow {
 
     @ExcelProperty("备注")
     private String remark;
+
+    @ExcelProperty("成绩状态")
+    private String resultStatus;
+
+    @ExcelProperty("胜负(1胜0负)")
+    private Integer isWin;
+
+    @ExcelProperty("比分或成绩说明")
+    private String scoreText;
 }

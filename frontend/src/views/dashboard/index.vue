@@ -31,7 +31,7 @@
           </div>
           <div class="stat-info">
             <div class="stat-value">{{ stats.totalRegistrations }}</div>
-            <div class="stat-label">报名总数</div>
+            <div class="stat-label">{{ userStore.isStudent ? '我的报名' : '报名总数' }}</div>
           </div>
         </el-card>
       </el-col>
@@ -50,7 +50,7 @@
 
     <!-- 图表区域 -->
     <el-row :gutter="20" class="chart-row">
-      <el-col :span="12">
+      <el-col v-if="!userStore.isStudent" :span="12">
         <el-card shadow="hover">
           <template #header>
             <span>赛事报名人数 Top10</span>
@@ -78,21 +78,21 @@
           <div class="entry-list">
             <div class="entry-item" @click="router.push('/events')">
               <el-icon><Trophy /></el-icon>
-              <span>赛事管理</span>
+              <span>{{ userStore.isStudent ? '赛事浏览' : '赛事管理' }}</span>
             </div>
-            <div class="entry-item" @click="router.push('/registrations')">
+            <div class="entry-item" @click="router.push(userStore.isStudent ? '/my-registrations' : '/registrations')">
               <el-icon><Document /></el-icon>
-              <span>报名管理</span>
+              <span>{{ userStore.isStudent ? '我的报名' : '报名管理' }}</span>
             </div>
             <div class="entry-item" @click="router.push('/schedules')">
               <el-icon><Calendar /></el-icon>
               <span>赛程安排</span>
             </div>
-            <div class="entry-item" @click="router.push('/results')">
+            <div class="entry-item" @click="router.push(userStore.isStudent ? '/result-query' : '/results')">
               <el-icon><Medal /></el-icon>
-              <span>成绩管理</span>
+              <span>{{ userStore.isStudent ? '成绩查询' : '成绩管理' }}</span>
             </div>
-            <div class="entry-item" @click="router.push('/statistics')">
+            <div v-if="!userStore.isStudent" class="entry-item" @click="router.push('/statistics')">
               <el-icon><DataAnalysis /></el-icon>
               <span>统计分析</span>
             </div>
@@ -105,11 +105,13 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
+import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { get } from '@/utils/request'
 
 const router = useRouter()
+const userStore = useUserStore()
 
 const stats = ref({
   totalEvents: 0,
@@ -154,7 +156,7 @@ async function loadStats() {
 
 async function loadCharts() {
   // 报名人数 Top10 图表
-  if (registrationChartRef.value) {
+  if (!userStore.isStudent && registrationChartRef.value) {
     registrationChart = echarts.init(registrationChartRef.value)
     try {
       const res = await get('/statistics/registration-top')

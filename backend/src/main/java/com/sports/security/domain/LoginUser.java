@@ -8,7 +8,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
-import java.util.Collections;
+import java.util.List;
 
 /**
  * 登录用户信息
@@ -52,9 +52,17 @@ public class LoginUser implements UserDetails {
      */
     private Integer status;
 
+    private String department;
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role));
+        if ("EVENT_ADMIN".equals(role)) {
+            return List.of(new SimpleGrantedAuthority("ROLE_EVENT_ADMIN"), new SimpleGrantedAuthority("ROLE_ADMIN"));
+        }
+        if ("ADMIN".equals(role)) {
+            return List.of(new SimpleGrantedAuthority("ROLE_ADMIN"), new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"));
+        }
+        return List.of(new SimpleGrantedAuthority("ROLE_" + role));
     }
 
     @Override

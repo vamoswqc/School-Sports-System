@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.sports.modules.result.entity.CompetitionResult;
 import com.sports.modules.result.vo.CompetitionResultVO;
+import com.sports.modules.result.vo.PublishedResultVO;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -19,12 +20,12 @@ public interface CompetitionResultService extends IService<CompetitionResult> {
     /**
      * 分页查询成绩
      */
-    IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId, Long userId);
+    IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId, Long userId, Boolean published);
 
     /**
      * 分页查询成绩（返回VO）
      */
-    IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId, Long userId);
+    IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId, Long userId, Boolean published);
 
     /**
      * 根据赛事和项目获取成绩排名
@@ -60,6 +61,16 @@ public interface CompetitionResultService extends IService<CompetitionResult> {
      * 删除成绩（并重算名次）
      */
     void deleteResult(Long id);
+
+    void changePublication(Long id, boolean published);
+
+    void changeProjectPublication(Long eventId, Long sportItemId, boolean published);
+
+    PublishedResultVO.Preview previewPublication(int current, int size, Long eventId, Long sportItemId);
+
+    List<PublishedResultVO.Project> listPublishedProjects();
+
+    IPage<PublishedResultVO> pagePublishedResults(int current, int size, Long eventId, Long sportItemId, Long viewerId);
 
     /**
      * 按项目成绩类型与排序规则重算名次

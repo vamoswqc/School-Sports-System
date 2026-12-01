@@ -80,6 +80,29 @@ public class EventController {
         return Result.success("取消成功", null);
     }
 
+    public record BatchStatus(List<Long> ids, String action) {}
+
+    @PostMapping("/batch-status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Result<Void> batchStatus(@RequestBody BatchStatus request) {
+        eventService.batchChangeStatus(request.ids(), request.action());
+        return Result.success();
+    }
+
+    @PostMapping("/{id}/start")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Result<Void> start(@PathVariable Long id) {
+        eventService.startEvent(id);
+        return Result.success();
+    }
+
+    @PostMapping("/{id}/finish")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Result<Void> finish(@PathVariable Long id) {
+        eventService.finishEvent(id);
+        return Result.success();
+    }
+
     @Operation(summary = "获取可报名的赛事列表")
     @GetMapping("/available")
     public Result<List<EventVO>> getAvailableEvents() {

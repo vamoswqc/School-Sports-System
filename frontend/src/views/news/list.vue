@@ -96,7 +96,21 @@
           </el-select>
         </el-form-item>
         <el-form-item label="内容" prop="content">
-          <el-input v-model="formData.content" type="textarea" :rows="10" placeholder="请输入内容" />
+          <div style="width: 100%">
+            <el-button-group class="mb-10">
+              <el-button size="small" @click="formatContent('heading')">小标题</el-button>
+              <el-button size="small" @click="formatContent('bold')">加粗</el-button>
+              <el-button size="small" @click="formatContent('list')">项目列表</el-button>
+              <el-button size="small" @click="showPreview = !showPreview">{{ showPreview ? '收起预览' : '预览' }}</el-button>
+            </el-button-group>
+            <el-input ref="contentEditor" v-model="formData.content" type="textarea" :rows="10"
+              maxlength="10000" show-word-limit placeholder="请输入内容，可选中文字后设置格式" />
+            <NewsBody v-if="showPreview" :content="formData.content" class="mt-10" />
+          </div>
+        </el-form-item>
+        <el-form-item label="发布时间" prop="publishTime">
+          <el-date-picker v-model="formData.publishTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
+            placeholder="留空则发布后立即显示" :clearable="false" />
         </el-form-item>
         <el-form-item label="置顶" prop="isTop">
           <el-switch v-model="formData.isTop" :active-value="1" :inactive-value="0" />
@@ -112,26 +126,27 @@
     <el-dialog v-model="detailDialogVisible" :title="currentNews.title" width="800px">
       <div class="news-detail">
         <div class="news-meta">
-          <span>作者：{{ currentNews.authorName }}</span>
+          <span v-if="currentNews.authorName">作者：{{ currentNews.authorName }}</span>
           <span>发布时间：{{ currentNews.publishTime }}</span>
           <span>浏览量：{{ currentNews.viewCount }}</span>
         </div>
         <el-divider />
-        <div class="news-content" v-html="currentNews.content"></div>
+        <NewsBody :content="currentNews.content" />
       </div>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import NewsBody from './NewsBody.vue'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
 
 const userStore = useUserStore()
 
-const isAdmin = computed(() => userStore.userInfo?.role === 'ADMIN')
+const isAdmin = computed(() => userStore.isAdmin)
 
 const loading = ref(false)
 const tableData = ref<any[]>([])
@@ -157,7 +172,8 @@ const formData = reactive({
   type: '',
   eventId: null as number | null,
   content: '',
-  isTop: 0
+  isTop: 0,
+  publishTime: ''
 })
 
 const rules: FormRules = {
@@ -166,7 +182,27 @@ const rules: FormRules = {
   content: [{ required: true, message: '请输入内容', trigger: 'blur' }]
 }
 
+const showPreview = ref(false)
+const contentEditor = ref<{ textarea?: HTMLTextAreaElement }>()
 const detailDialogVisible = ref(false)
+
+function formatContent(format: 'heading' | 'bold' | 'list') {
+  const input = contentEditor.value?.textarea
+  if (!input) return
+  const start = input.selectionStart
+  const end = input.selectionEnd
+  const selected = formData.content.slice(start, end)
+  const marker = format === 'heading' ? '## ' : '- '
+  const prefix = start > 0 && formData.content[start - 1] !== '\n' ? '\n' : ''
+  const formatted = format === 'bold'
+    ? '**' + (selected || '加粗文字') + '**'
+    : prefix + (selected || (format === 'heading' ? '小标题' : '条目')).split('\n').map(line => marker + line).join('\n')
+  formData.content = formData.content.slice(0, start) + formatted + formData.content.slice(end)
+  nextTick(() => {
+    input.focus()
+    input.setSelectionRange(start, start + formatted.length)
+  })
+}
 const currentNews = ref<any>({})
 
 onMounted(() => {
@@ -222,9 +258,10 @@ function getStatusType(status: number): any {
 
 function handleAdd() {
   editingId.value = null
-  dialogTitle.value = '发布资讯'
+  dialogTitle.value = '新增资讯'
+  showPreview.value = false
   Object.assign(formData, {
-    title: '', type: '', eventId: null, content: '', isTop: 0
+    title: '', type: '', eventId: null, content: '', isTop: 0, publishTime: ''
   })
   dialogVisible.value = true
 }
@@ -232,6 +269,7 @@ function handleAdd() {
 function handleEdit(row: any) {
   editingId.value = row.id
   dialogTitle.value = '编辑资讯'
+  showPreview.value = false
   Object.assign(formData, row)
   dialogVisible.value = true
 }
@@ -239,22 +277,22 @@ function handleEdit(row: any) {
 async function handleView(row: any) {
   const res = await get(`/news/${row.id}`)
   if (res.code === 200) {
-    currentNews.value = res.data
+    currentNews.value = { ...row, ...res.data }
     detailDialogVisible.value = true
   }
 }
 
 async function handleSubmit() {
-  if (!formRef.value) return
+  if (!formRef.value || submitLoading.value) return
   await formRef.value.validate(async (valid: boolean) => {
     if (!valid) return
     submitLoading.value = true
     try {
       if (editingId.value) {
-        await put(`/news/${editingId.value}`, formData)
+        await put('/news/' + editingId.value, { ...formData, publishTime: formData.publishTime || null })
         ElMessage.success('更新成功')
       } else {
-        await post('/news', formData)
+        await post('/news', { ...formData, publishTime: formData.publishTime || null })
         ElMessage.success('创建成功')
       }
       dialogVisible.value = false
@@ -302,6 +340,8 @@ async function handleDelete(row: any) {
 }
 
 .news-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   line-height: 1.8;
   font-size: 15px;
 }

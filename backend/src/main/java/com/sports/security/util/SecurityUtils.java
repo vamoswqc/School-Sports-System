@@ -56,7 +56,7 @@ public class SecurityUtils {
      * 判断是否为管理员
      */
     public static boolean isAdmin() {
-        return "ADMIN".equals(getRole());
+        return "ADMIN".equals(getRole()) || "EVENT_ADMIN".equals(getRole());
     }
 
     /**

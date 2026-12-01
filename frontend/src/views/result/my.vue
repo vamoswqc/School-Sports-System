@@ -1,19 +1,20 @@
 <template>
-  <div class="page-container">
-    <el-card shadow="never">
-      <template #header>
-        <span>我的成绩</span>
-      </template>
-
+  <section aria-label="我的成绩">
       <!-- 搜索表单 -->
-      <el-form :inline="true" class="search-form">
+      <el-form :inline="true" class="search-form" @submit.prevent="search">
         <el-form-item label="赛事">
-          <el-select v-model="queryParams.eventId" placeholder="请选择" clearable filterable>
+          <el-select v-model="filters.eventId" class="event-filter" placeholder="全部赛事" clearable filterable
+            @change="filters.sportItemId = undefined">
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
+        <el-form-item label="项目">
+          <el-select v-model="filters.sportItemId" class="project-filter" placeholder="全部项目" clearable filterable>
+            <el-option v-for="item in projectOptions" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+        </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
+          <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
           <el-button @click="resetQuery">重置</el-button>
         </el-form-item>
       </el-form>
@@ -47,24 +48,28 @@
       </el-row>
 
       <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" border stripe>
+      <el-table :data="tableData" v-loading="loading" :empty-text="emptyText" border stripe>
         <el-table-column prop="eventName" label="赛事名称" min-width="150" />
         <el-table-column prop="sportItemName" label="运动项目" width="120" />
-        <el-table-column prop="score" label="成绩" width="100" />
-        <el-table-column prop="unit" label="单位" width="80" />
+        <el-table-column label="成绩" width="130">
+          <template #default="{ row }">
+            {{ scoreLabel(row) }}
+          </template>
+        </el-table-column>
+        <el-table-column v-if="tableData.some(row => row.teamName)" prop="teamName" label="队伍" min-width="140" />
         <el-table-column prop="ranking" label="名次" width="100">
           <template #default="{ row }">
             <el-tag v-if="row.ranking === 1" type="warning" effect="dark">🥇 第1名</el-tag>
             <el-tag v-else-if="row.ranking === 2" effect="dark">🥈 第2名</el-tag>
             <el-tag v-else-if="row.ranking === 3" type="danger" effect="dark">🥉 第3名</el-tag>
-            <span v-else>第{{ row.ranking }}名</span>
+            <span v-else>{{ row.ranking == null ? '—' : '第' + row.ranking + '名' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="points" label="积分" width="80" />
-        <el-table-column prop="recordTime" label="记录时间" width="160" />
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column prop="createTime" label="记录时间" width="160" />
+        <el-table-column label="操作" min-width="185">
           <template #default="{ row }">
-            <el-button type="primary" link @click="handleViewEvent(row)">查看赛事</el-button>
+            <el-button type="primary" link @click="details = row">查看成绩</el-button>
+            <el-button type="primary" link @click="viewLeaderboard(row)">查看项目榜单</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -77,29 +82,84 @@
         :page-sizes="[10, 20, 50, 100]"
         :total="total"
         layout="total, sizes, prev, pager, next, jumper"
-        @size-change="loadData"
-        @current-change="loadData"
       />
-    </el-card>
-  </div>
+    <el-dialog :model-value="!!details" title="成绩详情" width="560px" @close="details = null">
+      <el-descriptions v-if="details" :column="2" border>
+        <el-descriptions-item label="赛事">{{ details.eventName || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="项目">{{ details.sportItemName || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="成绩">{{ scoreLabel(details) }}</el-descriptions-item>
+        <el-descriptions-item label="名次">{{ details.ranking ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="积分">{{ details.points ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="记录时间">{{ details.createTime || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="details.teamName" label="队伍" :span="2">{{ details.teamName }} · {{ details.memberNames?.join('、') }}</el-descriptions-item>
+        <el-descriptions-item v-if="details.scoreText" label="成绩说明" :span="2">{{ details.scoreText }}</el-descriptions-item>
+        <el-descriptions-item label="备注" :span="2">{{ details.remark || '—' }}</el-descriptions-item>
+      </el-descriptions>
+      <template #footer>
+        <el-button v-if="details" type="primary" @click="handleViewEvent(details)">查看赛事</el-button>
+      </template>
+    </el-dialog>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { get } from '@/utils/request'
 
 const router = useRouter()
+const statusNames: Record<string, string> = { NORMAL: '正常', DNS: '未出赛', DNF: '未完成', DSQ: '取消资格' }
+
+interface PersonalResult {
+  id: number
+  eventId: number
+  eventName: string
+  sportItemId: number
+  sportItemName: string
+  resultStatus: string
+  score: number | null
+  unit?: string
+  ranking: number | null
+  points?: number
+  createTime?: string
+  teamName?: string
+  memberNames?: string[]
+  scoreText?: string
+  remark?: string
+}
 
 const loading = ref(false)
-const tableData = ref<any[]>([])
-const total = ref(0)
-const eventOptions = ref<any[]>([])
+const records = ref<PersonalResult[]>([])
+const details = ref<PersonalResult | null>(null)
+const failed = ref(false)
+const filters = reactive({ eventId: undefined as number | undefined, sportItemId: undefined as number | undefined })
+const appliedFilters = ref({ ...filters })
+const eventOptions = computed(() => Array.from(
+  new Map(records.value.map(row => [row.eventId, row.eventName])),
+  ([id, name]) => ({ id, name })
+))
+const projectOptions = computed(() => Array.from(
+  new Map(records.value.filter(row => !filters.eventId || row.eventId === filters.eventId)
+    .map(row => [row.sportItemId, row.sportItemName])),
+  ([id, name]) => ({ id, name })
+))
 
 const queryParams = reactive({
   current: 1,
-  size: 10,
-  eventId: null as number | null
+  size: 10
+})
+const filtered = computed(() => records.value.filter(row =>
+  (!appliedFilters.value.eventId || row.eventId === appliedFilters.value.eventId) &&
+  (!appliedFilters.value.sportItemId || row.sportItemId === appliedFilters.value.sportItemId)
+))
+const total = computed(() => filtered.value.length)
+const emptyText = computed(() => {
+  if (failed.value) return '成绩加载失败，请重新查询'
+  return appliedFilters.value.eventId || appliedFilters.value.sportItemId ? '没有匹配的成绩' : '暂无已公示的个人成绩'
+})
+const tableData = computed(() => {
+  const offset = (queryParams.current - 1) * queryParams.size
+  return filtered.value.slice(offset, offset + queryParams.size)
 })
 
 const statistics = reactive({
@@ -110,50 +170,70 @@ const statistics = reactive({
 })
 
 onMounted(() => {
-  loadEventOptions()
-  loadData()
-  loadStatistics()
+  void loadData()
+  void loadStatistics()
 })
 
-async function loadEventOptions() {
-  const res = await get('/events', { size: 100 })
-  if (res.code === 200) {
-    eventOptions.value = res.data.records || []
-  }
-}
-
 async function loadData() {
+  if (loading.value) return
   loading.value = true
   try {
-    const res = await get('/results/my', queryParams)
-    if (res.code === 200) {
-      tableData.value = res.data.records
-      total.value = res.data.total
-    }
+    const res = await get<PersonalResult[]>('/results/my')
+    records.value = res.data || []
+    failed.value = false
+    queryParams.current = Math.min(queryParams.current, Math.max(1, Math.ceil(total.value / queryParams.size)))
+  } catch {
+    failed.value = true
+    records.value = []
   } finally {
     loading.value = false
   }
 }
 
 async function loadStatistics() {
-  const res = await get('/results/my/statistics')
-  if (res.code === 200) {
+  try {
+    const res = await get('/results/my/statistics')
     Object.assign(statistics, res.data)
+  } catch {
+    // 错误由全局请求提示处理
   }
 }
 
-function resetQuery() {
-  queryParams.eventId = null
+function search() {
+  appliedFilters.value = { ...filters }
   queryParams.current = 1
   loadData()
 }
 
-function handleViewEvent(row: any) {
+function resetQuery() {
+  filters.eventId = undefined
+  filters.sportItemId = undefined
+  search()
+}
+
+function scoreLabel(row: PersonalResult) {
+  if (row.resultStatus && row.resultStatus !== 'NORMAL') return statusNames[row.resultStatus] || '—'
+  return row.score == null ? '—' : [row.score, row.unit].filter(value => value != null && value !== '').join(' ')
+}
+
+function viewLeaderboard(row: PersonalResult) {
+  router.push({ name: 'StudentResults', query: { tab: 'published', eventId: row.eventId, sportItemId: row.sportItemId } })
+}
+
+function handleViewEvent(row: PersonalResult) {
   router.push(`/events/${row.eventId}`)
 }
 </script>
 
 <style scoped>
+.event-filter {
+  width: min(250px, 45vw);
+}
+
+.project-filter {
+  width: min(200px, 45vw);
+}
+
 .stat-card {
   text-align: center;
   padding: 20px;

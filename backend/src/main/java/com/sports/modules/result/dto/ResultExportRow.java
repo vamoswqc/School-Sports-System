@@ -24,6 +24,12 @@ public class ResultExportRow {
     @ExcelProperty("姓名")
     private String userName;
 
+    @ExcelProperty("成绩状态")
+    private String resultStatus;
+
+    @ExcelProperty("比分或成绩说明")
+    private String scoreText;
+
     @ExcelProperty("学号")
     private String studentNo;
 

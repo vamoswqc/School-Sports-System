@@ -17,6 +17,8 @@ public class SportMatchVO {
     private Long eventId;
     private String eventName;
     private Long sportItemId;
+
+    private Long scheduleId;
     private String sportItemName;
     private String roundName;
     private Integer roundNo;

@@ -1,6 +1,7 @@
 package com.sports.modules.result.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -44,6 +45,10 @@ public class CompetitionResult extends BaseEntity {
      */
     private Long scheduleId;
 
+    private Long registrationId;
+
+    private Boolean published;
+
     /**
      * 用户ID
      */
@@ -52,7 +57,10 @@ public class CompetitionResult extends BaseEntity {
     /**
      * 成绩值
      */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private BigDecimal score;
+
+    private String resultStatus;
 
     /**
      * 成绩单位
@@ -75,12 +83,13 @@ public class CompetitionResult extends BaseEntity {
     /**
      * 胜负（1-胜 0-负，胜负类项目使用）
      */
-    @TableField("is_win")
+    @TableField(value = "is_win", updateStrategy = FieldStrategy.ALWAYS)
     private Integer isWin;
 
     /**
      * 排名
      */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Integer ranking;
 
     /**

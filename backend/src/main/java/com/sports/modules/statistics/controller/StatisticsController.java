@@ -3,6 +3,16 @@ package com.sports.modules.statistics.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.sports.common.result.Result;
 import com.sports.modules.event.entity.Event;
+import com.sports.modules.event.dto.EventQueryDTO;
+import com.sports.modules.event.service.EventAccess;
+import com.sports.modules.sportitem.entity.SportItem;
+import com.sports.modules.sportitem.service.SportItemService;
+import com.sports.modules.system.entity.SysUser;
+import com.sports.modules.system.service.SysUserService;
+import com.sports.security.util.SecurityUtils;
+import com.sports.common.exception.BusinessException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.util.StringUtils;
 import com.sports.modules.event.service.EventService;
 import com.sports.modules.registration.entity.Registration;
 import com.sports.modules.registration.service.RegistrationService;
@@ -36,36 +46,37 @@ import java.util.stream.Collectors;
 public class StatisticsController {
 
     private final EventService eventService;
+    private final com.sports.modules.registration.service.RegistrationRoster roster;
+    private final EventAccess eventAccess;
+    private final SportItemService sportItemService;
+    private final SysUserService sysUserService;
     private final RegistrationService registrationService;
     private final CompetitionResultService competitionResultService;
 
     @Operation(summary = "获取概览统计数据")
     @GetMapping("/overview")
-    public Result<Map<String, Object>> getOverview() {
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<Map<String, Object>> getOverview(EventQueryDTO range) {
         Map<String, Object> data = new HashMap<>();
 
-        // 赛事总数
-        data.put("totalEvents", eventService.count());
-
-        // 参赛人数（已通过的报名数）
-        LambdaQueryWrapper<Registration> approvedWrapper = new LambdaQueryWrapper<>();
-        approvedWrapper.eq(Registration::getStatus, 2);  // 2-已通过
-        data.put("totalParticipants", registrationService.count(approvedWrapper));
-
-        // 报名总数
-        data.put("totalRegistrations", registrationService.count());
-
-        // 成绩记录数
-        data.put("totalResults", competitionResultService.count());
+        List<Long> eventIds = eventService.list(eventQuery(range)).stream().map(Event::getId).toList();
+        data.put("totalEvents", eventIds.size());
+        var registrations = registrationService.list(withEvents(new LambdaQueryWrapper<Registration>(), Registration::getEventId, eventIds));
+        data.put("totalParticipants", registrations.stream().filter(r -> r.getStatus() == 2)
+                .flatMap(row -> roster.participantIds(row).stream()).distinct().count());
+        data.put("totalRegistrations", registrations.size());
+        data.put("totalResults", competitionResultService.count(withEvents(new LambdaQueryWrapper<CompetitionResult>(),
+                CompetitionResult::getEventId, eventIds)));
 
         return Result.success(data);
     }
 
     @Operation(summary = "获取赛事报名人数Top10")
     @GetMapping("/registration-top")
-    public Result<List<Map<String, Object>>> getRegistrationTop() {
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<List<Map<String, Object>>> getRegistrationTop(EventQueryDTO range) {
         // 获取所有赛事
-        List<Event> events = eventService.list();
+        List<Event> events = eventService.list(eventQuery(range));
 
         List<Map<String, Object>> result = new ArrayList<>();
         for (Event event : events) {
@@ -92,7 +103,9 @@ public class StatisticsController {
 
     @Operation(summary = "获取成绩分布统计")
     @GetMapping("/score-distribution")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<List<Map<String, Object>>> getScoreDistribution(@RequestParam Long eventId) {
+        eventAccess.requireVisible(eventId);
         // 获取该赛事的所有成绩
         LambdaQueryWrapper<CompetitionResult> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(CompetitionResult::getEventId, eventId)
@@ -121,35 +134,37 @@ public class StatisticsController {
 
     @Operation(summary = "获取月度趋势统计")
     @GetMapping("/monthly-trend")
-    public Result<List<Map<String, Object>>> getMonthlyTrend() {
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<List<Map<String, Object>>> getMonthlyTrend(EventQueryDTO range) {
         List<Map<String, Object>> result = new ArrayList<>();
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM");
 
         // 获取最近6个月
-        LocalDate now = LocalDate.now();
-        for (int i = 5; i >= 0; i--) {
-            LocalDate monthStart = now.minusMonths(i).withDayOfMonth(1);
+        validateRange(range);
+        LocalDate now = range.getStartTo() == null ? LocalDate.now() : range.getStartTo();
+        LocalDate firstMonth = range.getStartFrom() == null ? now.minusMonths(5).withDayOfMonth(1)
+                : range.getStartFrom().withDayOfMonth(1);
+        List<Long> eventIds = eventService.list(eventQuery(range)).stream().map(Event::getId).toList();
+        for (LocalDate monthStart = firstMonth; !monthStart.isAfter(now); monthStart = monthStart.plusMonths(1)) {
             LocalDate monthEnd = monthStart.plusMonths(1).minusDays(1);
             String monthStr = monthStart.format(formatter);
 
             // 该月赛事数
-            LambdaQueryWrapper<Event> eventWrapper = new LambdaQueryWrapper<>();
+            LambdaQueryWrapper<Event> eventWrapper = eventQuery(range);
             eventWrapper.ge(Event::getStartDate, monthStart)
                     .le(Event::getStartDate, monthEnd);
             long eventCount = eventService.count(eventWrapper);
 
-            // 该月报名数
-            LambdaQueryWrapper<Registration> regWrapper = new LambdaQueryWrapper<>();
-            regWrapper.ge(Registration::getCreateTime, monthStart.atStartOfDay())
-                    .le(Registration::getCreateTime, monthEnd.atTime(23, 59, 59));
-            long registrationCount = registrationService.count(regWrapper);
-
-            // 该月参赛人数（已通过的报名）
-            LambdaQueryWrapper<Registration> participantWrapper = new LambdaQueryWrapper<>();
-            participantWrapper.ge(Registration::getCreateTime, monthStart.atStartOfDay())
-                    .le(Registration::getCreateTime, monthEnd.atTime(23, 59, 59))
-                    .eq(Registration::getStatus, 2);  // 2-已通过
-            long participantCount = registrationService.count(participantWrapper);
+            LocalDate from = range.getStartFrom() != null && range.getStartFrom().isAfter(monthStart)
+                    ? range.getStartFrom() : monthStart;
+            LocalDate to = now.isBefore(monthEnd) ? now : monthEnd;
+            var regWrapper = withEvents(new LambdaQueryWrapper<Registration>(), Registration::getEventId, eventIds)
+                    .ge(Registration::getCreateTime, from.atStartOfDay())
+                    .lt(Registration::getCreateTime, to.plusDays(1).atStartOfDay());
+            var registrations = registrationService.list(regWrapper);
+            long registrationCount = registrations.size();
+            long participantCount = registrations.stream().filter(reg -> reg.getStatus() == 2)
+                    .flatMap(row -> roster.participantIds(row).stream()).distinct().count();
 
             Map<String, Object> item = new HashMap<>();
             item.put("month", monthStr);
@@ -164,8 +179,9 @@ public class StatisticsController {
 
     @Operation(summary = "获取赛事类型分布统计")
     @GetMapping("/type-distribution")
-    public Result<List<Map<String, Object>>> getTypeDistribution() {
-        List<Event> events = eventService.list();
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<List<Map<String, Object>>> getTypeDistribution(EventQueryDTO range) {
+        List<Event> events = eventService.list(eventQuery(range));
 
         // 按类型分组
         Map<String, Long> typeCount = events.stream()
@@ -175,6 +191,7 @@ public class StatisticsController {
         // 类型名称映射
         Map<String, String> typeNames = Map.of(
                 "TRACK_FIELD", "田径运动会",
+                "BALL", "球类",
                 "BASKETBALL", "篮球联赛",
                 "FOOTBALL", "足球联赛",
                 "BADMINTON", "羽毛球比赛",
@@ -198,7 +215,7 @@ public class StatisticsController {
     @Operation(summary = "获取赛事状态统计")
     @GetMapping("/event-status")
     public Result<List<Map<String, Object>>> getEventStatusStats() {
-        List<Event> events = eventService.list();
+        List<Event> events = eventService.list(eventQuery(new EventQueryDTO()));
 
         // 按 Integer status 分组
         Map<Integer, Long> statusCount = events.stream()
@@ -210,7 +227,8 @@ public class StatisticsController {
                 1, "草稿",
                 2, "报名中",
                 3, "进行中",
-                4, "已结束"
+                4, "已结束",
+                5, "已取消"
         );
 
         for (Map.Entry<Integer, Long> entry : statusCount.entrySet()) {
@@ -229,25 +247,74 @@ public class StatisticsController {
     public Result<Map<String, Object>> getDashboardStats() {
         Map<String, Object> data = new HashMap<>();
 
-        // 赛事总数
-        data.put("totalEvents", eventService.count());
+        var events = eventQuery(new EventQueryDTO());
+        data.put("totalEvents", eventService.count(events));
+        data.put("ongoingEvents", eventService.count(events.eq(Event::getStatus, EventAccess.ONGOING)));
 
-        // 进行中的赛事 (3-进行中)
-        LambdaQueryWrapper<Event> ongoingWrapper = new LambdaQueryWrapper<>();
-        ongoingWrapper.eq(Event::getStatus, 3);
-        data.put("ongoingEvents", eventService.count(ongoingWrapper));
+        var registrations = new LambdaQueryWrapper<Registration>();
+        if (SecurityUtils.isStudent()) {
+            registrations.eq(Registration::getUserId, SecurityUtils.getUserId());
+        } else {
+            eventAccess.restrict(registrations, Registration::getEventId);
+        }
+        if (SecurityUtils.isStudent()) {
+            var mine = registrationService.getMyRegistrations();
+            data.put("totalRegistrations", mine.size());
+            data.put("pendingRegistrations", mine.stream().filter(row -> "PENDING".equals(row.getStatus())).count());
+        } else {
+            data.put("totalRegistrations", registrationService.count(registrations));
+            data.put("pendingRegistrations", registrationService.count(registrations.eq(Registration::getStatus, 1)));
+        }
 
-        // 报名总数
-        data.put("totalRegistrations", registrationService.count());
-
-        // 待审核报名 (1-待审核)
-        LambdaQueryWrapper<Registration> pendingWrapper = new LambdaQueryWrapper<>();
-        pendingWrapper.eq(Registration::getStatus, 1);
-        data.put("pendingRegistrations", registrationService.count(pendingWrapper));
-
-        // 成绩记录数
-        data.put("totalResults", competitionResultService.count());
+        if (SecurityUtils.isStudent()) {
+            data.put("totalResults", competitionResultService.getMyResults(SecurityUtils.getUserId()).size());
+        } else {
+            var results = new LambdaQueryWrapper<CompetitionResult>();
+            eventAccess.restrict(results, CompetitionResult::getEventId);
+            data.put("totalResults", competitionResultService.count(results));
+        }
 
         return Result.success(data);
+    }
+
+    @GetMapping("/participation")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<Map<String, Map<String, Long>>> participation(EventQueryDTO range) {
+        List<Long> ids = eventService.list(eventQuery(range)).stream().map(Event::getId).toList();
+        var items = sportItemService.list(withEvents(new LambdaQueryWrapper<SportItem>(), SportItem::getEventId, ids));
+        var registrations = registrationService.list(withEvents(new LambdaQueryWrapper<Registration>(), Registration::getEventId, ids)
+                .eq(Registration::getStatus, 2));
+        List<Long> userIds = registrations.stream().flatMap(row -> roster.participantIds(row).stream()).distinct().toList();
+        List<SysUser> users = userIds.isEmpty() ? List.of() : sysUserService.listByIds(userIds);
+
+        Map<String, Long> groups = items.stream().collect(Collectors.groupingBy(
+                item -> StringUtils.hasText(item.getType()) ? item.getType() : "OTHER", Collectors.counting()));
+        Map<String, Long> departments = users.stream().collect(Collectors.groupingBy(
+                user -> StringUtils.hasText(user.getCollege()) ? user.getCollege() : "未填院系", Collectors.counting()));
+        return Result.success(Map.of("items", groups, "departments", departments));
+    }
+
+    private LambdaQueryWrapper<Event> eventQuery(EventQueryDTO range) {
+        validateRange(range);
+        var query = new LambdaQueryWrapper<Event>().ge(range.getStartFrom() != null, Event::getStartDate, range.getStartFrom())
+                .le(range.getStartTo() != null, Event::getStartDate, range.getStartTo());
+        eventAccess.restrict(query);
+        return query;
+    }
+
+    private void validateRange(EventQueryDTO range) {
+        LocalDate from = range.getStartFrom();
+        LocalDate to = range.getStartTo();
+        if (from != null && to != null && (from.isAfter(to) || from.plusYears(2).isBefore(to))) {
+            throw new BusinessException("起止日期顺序有误，统计范围最多两年");
+        }
+        if ((from == null) != (to == null)) {
+            throw new BusinessException("请选择完整的统计日期范围");
+        }
+    }
+
+    private <T> LambdaQueryWrapper<T> withEvents(LambdaQueryWrapper<T> query,
+            com.baomidou.mybatisplus.core.toolkit.support.SFunction<T, Long> column, List<Long> ids) {
+        return ids.isEmpty() ? query.eq(column, -1L) : query.in(column, ids);
     }
 }

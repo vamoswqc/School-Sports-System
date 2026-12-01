@@ -2,6 +2,7 @@ package com.sports.modules.event.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -33,6 +34,7 @@ public class EventDTO {
      * 赛事类型
      */
     @NotBlank(message = "赛事类型不能为空")
+    @Pattern(regexp = "TRACK_FIELD|BALL|SWIMMING|OTHER", message = "请选择有效的赛事类型")
     private String type;
 
     /**
@@ -84,6 +86,7 @@ public class EventDTO {
     /**
      * 封面图片URL
      */
+    @Size(max = 255, message = "封面链接最多255个字符")
     private String coverImage;
 
     /**

@@ -59,8 +59,8 @@
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="row.status !== 4" type="primary" link @click="handleEdit(row)">编辑</el-button>
+            <el-button v-if="userStore.isAdmin && row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -81,32 +81,31 @@
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="700px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
         <el-form-item label="赛事" prop="eventId">
-          <el-select v-model="formData.eventId" placeholder="请选择" filterable @change="onFormEventChange">
+          <el-select v-model="formData.eventId" :disabled="!!editingId" placeholder="请选择" filterable @change="onFormEventChange">
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="运动项目" prop="sportItemId">
-          <el-select v-model="formData.sportItemId" placeholder="请选择" filterable @change="onFormItemChange">
+          <el-select v-model="formData.sportItemId" :disabled="!!editingId" placeholder="请选择" filterable @change="onFormItemChange">
             <el-option v-for="item in formItemOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="轮次" prop="roundName">
-          <el-input v-model="formData.roundName" placeholder="如：小组赛 / 半决赛 / 决赛" style="width: 220px" />
-        </el-form-item>
-        <el-form-item label="轮次序号" prop="roundNo">
-          <el-input-number v-model="formData.roundNo" :min="1" :max="20" />
-        </el-form-item>
-        <el-form-item label="分组" prop="groupNo">
-          <el-input v-model="formData.groupNo" placeholder="如：A组" style="width: 160px" />
+        <el-form-item label="关联赛程" prop="scheduleId">
+          <el-select v-model="formData.scheduleId" :disabled="!!editingId && !!originalScheduleId" placeholder="选择对应场次" filterable>
+            <el-option v-for="item in scheduleOptions" :key="item.id"
+              :label="[item.scheduleName, item.matchDate, item.startTime, item.location].filter(Boolean).join(' · ')" :value="item.id" />
+          </el-select>
+          <el-button v-if="!editingId" link type="primary" :disabled="!formData.scheduleId" :loading="submitLoading"
+            @click="generateMatches">自动抽签</el-button>
         </el-form-item>
         <el-form-item label="选手1" prop="player1Id">
           <el-select v-model="formData.player1Id" placeholder="请选择" filterable>
-            <el-option v-for="p in playerOptions" :key="p.userId" :label="p.userName" :value="p.userId" />
+            <el-option v-for="p in playerOptions" :key="p.userId" :label="(p.teamName || p.realName || p.username)" :value="p.userId" />
           </el-select>
         </el-form-item>
         <el-form-item label="选手2" prop="player2Id">
           <el-select v-model="formData.player2Id" placeholder="请选择" filterable>
-            <el-option v-for="p in playerOptions" :key="p.userId" :label="p.userName" :value="p.userId" />
+            <el-option v-for="p in playerOptions" :key="p.userId" :label="(p.teamName || p.realName || p.username)" :value="p.userId" />
           </el-select>
         </el-form-item>
         <el-form-item label="比分">
@@ -114,18 +113,6 @@
           <span class="score-sep">:</span>
           <el-input-number v-model="formData.score2" :min="0" :max="999" />
           <span class="form-tip">双方比分都填后自动判定胜者</span>
-        </el-form-item>
-        <el-form-item label="比赛时间" prop="matchTime">
-          <el-date-picker
-            v-model="formData.matchTime"
-            type="datetime"
-            placeholder="选择时间"
-            format="YYYY-MM-DD HH:mm:ss"
-            value-format="YYYY-MM-DD HH:mm:ss"
-          />
-        </el-form-item>
-        <el-form-item label="比赛地点" prop="location">
-          <el-input v-model="formData.location" placeholder="如：体育馆1号场" />
         </el-form-item>
         <el-form-item label="备注" prop="remark">
           <el-input v-model="formData.remark" type="textarea" :rows="2" placeholder="请输入备注" />
@@ -142,8 +129,10 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
+import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
 
+const userStore = useUserStore()
 const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
@@ -166,8 +155,11 @@ const editingId = ref<number | null>(null)
 
 const formItemOptions = ref<any[]>([])
 const playerOptions = ref<any[]>([])
+const scheduleOptions = ref<any[]>([])
+const originalScheduleId = ref<number | null>(null)
 
 const formData = reactive({
+  scheduleId: null as number | null,
   eventId: null as number | null,
   sportItemId: null as number | null,
   roundName: '小组赛',
@@ -185,6 +177,7 @@ const formData = reactive({
 const rules: FormRules = {
   eventId: [{ required: true, message: '请选择赛事', trigger: 'change' }],
   sportItemId: [{ required: true, message: '请选择运动项目', trigger: 'change' }],
+  scheduleId: [{ required: true, message: '请选择赛程', trigger: 'change' }],
   player1Id: [{ required: true, message: '请选择选手1', trigger: 'change' }],
   player2Id: [{ required: true, message: '请选择选手2', trigger: 'change' }]
 }
@@ -208,7 +201,7 @@ async function loadItems(eventId: number | null, target: any) {
   }
   const res = await get('/sport-items', { eventId, size: 100 })
   if (res.code === 200) {
-    target.value = res.data.records || []
+    target.value = (res.data.records || []).filter((item: any) => item.type === 'BALL' || item.scoreType === 'WIN_LOSS')
   }
 }
 
@@ -254,8 +247,10 @@ function resetQuery() {
 function handleAdd() {
   editingId.value = null
   dialogTitle.value = '新增对阵'
+  originalScheduleId.value = null
+  scheduleOptions.value = []
   Object.assign(formData, {
-    eventId: null, sportItemId: null, roundName: '小组赛', roundNo: 1,
+    eventId: null, sportItemId: null, scheduleId: null, roundName: '小组赛', roundNo: 1,
     groupNo: '', player1Id: null, player2Id: null,
     score1: null, score2: null, matchTime: '', location: '', remark: ''
   })
@@ -269,12 +264,16 @@ async function handleEdit(row: any) {
   dialogTitle.value = '编辑对阵'
   await loadItems(row.eventId, formItemOptions)
   await loadPlayers(row.eventId, row.sportItemId)
-  Object.assign(formData, row)
+  await loadSchedules(row.eventId, row.sportItemId)
+  originalScheduleId.value = row.scheduleId || null
+  Object.assign(formData, { ...row, scheduleId: originalScheduleId.value })
   dialogVisible.value = true
 }
 
 async function onFormEventChange(eventId: number) {
   formData.sportItemId = null
+  formData.scheduleId = null
+  scheduleOptions.value = []
   formData.player1Id = null
   formData.player2Id = null
   playerOptions.value = []
@@ -284,11 +283,36 @@ async function onFormEventChange(eventId: number) {
 async function onFormItemChange(sportItemId: number) {
   formData.player1Id = null
   formData.player2Id = null
-  await loadPlayers(formData.eventId, sportItemId)
+  formData.scheduleId = null
+  await Promise.all([loadPlayers(formData.eventId, sportItemId), loadSchedules(formData.eventId, sportItemId)])
+}
+
+async function loadSchedules(eventId: number | null, sportItemId: number | null) {
+  if (!eventId || !sportItemId) {
+    scheduleOptions.value = []
+    return
+  }
+  const res = await get('/schedules', { eventId, size: 500 })
+  scheduleOptions.value = res.data.records.filter((row: any) => row.sportItemId === sportItemId && row.status !== 4)
+}
+
+async function generateMatches() {
+  if (!formData.scheduleId || submitLoading.value) return
+  await ElMessageBox.confirm('根据已通过的报名或上一轮胜者生成对阵，确定抽签吗？', '提示', { type: 'warning' })
+  submitLoading.value = true
+  try {
+    const res = await post<number>('/matches/generate', null, { params: { scheduleId: formData.scheduleId } })
+    ElMessage.success('已生成 ' + res.data + ' 场对阵')
+    dialogVisible.value = false
+    queryParams.current = 1
+    await loadData()
+  } finally {
+    submitLoading.value = false
+  }
 }
 
 async function handleSubmit() {
-  if (!formRef.value) return
+  if (!formRef.value || submitLoading.value) return
   await formRef.value.validate(async (valid: boolean) => {
     if (!valid) return
     if (formData.player1Id && formData.player1Id === formData.player2Id) {

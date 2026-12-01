@@ -15,11 +15,13 @@ public class LoginDTO {
      * 用户名
      */
     @NotBlank(message = "用户名不能为空")
+    @jakarta.validation.constraints.Size(max = 20, message = "用户名最多20个字符")
     private String username;
 
     /**
      * 密码
      */
     @NotBlank(message = "密码不能为空")
+    @jakarta.validation.constraints.Size(max = 72, message = "密码长度不正确")
     private String password;
 }

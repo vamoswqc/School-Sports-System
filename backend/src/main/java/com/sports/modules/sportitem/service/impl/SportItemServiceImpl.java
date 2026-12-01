@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.sports.modules.sportitem.entity.SportItem;
+import com.sports.modules.event.service.EventAccess;
+import com.sports.security.util.SecurityUtils;
+import lombok.RequiredArgsConstructor;
 import com.sports.modules.sportitem.mapper.SportItemMapper;
 import com.sports.modules.sportitem.service.SportItemService;
 import org.springframework.stereotype.Service;
@@ -18,13 +21,17 @@ import java.util.List;
  * @author sports
  */
 @Service
+@RequiredArgsConstructor
 public class SportItemServiceImpl extends ServiceImpl<SportItemMapper, SportItem> implements SportItemService {
 
+    private final EventAccess eventAccess;
+
     @Override
-    public List<SportItem> getByEventId(Long eventId) {
+    public List<SportItem> getByEventId(Long eventId, boolean includeInactive) {
         LambdaQueryWrapper<SportItem> wrapper = new LambdaQueryWrapper<>();
+        eventAccess.requireVisible(eventId);
         wrapper.eq(SportItem::getEventId, eventId)
-                .eq(SportItem::getStatus, 1)
+                .eq(!includeInactive || SecurityUtils.isStudent(), SportItem::getStatus, 1)
                 .orderByAsc(SportItem::getId);
         return this.list(wrapper);
     }
@@ -40,6 +47,8 @@ public class SportItemServiceImpl extends ServiceImpl<SportItemMapper, SportItem
                 .like(StringUtils.hasText(name), SportItem::getName, name)
                 .orderByDesc(SportItem::getCreateTime);
 
+        eventAccess.restrict(wrapper, SportItem::getEventId);
+        wrapper.eq(SecurityUtils.isStudent(), SportItem::getStatus, 1).orderByDesc(SportItem::getId);
         return this.page(page, wrapper);
     }
 }

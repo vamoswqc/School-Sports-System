@@ -11,7 +11,8 @@
         </el-form-item>
         <el-form-item label="角色">
           <el-select v-model="queryParams.role" placeholder="请选择" clearable>
-            <el-option label="管理员" value="ADMIN" />
+            <el-option label="超级管理员" value="ADMIN" />
+            <el-option label="赛事管理员" value="EVENT_ADMIN" />
             <el-option label="教师" value="TEACHER" />
             <el-option label="学生" value="STUDENT" />
           </el-select>
@@ -99,7 +100,8 @@
         </el-form-item>
         <el-form-item label="角色" prop="role">
           <el-select v-model="formData.role" placeholder="请选择">
-            <el-option label="管理员" value="ADMIN" />
+            <el-option label="超级管理员" value="ADMIN" />
+            <el-option label="赛事管理员" value="EVENT_ADMIN" />
             <el-option label="教师" value="TEACHER" />
             <el-option label="学生" value="STUDENT" />
           </el-select>
@@ -253,9 +255,15 @@ async function handleSubmit() {
 }
 
 async function handleResetPassword(row: any) {
-  await ElMessageBox.confirm(`确定要重置用户 ${row.username} 的密码吗？`, '提示', { type: 'warning' })
-  await post(`/users/${row.id}/reset-password`)
-  ElMessage.success('密码已重置为 123456')
+  const result = await ElMessageBox.prompt('为 ' + row.username + ' 设置临时密码', '重置密码', {
+    inputType: 'password',
+    inputValidator: (value: string) => value.trim().length >= 6 && value.length <= 20
+      ? true : '请输入 6 至 20 个字符',
+    confirmButtonText: '重置'
+  }).catch(() => null)
+  if (!result || !result.value) return
+  await post('/users/' + row.id + '/reset-password', { password: result.value })
+  ElMessage.success('密码已重置，原登录已失效')
 }
 
 async function handleToggleStatus(row: any) {

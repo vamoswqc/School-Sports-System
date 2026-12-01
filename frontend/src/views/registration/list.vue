@@ -2,14 +2,22 @@
   <div class="page-container">
     <el-card shadow="never">
       <!-- 搜索表单 -->
-      <el-form :inline="true" class="search-form">
+      <el-form :inline="true" class="search-form" @submit.prevent="search">
         <el-form-item label="赛事">
-          <el-select v-model="queryParams.eventId" placeholder="请选择" clearable filterable>
+          <el-select v-model="queryParams.eventId" placeholder="全部赛事" style="width: 220px"
+            clearable filterable @change="changeEvent">
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
+        <el-form-item label="运动项目">
+          <el-select v-model="queryParams.sportItemId" style="width: 180px"
+            :placeholder="queryParams.eventId ? '全部项目' : '请先选择赛事'"
+            :disabled="!queryParams.eventId" clearable filterable>
+            <el-option v-for="item in projectOptions" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="queryParams.status" placeholder="请选择" clearable>
+          <el-select v-model="queryParams.status" placeholder="全部状态" style="width: 130px" clearable>
             <el-option label="待审核" value="PENDING" />
             <el-option label="已通过" value="APPROVED" />
             <el-option label="已拒绝" value="REJECTED" />
@@ -17,17 +25,30 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
+          <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
           <el-button @click="resetQuery">重置</el-button>
         </el-form-item>
       </el-form>
 
+      <div class="mb-10">
+        <el-button type="success" :disabled="!selectedIds.length" :loading="batchLoading"
+          @click="approveSelected">批量通过</el-button>
+        <el-button type="danger" :disabled="!selectedIds.length" @click="handleReject()">批量拒绝</el-button>
+        <el-button :disabled="!queryParams.eventId" :loading="exporting" @click="exportList">导出报名名单</el-button>
+      </div>
       <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" border stripe>
+      <el-table :data="tableData" v-loading="loading" border stripe row-key="id" @selection-change="selectRows">
+        <el-table-column type="selection" width="48" :selectable="canReview" />
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column prop="eventName" label="赛事名称" min-width="150" />
-        <el-table-column prop="sportItemName" label="运动项目" width="120" />
-        <el-table-column prop="userName" label="报名人" width="100" />
+        <el-table-column prop="sportItemName" label="运动项目" width="140" />
+        <el-table-column label="个人 / 团队" min-width="180">
+          <template #default="{ row }">
+            <span>{{ row.teamName ? row.teamName + ' · ' + row.teamSize + '人' : '个人' }}</span>
+            <div v-if="row.teamName" style="font-size: 12px">{{ row.memberNames?.join('、') }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="realName" label="报名人" width="100" />
         <el-table-column prop="studentNo" label="学号" width="120" />
         <el-table-column prop="phone" label="联系电话" width="120" />
         <el-table-column prop="statusName" label="状态" width="100">
@@ -39,7 +60,7 @@
         <el-table-column prop="remark" label="备注" min-width="150" />
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
-            <template v-if="row.status === 'PENDING'">
+            <template v-if="canReview(row)">
               <el-button type="success" link @click="handleApprove(row)">通过</el-button>
               <el-button type="danger" link @click="handleReject(row)">拒绝</el-button>
             </template>
@@ -66,7 +87,9 @@
       <el-descriptions :column="2" border>
         <el-descriptions-item label="赛事名称">{{ currentRow.eventName }}</el-descriptions-item>
         <el-descriptions-item label="运动项目">{{ currentRow.sportItemName }}</el-descriptions-item>
-        <el-descriptions-item label="报名人">{{ currentRow.userName }}</el-descriptions-item>
+        <el-descriptions-item v-if="currentRow.teamName" label="队名">{{ currentRow.teamName }}</el-descriptions-item>
+        <el-descriptions-item v-if="currentRow.teamName" label="队员">{{ currentRow.memberNames?.join('、') }}</el-descriptions-item>
+        <el-descriptions-item label="报名人">{{ currentRow.realName || currentRow.username || '—' }}</el-descriptions-item>
         <el-descriptions-item label="学号">{{ currentRow.studentNo }}</el-descriptions-item>
         <el-descriptions-item label="联系电话">{{ currentRow.phone }}</el-descriptions-item>
         <el-descriptions-item label="状态">
@@ -74,8 +97,8 @@
         </el-descriptions-item>
         <el-descriptions-item label="报名时间">{{ currentRow.createTime }}</el-descriptions-item>
         <el-descriptions-item label="审核时间">{{ currentRow.auditTime }}</el-descriptions-item>
-        <el-descriptions-item label="审核人">{{ currentRow.auditorName }}</el-descriptions-item>
-        <el-descriptions-item label="审核意见">{{ currentRow.auditRemark }}</el-descriptions-item>
+        <el-descriptions-item label="审核人">{{ currentRow.reviewerName || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="审核意见">{{ currentRow.auditRemark || '—' }}</el-descriptions-item>
         <el-descriptions-item label="备注" :span="2">{{ currentRow.remark }}</el-descriptions-item>
       </el-descriptions>
     </el-dialog>
@@ -84,7 +107,7 @@
     <el-dialog v-model="rejectDialogVisible" title="拒绝报名" width="400px">
       <el-form ref="rejectFormRef" :model="rejectForm" :rules="rejectRules" label-width="80px">
         <el-form-item label="拒绝原因" prop="reason">
-          <el-input v-model="rejectForm.reason" type="textarea" :rows="3" placeholder="请输入拒绝原因" />
+          <el-input v-model="rejectForm.reason" type="textarea" maxlength="255" show-word-limit :rows="3" placeholder="请输入拒绝原因" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -96,21 +119,36 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
-import { get, post } from '@/utils/request'
+import service, { get, post } from '@/utils/request'
 
 const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
-const eventOptions = ref<any[]>([])
+const selectedIds = ref<number[]>([])
+const batchLoading = ref(false)
+const exporting = ref(false)
+type FilterOption = { id: number; name: string }
+const eventOptions = ref<FilterOption[]>([])
+const projectOptions = ref<FilterOption[]>([])
+const route = useRoute()
+
+function parseId(value: unknown) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
 
 const queryParams = reactive({
   current: 1,
   size: 10,
   eventId: null as number | null,
+  sportItemId: null as number | null,
   status: ''
 })
+let listRequest = 0
 
 const detailDialogVisible = ref(false)
 const currentRow = ref<any>({})
@@ -126,33 +164,124 @@ const rejectRules: FormRules = {
 }
 const rejectingId = ref<number | null>(null)
 
-onMounted(() => {
-  loadEventOptions()
-  loadData()
-})
+watch(() => route.query, query => {
+  if (route.name !== 'Registrations') return
+  queryParams.eventId = parseId(query.eventId)
+  queryParams.sportItemId = queryParams.eventId ? parseId(query.sportItemId) : null
+  queryParams.status = query.status === 'PENDING' ? 'PENDING' : ''
+  void loadEventOptions(queryParams.eventId)
+  void loadProjectOptions()
+  search()
+}, { immediate: true })
 
-async function loadEventOptions() {
-  const res = await get('/events', { size: 100 })
-  if (res.code === 200) {
-    eventOptions.value = res.data.records || []
+async function loadEventOptions(eventId: number | null) {
+  try {
+    const res = await get<{ records: FilterOption[] }>('/events', { size: 100 })
+    const options = res.data.records || []
+    if (eventId && queryParams.eventId === eventId && !options.some(event => event.id === eventId)) {
+      const detail = await get<FilterOption>(`/events/${eventId}`)
+      options.push(detail.data)
+    }
+    if (queryParams.eventId === eventId || !eventOptions.value.length) eventOptions.value = options
+  } catch {
+    // 请求错误由全局提示处理
   }
 }
 
+async function loadProjectOptions() {
+  const eventId = queryParams.eventId
+  projectOptions.value = []
+  if (!eventId) return
+  try {
+    const res = await get<{ records: FilterOption[] }>('/sport-items', { eventId, size: 100 })
+    if (queryParams.eventId !== eventId) return
+    const options = res.data.records || []
+    projectOptions.value = options
+    const projectId = queryParams.sportItemId
+    if (projectId && !options.some(project => project.id === projectId)) {
+      const detail = await get<FilterOption & { eventId: number }>(`/sport-items/${projectId}`)
+      if (queryParams.eventId === eventId && detail.data.eventId === eventId) {
+        projectOptions.value.push(detail.data)
+      }
+    }
+  } catch {
+    // 请求错误由全局提示处理
+  }
+}
+
+function changeEvent() {
+  queryParams.sportItemId = null
+  loadProjectOptions()
+}
+
 async function loadData() {
+  const request = ++listRequest
   loading.value = true
   try {
-    const res = await get('/registrations', queryParams)
-    if (res.code === 200) {
+    const res = await get('/registrations', { ...queryParams })
+    if (request === listRequest && res.code === 200) {
       tableData.value = res.data.records
       total.value = res.data.total
     }
+  } catch {
+    if (request === listRequest) {
+      tableData.value = []
+      total.value = 0
+    }
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
+  }
+}
+
+function search() {
+  queryParams.current = 1
+  loadData()
+}
+
+function canReview(row: any) {
+  return row.status === 'PENDING' && [2, 3].includes(row.eventStatus)
+}
+
+function selectRows(rows: any[]) {
+  selectedIds.value = rows.map(row => row.id)
+}
+
+async function approveSelected() {
+  const ids = [...selectedIds.value]
+  if (!ids.length || batchLoading.value) return
+  const confirmed = await ElMessageBox.confirm('通过所选 ' + ids.length + ' 条报名？', '提示', { type: 'warning' })
+    .then(() => true, () => false)
+  if (!confirmed) return
+  batchLoading.value = true
+  try {
+    await post('/registrations/batch-review', { ids, status: 'APPROVED' })
+    ElMessage.success('已批量通过')
+    await loadData()
+  } finally {
+    batchLoading.value = false
+  }
+}
+
+async function exportList() {
+  if (!queryParams.eventId || exporting.value) return
+  exporting.value = true
+  try {
+    const response = await service.get('/registrations/export', { params: queryParams, responseType: 'blob' })
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = '报名名单.xlsx'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } finally {
+    exporting.value = false
   }
 }
 
 function resetQuery() {
   queryParams.eventId = null
+  queryParams.sportItemId = null
+  projectOptions.value = []
   queryParams.status = ''
   queryParams.current = 1
   loadData()
@@ -180,19 +309,23 @@ async function handleApprove(row: any) {
   loadData()
 }
 
-function handleReject(row: any) {
-  rejectingId.value = row.id
+function handleReject(row?: any) {
+  rejectingId.value = row?.id ?? null
   rejectForm.reason = ''
   rejectDialogVisible.value = true
 }
 
 async function submitReject() {
-  if (!rejectFormRef.value) return
+  if (!rejectFormRef.value || rejectLoading.value) return
   await rejectFormRef.value.validate(async (valid: boolean) => {
     if (!valid) return
     rejectLoading.value = true
     try {
-      await post(`/registrations/${rejectingId.value}/reject`, null, { params: { reason: rejectForm.reason } })
+      if (rejectingId.value === null) {
+        await post('/registrations/batch-review', { ids: selectedIds.value, status: 'REJECTED', reason: rejectForm.reason })
+      } else {
+        await post('/registrations/' + rejectingId.value + '/reject', null, { params: { reason: rejectForm.reason } })
+      }
       ElMessage.success('已拒绝')
       rejectDialogVisible.value = false
       loadData()

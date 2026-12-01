@@ -19,7 +19,7 @@
 
       <!-- 操作按钮 -->
       <div class="mb-10">
-        <el-button type="primary" @click="handleAdd">
+        <el-button v-if="userStore.isAdmin" type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增项目
         </el-button>
       </div>
@@ -34,19 +34,28 @@
         <el-table-column label="类别" width="100">
           <template #default="{ row }">{{ typeNameOf(row.type) }}</template>
         </el-table-column>
+        <el-table-column label="参赛形式" width="140">
+          <template #default="{ row }">
+            {{ row.participationMode === 'TEAM' ? ('团队 · ' + row.minTeamSize + '–' + row.maxTeamSize + '人') : '个人' }}
+          </template>
+        </el-table-column>
         <el-table-column label="成绩类型" width="110">
           <template #default="{ row }">{{ scoreTypeNameOf(row.scoreType) }}</template>
         </el-table-column>
         <el-table-column label="性别限制" width="100">
           <template #default="{ row }">{{ genderNameOf(row.genderLimit) }}</template>
         </el-table-column>
-        <el-table-column prop="maxParticipants" label="人数上限" width="100" />
-        <el-table-column prop="currentParticipants" label="已报名" width="100" />
+        <el-table-column prop="maxParticipants" label="人数上限" width="100">
+          <template #default="{ row }">{{ row.maxParticipants ? row.maxParticipants + (row.participationMode === 'TEAM' ? '队' : '人') : '不限' }}</template>
+        </el-table-column>
+        <el-table-column prop="currentParticipants" label="已报名" width="100">
+          <template #default="{ row }">{{ row.currentParticipants }}{{ row.participationMode === 'TEAM' ? '队' : '人' }}</template>
+        </el-table-column>
         <el-table-column prop="rules" label="比赛规则" min-width="200" show-overflow-tooltip />
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column v-if="userStore.isAdmin" label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="userStore.isAdmin" type="danger" link @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -89,7 +98,7 @@
             <el-option label="计时（越小越好）" value="TIME" />
             <el-option label="计距（越大越好）" value="DISTANCE" />
             <el-option label="计分（越大越好）" value="SCORE" />
-            <el-option label="胜负（球类）" value="WIN_LOSS" />
+            <el-option label="胜负（对抗项目）" value="WIN_LOSS" />
           </el-select>
         </el-form-item>
         <el-form-item label="成绩单位" prop="scoreUnit">
@@ -108,8 +117,20 @@
             <el-option label="仅女性" :value="2" />
           </el-select>
         </el-form-item>
-        <el-form-item label="人数上限" prop="maxParticipants">
-          <el-input-number v-model="formData.maxParticipants" :min="1" :max="1000" />
+        <el-form-item label="参赛形式" prop="participationMode">
+          <el-radio-group v-model="formData.participationMode">
+            <el-radio value="INDIVIDUAL">个人</el-radio>
+            <el-radio value="TEAM">团队</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="formData.participationMode === 'TEAM'" label="每队人数">
+          <el-input-number v-model="formData.minTeamSize" :min="2" :max="50" />
+          <span class="ml-10">至</span>
+          <el-input-number v-model="formData.maxTeamSize" :min="formData.minTeamSize" :max="50" />
+        </el-form-item>
+        <el-form-item :label="formData.participationMode === 'TEAM' ? '队伍上限' : '人数上限'" prop="maxParticipants">
+          <el-input-number v-model="formData.maxParticipants" :min="0" :max="1000" />
+          <span class="ml-10">0 表示不限</span>
         </el-form-item>
         <el-form-item label="比赛规则" prop="rules">
           <el-input v-model="formData.rules" type="textarea" :rows="3" placeholder="请输入比赛规则" />
@@ -126,8 +147,10 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
+import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
 
+const userStore = useUserStore()
 const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
@@ -152,6 +175,9 @@ const formData = reactive({
   type: 'TRACK',
   genderLimit: 0,
   maxParticipants: 100,
+  participationMode: 'INDIVIDUAL',
+  minTeamSize: 2,
+  maxTeamSize: 2,
   rules: '',
   scoreType: 'SCORE',
   scoreUnit: '分',
@@ -230,6 +256,7 @@ function handleAdd() {
   Object.assign(formData, {
     eventId: null, name: '', type: 'TRACK',
     genderLimit: 0, maxParticipants: 100, rules: '',
+    participationMode: 'INDIVIDUAL', minTeamSize: 2, maxTeamSize: 2,
     scoreType: 'SCORE', scoreUnit: '分', sortRule: 'DESC'
   })
   dialogVisible.value = true
@@ -257,7 +284,7 @@ function handleEdit(row: any) {
 }
 
 async function handleSubmit() {
-  if (!formRef.value) return
+  if (!formRef.value || submitLoading.value) return
   await formRef.value.validate(async (valid: boolean) => {
     if (!valid) return
     submitLoading.value = true

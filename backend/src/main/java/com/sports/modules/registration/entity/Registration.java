@@ -47,6 +47,8 @@ public class Registration extends BaseEntity {
     @TableField("user_id")
     private Long userId;
 
+    private String teamName;
+
     /**
      * 状态（1-待审核 2-已通过 3-已拒绝 4-已取消）
      */

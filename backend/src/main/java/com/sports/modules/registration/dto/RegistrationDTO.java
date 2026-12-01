@@ -26,5 +26,12 @@ public class RegistrationDTO {
     /**
      * 报名备注
      */
+    @jakarta.validation.constraints.Size(max = 255, message = "备注最多255个字符")
     private String remark;
+
+    @jakarta.validation.constraints.Size(max = 60, message = "队名最多60个字符")
+    private String teamName;
+
+    @jakarta.validation.constraints.Size(max = 49, message = "每队最多50人")
+    private java.util.List<String> memberStudentNos;
 }

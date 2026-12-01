@@ -67,7 +67,7 @@ public interface SysUserService extends IService<SysUser> {
      *
      * @param userId 用户ID
      */
-    void resetPassword(Long userId);
+    void resetPassword(Long userId, String password);
 
     /**
      * 更新用户状态

@@ -1,6 +1,8 @@
 package com.sports.modules.match.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -35,6 +37,8 @@ public class SportMatch extends BaseEntity {
      * 运动项目ID
      */
     private Long sportItemId;
+
+    private Long scheduleId;
 
     /**
      * 轮次名称（小组赛/半决赛/决赛）
@@ -74,6 +78,7 @@ public class SportMatch extends BaseEntity {
     /**
      * 胜者ID
      */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Long winnerId;
 
     /**

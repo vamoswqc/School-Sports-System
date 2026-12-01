@@ -1,6 +1,9 @@
 package com.sports.security.filter;
 
+import com.sports.modules.system.entity.SysUser;
+import com.sports.modules.system.mapper.SysUserMapper;
 import com.sports.security.domain.LoginUser;
+import java.util.Objects;
 import com.sports.security.util.JwtUtils;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -28,6 +31,7 @@ import java.io.IOException;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtils jwtUtils;
+    private final SysUserMapper sysUserMapper;
 
     private static final String TOKEN_PREFIX = "Bearer ";
 
@@ -42,20 +46,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String username = jwtUtils.getUsernameFromToken(token);
                 String role = jwtUtils.getRoleFromToken(token);
 
-                // 构建 LoginUser
-                LoginUser loginUser = new LoginUser();
-                loginUser.setUserId(userId);
-                loginUser.setUsername(username);
-                loginUser.setRole(role);
-                loginUser.setStatus(1);
-
-                // 创建认证对象
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
-                // 设置到 SecurityContext
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                SysUser user = sysUserMapper.selectById(userId);
+                if (user != null && Integer.valueOf(1).equals(user.getStatus())
+                        && Objects.equals(user.getUsername(), username) && Objects.equals(user.getRole(), role)
+                        && Objects.equals(user.getAuthVersion(), jwtUtils.getAuthVersionFromToken(token))) {
+                    LoginUser loginUser = new LoginUser();
+                    loginUser.setUserId(userId);
+                    loginUser.setUsername(username);
+                    loginUser.setRole(role);
+                    loginUser.setStatus(user.getStatus());
+                    loginUser.setDepartment(user.getCollege());
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
+                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             }
         } catch (Exception e) {
             log.error("JWT 认证失败: {}", e.getMessage());

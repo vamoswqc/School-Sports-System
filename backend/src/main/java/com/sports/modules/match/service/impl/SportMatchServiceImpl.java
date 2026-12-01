@@ -8,6 +8,13 @@ import com.sports.common.exception.BusinessException;
 import com.sports.common.result.ResultCode;
 import com.sports.modules.event.entity.Event;
 import com.sports.modules.event.service.EventService;
+import com.sports.modules.event.service.EventAccess;
+import com.sports.modules.registration.entity.Registration;
+import com.sports.modules.registration.mapper.RegistrationMapper;
+import com.sports.modules.schedule.entity.Schedule;
+import com.sports.modules.schedule.mapper.ScheduleMapper;
+import java.util.ArrayList;
+import java.util.Collections;
 import com.sports.modules.match.entity.SportMatch;
 import com.sports.modules.match.mapper.SportMatchMapper;
 import com.sports.modules.match.service.SportMatchService;
@@ -38,6 +45,10 @@ import java.util.stream.Collectors;
 public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMatch> implements SportMatchService {
 
     private final EventService eventService;
+    private final com.sports.modules.registration.service.RegistrationRoster roster;
+    private final EventAccess eventAccess;
+    private final ScheduleMapper scheduleMapper;
+    private final RegistrationMapper registrationMapper;
     private final SportItemService sportItemService;
     private final SysUserService sysUserService;
 
@@ -51,6 +62,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
                 .eq(status != null, SportMatch::getStatus, status)
                 .orderByAsc(SportMatch::getMatchTime)
                 .orderByAsc(SportMatch::getId);
+        eventAccess.restrict(wrapper, SportMatch::getEventId);
         IPage<SportMatch> matchPage = this.page(page, wrapper);
 
         List<SportMatchVO> voList = convertToVOList(matchPage.getRecords());
@@ -62,7 +74,9 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveMatch(SportMatch match) {
-        validate(match);
+        eventAccess.lockActive(match.getEventId());
+        match.setId(null);
+        validate(match, null);
         fillWinner(match);
         this.save(match);
     }
@@ -70,10 +84,13 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateMatch(SportMatch match) {
-        if (match.getId() == null || this.getById(match.getId()) == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND);
+        SportMatch existing = lockMatch(match.getId());
+        if (!Objects.equals(match.getEventId(), existing.getEventId())
+                || !Objects.equals(match.getSportItemId(), existing.getSportItemId())
+                || (existing.getScheduleId() != null && !Objects.equals(match.getScheduleId(), existing.getScheduleId()))) {
+            throw new BusinessException("不能更换已有对阵的赛事、项目或已绑定的赛程");
         }
-        validate(match);
+        validate(match, existing);
         fillWinner(match);
         this.updateById(match);
     }
@@ -81,25 +98,130 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteMatch(Long id) {
-        if (this.getById(id) == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND);
+        if (!Integer.valueOf(1).equals(lockMatch(id).getStatus())) {
+            throw new BusinessException("只能删除未开始的对阵");
         }
         this.removeById(id);
     }
 
-    private void validate(SportMatch match) {
-        if (match.getEventId() == null || match.getSportItemId() == null) {
-            throw new BusinessException("请选择赛事和运动项目");
+    private SportMatch lockMatch(Long id) {
+        SportMatch old = this.getById(id);
+        if (old == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
         }
-        if (match.getPlayer1Id() == null || match.getPlayer2Id() == null) {
-            throw new BusinessException("请选择双方选手");
+        eventAccess.lockActive(old.getEventId());
+        SportMatch match = this.getOne(new LambdaQueryWrapper<SportMatch>()
+                .eq(SportMatch::getId, id).last("FOR UPDATE"));
+        if (match == null || Integer.valueOf(4).equals(match.getStatus())) {
+            throw new BusinessException("该对阵已失效");
         }
-        if (Objects.equals(match.getPlayer1Id(), match.getPlayer2Id())) {
-            throw new BusinessException("双方选手不能相同");
+        return match;
+    }
+
+    private Schedule requireSchedule(Long id) {
+        Schedule schedule = id == null ? null : scheduleMapper.selectById(id);
+        if (schedule == null || Integer.valueOf(4).equals(schedule.getStatus())) {
+            throw new BusinessException("请选择有效赛程");
         }
-        if (match.getStatus() == null) {
-            match.setStatus(1);
+        return schedule;
+    }
+
+    private void validate(SportMatch match, SportMatch existing) {
+        Schedule schedule = requireSchedule(match.getScheduleId());
+        SportItem item = sportItemService.getById(match.getSportItemId());
+        if (!Objects.equals(schedule.getEventId(), match.getEventId())
+                || !Objects.equals(schedule.getSportItemId(), match.getSportItemId())
+                || item == null || (!"BALL".equals(item.getType()) && !"WIN_LOSS".equals(item.getScoreType()))) {
+            throw new BusinessException("所选赛程必须属于该赛事和对抗项目");
         }
+        List<Long> players = approvedPlayers(match.getEventId(), match.getSportItemId());
+        if (match.getPlayer1Id() == null || match.getPlayer2Id() == null
+                || Objects.equals(match.getPlayer1Id(), match.getPlayer2Id())
+                || !players.contains(match.getPlayer1Id()) || !players.contains(match.getPlayer2Id())) {
+            throw new BusinessException("请选择两位不同且已通过审核的选手");
+        }
+        if (schedule.getStatus() != 1 && (existing == null
+                || !Objects.equals(existing.getPlayer1Id(), match.getPlayer1Id())
+                || !Objects.equals(existing.getPlayer2Id(), match.getPlayer2Id()))) {
+            throw new BusinessException("赛程开始后不能新增对阵或更换选手");
+        }
+        List<Long> pair = List.of(match.getPlayer1Id(), match.getPlayer2Id());
+        if (this.count(new LambdaQueryWrapper<SportMatch>().eq(SportMatch::getScheduleId, schedule.getId())
+                .ne(match.getId() != null, SportMatch::getId, match.getId())
+                .and(query -> query.in(SportMatch::getPlayer1Id, pair).or().in(SportMatch::getPlayer2Id, pair))) > 0) {
+            throw new BusinessException("该赛程已有这两位选手中的一位参赛");
+        }
+        Integer first = match.getScore1();
+        Integer second = match.getScore2();
+        if ((first == null) != (second == null) || (first != null && (first < 0 || second < 0))) {
+            throw new BusinessException("请同时填写双方的有效比分");
+        }
+        if (first != null && schedule.getStatus() == 1) {
+            throw new BusinessException("请先开始赛程再录入比分");
+        }
+        if (first == null && existing != null && Integer.valueOf(3).equals(existing.getStatus())) {
+            throw new BusinessException("已结束对阵必须保留比分");
+        }
+        applySchedule(match, schedule);
+    }
+
+    private void applySchedule(SportMatch match, Schedule schedule) {
+        match.setRoundName(schedule.getScheduleName());
+        match.setGroupNo(schedule.getGroupNo());
+        match.setRoundNo(schedule.getRoundNo());
+        match.setMatchTime(schedule.getMatchDate().atTime(schedule.getStartTime()));
+        match.setLocation(schedule.getLocation());
+        match.setStatus(schedule.getStatus() == 1 ? 1 : 2);
+        match.setWinnerId(null);
+    }
+
+    private List<Long> approvedPlayers(Long eventId, Long itemId) {
+        return registrationMapper.selectList(new LambdaQueryWrapper<Registration>()
+                .eq(Registration::getEventId, eventId).eq(Registration::getSportItemId, itemId)
+                .eq(Registration::getStatus, 2)).stream().map(Registration::getUserId).toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int generateMatches(Long scheduleId) {
+        Schedule initial = requireSchedule(scheduleId);
+        eventAccess.lockActive(initial.getEventId());
+        Schedule schedule = requireSchedule(scheduleId);
+        SportItem item = sportItemService.getById(schedule.getSportItemId());
+        if (item == null || (!"BALL".equals(item.getType()) && !"WIN_LOSS".equals(item.getScoreType())) || schedule.getStatus() != 1
+                || this.count(new LambdaQueryWrapper<SportMatch>().eq(SportMatch::getScheduleId, scheduleId)) > 0) {
+            throw new BusinessException("只能对尚无对阵的未开始对抗项目赛程抽签");
+        }
+        List<Long> players = new ArrayList<>(approvedPlayers(schedule.getEventId(), schedule.getSportItemId()));
+        if (schedule.getRoundNo() != null && schedule.getRoundNo() > 1) {
+            List<SportMatch> previous = this.list(new LambdaQueryWrapper<SportMatch>()
+                    .eq(SportMatch::getEventId, schedule.getEventId())
+                    .eq(SportMatch::getSportItemId, schedule.getSportItemId())
+                    .eq(SportMatch::getRoundNo, schedule.getRoundNo() - 1));
+            if (previous.isEmpty() || previous.stream().anyMatch(match -> match.getStatus() != 3 || match.getWinnerId() == null)) {
+                throw new BusinessException("上一轮须全部结束并决出胜者，才可抽签下一轮");
+            }
+            players = new ArrayList<>(previous.stream().map(SportMatch::getWinnerId).distinct().toList());
+        }
+        if (players.size() < 2 || players.size() % 2 != 0) {
+            throw new BusinessException("自动抽签需要至少两位且人数为偶数，单数时请手动编排");
+        }
+        Collections.shuffle(players);
+        List<SportMatch> matches = new ArrayList<>();
+        for (int i = 0; i < players.size(); i += 2) {
+            SportMatch match = new SportMatch();
+            match.setEventId(schedule.getEventId());
+            match.setSportItemId(schedule.getSportItemId());
+            match.setScheduleId(scheduleId);
+            match.setRoundName(schedule.getScheduleName());
+            match.setGroupNo(schedule.getGroupNo());
+            match.setPlayer1Id(players.get(i));
+            match.setPlayer2Id(players.get(i + 1));
+            applySchedule(match, schedule);
+            matches.add(match);
+        }
+        this.saveBatch(matches);
+        return matches.size();
     }
 
     /**
@@ -151,9 +273,9 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
             if (item != null) {
                 vo.setSportItemName(item.getName());
             }
-            vo.setPlayer1Name(userName(userMap.get(match.getPlayer1Id())));
-            vo.setPlayer2Name(userName(userMap.get(match.getPlayer2Id())));
-            vo.setWinnerName(userName(userMap.get(match.getWinnerId())));
+            vo.setPlayer1Name(roster.entryName(match.getSportItemId(), match.getPlayer1Id(), userName(userMap.get(match.getPlayer1Id()))));
+            vo.setPlayer2Name(roster.entryName(match.getSportItemId(), match.getPlayer2Id(), userName(userMap.get(match.getPlayer2Id()))));
+            vo.setWinnerName(match.getWinnerId() == null ? null : roster.entryName(match.getSportItemId(), match.getWinnerId(), userName(userMap.get(match.getWinnerId()))));
             vo.setStatusName(statusName(match.getStatus()));
             return vo;
         }).collect(Collectors.toList());
@@ -174,6 +296,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
             case 1 -> "未开始";
             case 2 -> "进行中";
             case 3 -> "已结束";
+            case 4 -> "已取消";
             default -> String.valueOf(status);
         };
     }

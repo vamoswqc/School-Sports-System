@@ -7,6 +7,7 @@ import com.sports.common.result.ResultCode;
 import com.sports.modules.news.entity.News;
 import com.sports.modules.news.service.NewsService;
 import com.sports.modules.news.vo.NewsVO;
+import com.sports.security.util.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -35,14 +36,16 @@ public class NewsController {
             @RequestParam(required = false) String title,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) Integer status) {
-        return Result.success(newsService.pageNewsVO(current, size, title, type, status));
+        return Result.success(newsService.pageNewsVO(current, size, title, type, SecurityUtils.isAdmin() ? status : 1));
     }
 
     @Operation(summary = "获取新闻详情")
     @GetMapping("/{id}")
     public Result<News> getById(@PathVariable Long id) {
         News news = newsService.getById(id);
-        if (news == null) {
+        if (news == null || (!SecurityUtils.isAdmin()
+                && (!Integer.valueOf(1).equals(news.getStatus()) || news.getPublishTime() == null
+                || news.getPublishTime().isAfter(java.time.LocalDateTime.now())))) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         // 增加浏览次数
@@ -54,13 +57,10 @@ public class NewsController {
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Long> create(@Valid @RequestBody News news) {
-        // 设置默认值
-        if (news.getStatus() == null) {
-            news.setStatus(0); // 草稿
-        }
-        if (news.getViewCount() == null) {
-            news.setViewCount(0);
-        }
+        news.setId(null);
+        news.setStatus(0);
+        news.setViewCount(0);
+        news.setCreateBy(SecurityUtils.getUserId());
         if (news.getIsTop() == null) {
             news.setIsTop(0);
         }
@@ -77,6 +77,9 @@ public class NewsController {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         news.setId(id);
+        news.setStatus(null);
+        news.setViewCount(null);
+        news.setCreateBy(null);
         newsService.updateById(news);
         return Result.success();
     }

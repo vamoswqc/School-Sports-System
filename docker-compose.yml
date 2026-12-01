@@ -13,6 +13,7 @@ services:
       - mysql_data:/var/lib/mysql
       - ./docs/04-DB/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./backend/src/main/resources/db/data.sql:/docker-entrypoint-initdb.d/02-data.sql:ro
+      - ./backend/src/main/resources/db/demo_extended.sql:/docker-entrypoint-initdb.d/03-demo.sql:ro
     healthcheck:
       # 用 TCP 探活，避免初始化阶段的临时实例(仅 socket)被误判为 healthy
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD}"]
@@ -27,6 +28,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/sports_events?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+      JWT_SECRET: ${JWT_SECRET:-}
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
     depends_on:

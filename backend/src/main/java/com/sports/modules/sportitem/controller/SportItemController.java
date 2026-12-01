@@ -1,10 +1,17 @@
 package com.sports.modules.sportitem.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.sports.common.exception.BusinessException;
 import com.sports.common.result.Result;
 import com.sports.common.result.ResultCode;
 import com.sports.modules.sportitem.entity.SportItem;
+import com.sports.modules.event.service.EventAccess;
+import com.sports.modules.event.entity.Event;
+import com.sports.security.util.SecurityUtils;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.Objects;
 import com.sports.modules.sportitem.service.SportItemService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +34,8 @@ import java.util.List;
 public class SportItemController {
 
     private final SportItemService sportItemService;
+    private final EventAccess eventAccess;
+    private final JdbcTemplate jdbcTemplate;
 
     @Operation(summary = "分页查询运动项目")
     @GetMapping
@@ -42,8 +51,9 @@ public class SportItemController {
 
     @Operation(summary = "根据赛事ID获取项目列表")
     @GetMapping("/event/{eventId}")
-    public Result<List<SportItem>> getByEventId(@PathVariable Long eventId) {
-        return Result.success(sportItemService.getByEventId(eventId));
+    public Result<List<SportItem>> getByEventId(@PathVariable Long eventId,
+            @RequestParam(defaultValue = "false") boolean includeInactive) {
+        return Result.success(sportItemService.getByEventId(eventId, includeInactive));
     }
 
     @Operation(summary = "获取项目详情")
@@ -53,44 +63,82 @@ public class SportItemController {
         if (item == null) {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
+        eventAccess.requireVisible(item.getEventId());
+        if (SecurityUtils.isStudent() && !Integer.valueOf(1).equals(item.getStatus())) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
+        }
         return Result.success(item);
     }
 
     @Operation(summary = "创建运动项目")
     @PostMapping
+    @Transactional(rollbackFor = Exception.class)
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Long> create(@Valid @RequestBody SportItem sportItem) {
         // 设置默认值
         if (sportItem.getStatus() == null) {
             sportItem.setStatus(1);
         }
-        if (sportItem.getCurrentParticipants() == null) {
-            sportItem.setCurrentParticipants(0);
-        }
+        requireEditable(sportItem.getEventId());
+        validateItem(sportItem);
+        sportItem.setId(null);
+        sportItem.setCurrentParticipants(0);
         sportItemService.save(sportItem);
         return Result.success(sportItem.getId());
     }
 
     @Operation(summary = "更新运动项目")
     @PutMapping("/{id}")
+    @Transactional(rollbackFor = Exception.class)
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody SportItem sportItem) {
         SportItem existing = sportItemService.getById(id);
         if (existing == null) {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
+        requireEditable(existing.getEventId());
+        existing = lockItem(id);
+        if (!Objects.equals(existing.getEventId(), sportItem.getEventId())) {
+            throw new BusinessException("不可更换项目所属赛事");
+        }
+        validateItem(sportItem);
+        if (sportItem.getMaxParticipants() != null && sportItem.getMaxParticipants() > 0
+                && sportItem.getMaxParticipants() < existing.getCurrentParticipants()) {
+            throw new BusinessException("报名上限不能低于当前报名人数");
+        }
         sportItem.setId(id);
+        Long registrations = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM registration WHERE sport_item_id=? AND is_deleted=0", Long.class, id);
+        if (registrations != null && registrations > 0
+                && (!Objects.equals(existing.getParticipationMode(), sportItem.getParticipationMode())
+                || !Objects.equals(existing.getMinTeamSize(), sportItem.getMinTeamSize())
+                || !Objects.equals(existing.getMaxTeamSize(), sportItem.getMaxTeamSize())
+                || !Objects.equals(existing.getScoreType(), sportItem.getScoreType())
+                || !Objects.equals(existing.getScoreUnit(), sportItem.getScoreUnit())
+                || !Objects.equals(existing.getSortRule(), sportItem.getSortRule()))) {
+            throw new BusinessException("已有报名的项目不能更换参赛形式、队伍人数或计分规则");
+        }
+        sportItem.setCurrentParticipants(null);
         sportItemService.updateById(sportItem);
         return Result.success();
     }
 
     @Operation(summary = "删除运动项目")
     @DeleteMapping("/{id}")
+    @Transactional(rollbackFor = Exception.class)
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Void> delete(@PathVariable Long id) {
         SportItem existing = sportItemService.getById(id);
         if (existing == null) {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
+        }
+        requireEditable(existing.getEventId());
+        for (String table : List.of("registration", "schedule", "sport_match", "result")) {
+            Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table
+                    + " WHERE sport_item_id=? AND is_deleted=0", Long.class, id);
+            if (count != null && count > 0) {
+                throw new BusinessException("已有报名、赛程、对阵或成绩的项目不能删除，可停用项目");
+            }
         }
         sportItemService.removeById(id);
         return Result.success();
@@ -98,14 +146,70 @@ public class SportItemController {
 
     @Operation(summary = "切换项目状态")
     @PostMapping("/{id}/toggle-status")
+    @Transactional(rollbackFor = Exception.class)
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Void> toggleStatus(@PathVariable Long id) {
         SportItem item = sportItemService.getById(id);
         if (item == null) {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
+        requireEditable(item.getEventId());
+        item = lockItem(id);
         item.setStatus(item.getStatus() == 1 ? 0 : 1);
         sportItemService.updateById(item);
         return Result.success();
+    }
+
+    private SportItem lockItem(Long id) {
+        SportItem item = sportItemService.getOne(new LambdaQueryWrapper<SportItem>()
+                .eq(SportItem::getId, id).last("FOR UPDATE"));
+        if (item == null) {
+            throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
+        }
+        return item;
+    }
+
+    private void requireEditable(Long eventId) {
+        Event event = eventAccess.lock(eventId);
+        if (event.getStatus() != EventAccess.DRAFT && event.getStatus() != EventAccess.REGISTRATION) {
+            throw new BusinessException("只能在草稿或报名阶段调整运动项目");
+        }
+    }
+
+    private void validateItem(SportItem item) {
+        if (item.getParticipationMode() == null) {
+            item.setParticipationMode("INDIVIDUAL");
+        }
+        if (!List.of("INDIVIDUAL", "TEAM").contains(item.getParticipationMode())) {
+            throw new BusinessException("请选择个人或团队项目");
+        }
+        if ("INDIVIDUAL".equals(item.getParticipationMode())) {
+            item.setMinTeamSize(1);
+            item.setMaxTeamSize(1);
+        } else if (item.getMinTeamSize() == null || item.getMaxTeamSize() == null
+                || item.getMinTeamSize() < 2 || item.getMinTeamSize() > item.getMaxTeamSize()
+                || item.getMaxTeamSize() > 50) {
+            throw new BusinessException("每队人数须在2至50人之间，下限不能大于上限");
+        }
+        if (!List.of("TIME", "DISTANCE", "SCORE", "WIN_LOSS").contains(
+                Objects.toString(item.getScoreType(), "SCORE"))) {
+            throw new BusinessException("请选择有效的成绩方式");
+        }
+        if (item.getScoreType() == null) {
+            item.setScoreType("SCORE");
+        }
+        if (!List.of("ASC", "DESC").contains(Objects.toString(item.getSortRule(), "DESC"))) {
+            throw new BusinessException("请选择有效的排序方式");
+        }
+        if ("TIME".equals(item.getScoreType())) {
+            item.setSortRule("ASC");
+        } else if (item.getSortRule() == null) {
+            item.setSortRule("DESC");
+        }
+        if (item.getName() == null || item.getName().isBlank() || item.getName().length() > 100
+                || !List.of("TRACK", "FIELD", "BALL", "WATER", "SWIMMING", "OTHER").contains(item.getType() == null ? "" : item.getType())
+                || (item.getMaxParticipants() != null && item.getMaxParticipants() < 0)) {
+            throw new BusinessException("请填写有效的项目名称、分类和报名上限");
+        }
     }
 }

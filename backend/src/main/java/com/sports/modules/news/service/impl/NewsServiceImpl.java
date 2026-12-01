@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.sports.common.exception.BusinessException;
 import com.sports.common.result.ResultCode;
+import com.sports.security.util.SecurityUtils;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.sports.modules.event.entity.Event;
 import com.sports.modules.event.service.EventService;
 import com.sports.modules.news.entity.News;
@@ -101,6 +103,10 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
                 .orderByDesc(News::getPublishTime)
                 .orderByDesc(News::getCreateTime);
 
+        if (!SecurityUtils.isAdmin()) {
+            wrapper.le(News::getPublishTime, LocalDateTime.now());
+        }
+        wrapper.orderByDesc(News::getId);
         return this.page(page, wrapper);
     }
 
@@ -112,7 +118,9 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         news.setStatus(STATUS_PUBLISHED);
-        news.setPublishTime(LocalDateTime.now());
+        if (news.getPublishTime() == null || news.getPublishTime().isBefore(LocalDateTime.now())) {
+            news.setPublishTime(LocalDateTime.now());
+        }
         this.updateById(news);
     }
 
@@ -130,10 +138,7 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void incrementViewCount(Long id) {
-        News news = this.getById(id);
-        if (news != null) {
-            news.setViewCount(news.getViewCount() == null ? 1 : news.getViewCount() + 1);
-            this.updateById(news);
-        }
+        this.update(new LambdaUpdateWrapper<News>().eq(News::getId, id)
+                .setSql("view_count=COALESCE(view_count,0)+1"));
     }
 }

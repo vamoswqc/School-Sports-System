@@ -5,6 +5,8 @@ import com.sports.common.exception.BusinessException;
 import com.sports.common.result.Result;
 import com.sports.common.result.ResultCode;
 import com.sports.modules.schedule.entity.Schedule;
+import com.sports.modules.schedule.dto.ScheduleQueryDTO;
+import com.sports.modules.event.service.EventAccess;
 import com.sports.modules.schedule.service.ScheduleService;
 import com.sports.modules.schedule.vo.ScheduleVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,15 +28,12 @@ import org.springframework.web.bind.annotation.*;
 public class ScheduleController {
 
     private final ScheduleService scheduleService;
+    private final EventAccess eventAccess;
 
     @Operation(summary = "分页查询赛程")
     @GetMapping
-    public Result<IPage<ScheduleVO>> pageSchedules(
-            @RequestParam(defaultValue = "1") Integer current,
-            @RequestParam(defaultValue = "10") Integer size,
-            @RequestParam(required = false) Long eventId,
-            @RequestParam(required = false) String matchDate) {
-        return Result.success(scheduleService.pageSchedulesVO(current, size, eventId, matchDate));
+    public Result<IPage<ScheduleVO>> pageSchedules(ScheduleQueryDTO query) {
+        return Result.success(scheduleService.pageSchedulesVO(query));
     }
 
     @Operation(summary = "获取赛程详情")
@@ -44,6 +43,7 @@ public class ScheduleController {
         if (schedule == null) {
             throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
         }
+        eventAccess.requireVisible(schedule.getEventId());
         return Result.success(schedule);
     }
 
@@ -51,11 +51,7 @@ public class ScheduleController {
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Long> create(@Valid @RequestBody Schedule schedule) {
-        // 设置默认状态
-        if (schedule.getStatus() == null) {
-            schedule.setStatus(1);
-        }
-        scheduleService.save(schedule);
+        scheduleService.saveSchedule(schedule);
         return Result.success(schedule.getId());
     }
 
@@ -63,12 +59,7 @@ public class ScheduleController {
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody Schedule schedule) {
-        Schedule existing = scheduleService.getById(id);
-        if (existing == null) {
-            throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
-        }
-        schedule.setId(id);
-        scheduleService.updateById(schedule);
+        scheduleService.updateSchedule(id, schedule);
         return Result.success();
     }
 
@@ -76,11 +67,7 @@ public class ScheduleController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public Result<Void> delete(@PathVariable Long id) {
-        Schedule existing = scheduleService.getById(id);
-        if (existing == null) {
-            throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
-        }
-        scheduleService.removeById(id);
+        scheduleService.deleteSchedule(id);
         return Result.success();
     }
 

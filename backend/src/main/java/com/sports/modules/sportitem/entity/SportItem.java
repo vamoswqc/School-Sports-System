@@ -56,6 +56,12 @@ public class SportItem extends BaseEntity {
     @TableField("max_participants")
     private Integer maxParticipants;
 
+    private String participationMode;
+
+    private Integer minTeamSize;
+
+    private Integer maxTeamSize;
+
     /**
      * 当前报名人数
      */
