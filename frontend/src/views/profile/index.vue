@@ -200,7 +200,8 @@ async function handleChangePassword() {
     try {
       await post('/auth/change-password', {
         oldPassword: passwordForm.oldPassword,
-        newPassword: passwordForm.newPassword
+        newPassword: passwordForm.newPassword,
+        confirmPassword: passwordForm.confirmPassword
       })
       ElMessage.success('密码修改成功，请重新登录')
       passwordFormRef.value?.resetFields()

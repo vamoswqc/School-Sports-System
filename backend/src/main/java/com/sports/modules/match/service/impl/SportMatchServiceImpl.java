@@ -92,7 +92,25 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         }
         validate(match, existing);
         fillWinner(match);
+        requireUnchangedWinnerIfAdvanced(existing, match.getWinnerId());
         this.updateById(match);
+    }
+
+    private void requireUnchangedWinnerIfAdvanced(SportMatch existing, Long winnerId) {
+        if (Objects.equals(existing.getWinnerId(), winnerId) || existing.getRoundNo() == null) {
+            return;
+        }
+        // 持有赛事锁后读取最新对阵，避免与下一轮抽签交错时漏判。
+        SportMatch laterMatch = this.getOne(new LambdaQueryWrapper<SportMatch>()
+                .select(SportMatch::getId)
+                .eq(SportMatch::getEventId, existing.getEventId())
+                .eq(SportMatch::getSportItemId, existing.getSportItemId())
+                .gt(SportMatch::getRoundNo, existing.getRoundNo())
+                .ne(SportMatch::getStatus, 4)
+                .last("LIMIT 1 FOR UPDATE"));
+        if (laterMatch != null) {
+            throw new BusinessException("该项目已编排后续轮次，不能更换本场胜者或改为平局");
+        }
     }
 
     @Override
@@ -197,7 +215,8 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
             List<SportMatch> previous = this.list(new LambdaQueryWrapper<SportMatch>()
                     .eq(SportMatch::getEventId, schedule.getEventId())
                     .eq(SportMatch::getSportItemId, schedule.getSportItemId())
-                    .eq(SportMatch::getRoundNo, schedule.getRoundNo() - 1));
+                    .eq(SportMatch::getRoundNo, schedule.getRoundNo() - 1)
+                    .last("FOR UPDATE"));
             if (previous.isEmpty() || previous.stream().anyMatch(match -> match.getStatus() != 3 || match.getWinnerId() == null)) {
                 throw new BusinessException("上一轮须全部结束并决出胜者，才可抽签下一轮");
             }
