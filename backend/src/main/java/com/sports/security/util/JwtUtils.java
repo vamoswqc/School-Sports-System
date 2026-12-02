@@ -1,6 +1,7 @@
 package com.sports.security.util;
 
 import io.jsonwebtoken.*;
+import jakarta.annotation.PostConstruct;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,6 +31,14 @@ public class JwtUtils {
     @Value("${jwt.header}")
     private String header;
 
+    private SecretKey signingKey;
+
+    @PostConstruct
+    void initializeSigningKey() {
+        signingKey = secret.isBlank() ? Jwts.SIG.HS256.key().build()
+                : Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    }
+
     /**
      * 生成 Token
      *
@@ -38,11 +47,12 @@ public class JwtUtils {
      * @param role     角色
      * @return Token
      */
-    public String generateToken(Long userId, String username, String role) {
+    public String generateToken(Long userId, String username, String role, Integer authVersion) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", userId);
         claims.put("username", username);
         claims.put("role", role);
+        claims.put("authVersion", authVersion);
         return createToken(claims, username);
     }
 
@@ -66,8 +76,7 @@ public class JwtUtils {
      * 获取签名密钥
      */
     private SecretKey getSigningKey() {
-        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
-        return Keys.hmacShaKeyFor(keyBytes);
+        return signingKey;
     }
 
     /**
@@ -91,6 +100,10 @@ public class JwtUtils {
     public String getRoleFromToken(String token) {
         Claims claims = getClaimsFromToken(token);
         return claims.get("role", String.class);
+    }
+
+    public Integer getAuthVersionFromToken(String token) {
+        return getClaimsFromToken(token).get("authVersion", Integer.class);
     }
 
     /**

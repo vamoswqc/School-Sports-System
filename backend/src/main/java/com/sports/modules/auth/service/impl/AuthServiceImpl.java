@@ -53,7 +53,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         // 生成 Token
-        String token = jwtUtils.generateToken(user.getId(), user.getUsername(), user.getRole());
+        String token = jwtUtils.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getAuthVersion());
 
         LoginVO loginVO = buildUserVO(user);
         loginVO.setToken(token);
@@ -109,11 +109,8 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateProfile(ProfileDTO profileDTO) {
-        Long userId = SecurityUtils.getUserId();
-        SysUser user = sysUserService.getById(userId);
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
+        SysUser user = new SysUser();
+        user.setId(SecurityUtils.getUserId());
 
         if (profileDTO.getRealName() != null) {
             user.setRealName(profileDTO.getRealName());
@@ -129,7 +126,7 @@ public class AuthServiceImpl implements AuthService {
         }
         String college = StringUtils.hasText(profileDTO.getCollege())
                 ? profileDTO.getCollege() : profileDTO.getDepartment();
-        if (college != null) {
+        if (college != null && !SecurityUtils.isTeacher()) {
             user.setCollege(college);
         }
         if (profileDTO.getClassName() != null) {
@@ -145,19 +142,10 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void changePassword(String oldPassword, String newPassword, String confirmPassword) {
-        Long userId = SecurityUtils.getUserId();
-        SysUser user = sysUserService.getById(userId);
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
-        if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
-            throw new BusinessException(ResultCode.OLD_PASSWORD_ERROR);
-        }
-        if (confirmPassword != null && !newPassword.equals(confirmPassword)) {
+        if (!newPassword.equals(confirmPassword)) {
             throw new BusinessException(ResultCode.PASSWORD_NOT_MATCH);
         }
-        user.setPassword(passwordEncoder.encode(newPassword));
-        sysUserService.updateById(user);
+        sysUserService.changePassword(SecurityUtils.getUserId(), oldPassword, newPassword);
     }
 
     private LoginVO buildUserVO(SysUser user) {
@@ -200,7 +188,8 @@ public class AuthServiceImpl implements AuthService {
     private String getRoleName(String role) {
         if (role == null) return "";
         return switch (role) {
-            case "ADMIN" -> "管理员";
+            case "ADMIN" -> "超级管理员";
+            case "EVENT_ADMIN" -> "赛事管理员";
             case "TEACHER" -> "教师";
             case "STUDENT" -> "学生";
             default -> role;

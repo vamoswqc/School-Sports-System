@@ -8,7 +8,7 @@
             <span>个人信息</span>
           </template>
           <div class="profile-card">
-            <el-avatar :size="100" :src="userInfo.avatar || defaultAvatar" />
+            <el-avatar :size="100" :src="userInfo.avatar">{{ (userInfo.realName || userInfo.username)?.charAt(0) }}</el-avatar>
             <h3 class="profile-name">{{ userInfo.realName || userInfo.username }}</h3>
             <el-tag :type="getRoleType(userInfo.role)">{{ userInfo.roleName }}</el-tag>
             <div class="profile-info">
@@ -43,7 +43,7 @@
               <el-input v-model="formData.email" placeholder="请输入邮箱" />
             </el-form-item>
             <el-form-item label="院系" prop="department">
-              <el-input v-model="formData.department" placeholder="请输入院系" />
+              <el-input v-model="formData.department" :disabled="userStore.isTeacher" placeholder="请输入院系" />
             </el-form-item>
             <el-form-item label="性别" prop="gender">
               <el-radio-group v-model="formData.gender">
@@ -58,7 +58,7 @@
         </el-card>
 
         <!-- 修改密码 -->
-        <el-card shadow="never" class="mt-20">
+        <el-card id="change-password" shadow="never" class="mt-20">
           <template #header>
             <span>修改密码</span>
           </template>
@@ -83,14 +83,21 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import type { LoginVO } from '@/types/auth'
 import { get, put, post } from '@/utils/request'
 
 const userStore = useUserStore()
-const defaultAvatar = 'https://cube.elemecdn.com/3/7c/3ea6beec64369c2642b92c6726f1epng.png'
+const route = useRoute()
+watch(() => route.query.tab, async tab => {
+  if (tab === 'password') {
+    await nextTick()
+    document.getElementById('change-password')?.scrollIntoView({ block: 'start' })
+  }
+}, { immediate: true, flush: 'post' })
 
 const userInfo = computed<LoginVO>(() => userStore.userInfo || ({} as LoginVO))
 
@@ -107,7 +114,7 @@ const formData = reactive({
 
 const rules: FormRules = {
   phone: [
-    { pattern: /^1[3-9]\d{9}$/, message: '请输入正确的手机号码', trigger: 'blur' }
+    { pattern: /^(?:$|1[3-9]\d{9})$/, message: '请输入正确的手机号码', trigger: 'blur' }
   ],
   email: [
     { type: 'email', message: '请输入正确的邮箱地址', trigger: 'blur' }
@@ -193,7 +200,8 @@ async function handleChangePassword() {
     try {
       await post('/auth/change-password', {
         oldPassword: passwordForm.oldPassword,
-        newPassword: passwordForm.newPassword
+        newPassword: passwordForm.newPassword,
+        confirmPassword: passwordForm.confirmPassword
       })
       ElMessage.success('密码修改成功，请重新登录')
       passwordFormRef.value?.resetFields()

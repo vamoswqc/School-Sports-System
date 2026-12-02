@@ -13,7 +13,9 @@ import com.sports.modules.system.mapper.SysUserMapper;
 import com.sports.modules.system.service.SysUserService;
 import com.sports.modules.system.vo.UserVO;
 import lombok.RequiredArgsConstructor;
+import com.sports.security.util.SecurityUtils;
 import org.springframework.beans.BeanUtils;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +31,6 @@ import org.springframework.util.StringUtils;
 public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implements SysUserService {
 
     private final PasswordEncoder passwordEncoder;
-
-    /**
-     * 默认密码
-     */
-    private static final String DEFAULT_PASSWORD = "123456";
 
     @Override
     public SysUser getByUsername(String username) {
@@ -67,11 +64,13 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         SysUser user = new SysUser();
-        BeanUtils.copyProperties(userDTO, user);
+        BeanUtils.copyProperties(userDTO, user, "gender");
+        applyGender(user, userDTO.getGender());
 
-        // 设置默认密码
-        String password = StringUtils.hasText(userDTO.getPassword()) ? userDTO.getPassword() : DEFAULT_PASSWORD;
-        user.setPassword(passwordEncoder.encode(password));
+        if (!StringUtils.hasText(userDTO.getPassword())) {
+            throw new BusinessException("创建用户时必须设置初始密码");
+        }
+        user.setPassword(passwordEncoder.encode(userDTO.getPassword()));
 
         // 设置默认状态
         if (user.getStatus() == null) {
@@ -85,10 +84,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateUser(Long id, UserDTO userDTO) {
-        SysUser user = this.getById(id);
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
+        SysUser user = lockUser(id);
 
         // 检查用户名是否被其他用户使用
         if (StringUtils.hasText(userDTO.getUsername()) && !userDTO.getUsername().equals(user.getUsername())) {
@@ -98,7 +94,12 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             }
         }
 
-        BeanUtils.copyProperties(userDTO, user, "password");
+        if (id.equals(SecurityUtils.getUserId())
+                && (!"ADMIN".equals(userDTO.getRole()) || Integer.valueOf(0).equals(userDTO.getStatus()))) {
+            throw new BusinessException("不能禁用当前账号或降低其管理权限");
+        }
+        BeanUtils.copyProperties(userDTO, user, "password", "gender");
+        applyGender(user, userDTO.getGender());
 
         // 如果传了密码则更新密码
         if (StringUtils.hasText(userDTO.getPassword())) {
@@ -106,6 +107,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         this.updateById(user);
+        invalidateSessions(id);
     }
 
     @Override
@@ -115,16 +117,16 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (user == null) {
             throw new BusinessException(ResultCode.USER_NOT_FOUND);
         }
+        if (id.equals(SecurityUtils.getUserId())) {
+            throw new BusinessException("不能删除当前账号");
+        }
         this.removeById(id);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void changePassword(Long userId, String oldPassword, String newPassword) {
-        SysUser user = this.getById(userId);
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
+        SysUser user = lockUser(userId);
 
         // 验证旧密码
         if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
@@ -132,32 +134,49 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         // 更新密码
-        user.setPassword(passwordEncoder.encode(newPassword));
-        this.updateById(user);
+        updatePassword(userId, newPassword);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void resetPassword(Long userId) {
-        SysUser user = this.getById(userId);
+    public void resetPassword(Long userId, String password) {
+        lockUser(userId);
+        updatePassword(userId, password);
+    }
+
+    private SysUser lockUser(Long userId) {
+        SysUser user = this.getOne(new LambdaQueryWrapper<SysUser>().eq(SysUser::getId, userId).last("FOR UPDATE"));
         if (user == null) {
             throw new BusinessException(ResultCode.USER_NOT_FOUND);
         }
+        return user;
+    }
 
-        user.setPassword(passwordEncoder.encode(DEFAULT_PASSWORD));
-        this.updateById(user);
+    private void updatePassword(Long id, String password) {
+        this.update(new LambdaUpdateWrapper<SysUser>().eq(SysUser::getId, id)
+                .set(SysUser::getPassword, passwordEncoder.encode(password))
+                .setSql("auth_version=auth_version+1"));
+    }
+
+    private void invalidateSessions(Long id) {
+        this.update(new LambdaUpdateWrapper<SysUser>().eq(SysUser::getId, id).setSql("auth_version=auth_version+1"));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long userId, Integer status) {
-        SysUser user = this.getById(userId);
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+        lockUser(userId);
+        if (userId.equals(SecurityUtils.getUserId()) && Integer.valueOf(0).equals(status)) {
+            throw new BusinessException("不能禁用当前账号");
         }
+        this.update(new LambdaUpdateWrapper<SysUser>().eq(SysUser::getId, userId)
+                .set(SysUser::getStatus, status).setSql("auth_version=auth_version+1"));
+    }
 
-        user.setStatus(status);
-        this.updateById(user);
+    private void applyGender(SysUser user, String gender) {
+        if (gender != null) {
+            user.setGender("M".equals(gender) ? 1 : "F".equals(gender) ? 2 : 0);
+        }
     }
 
     /**
@@ -172,6 +191,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
         // 设置性别名称
         vo.setGenderName(getGenderName(user.getGender()));
+        vo.setGender(Integer.valueOf(1).equals(user.getGender()) ? "M"
+                : Integer.valueOf(2).equals(user.getGender()) ? "F" : null);
 
         // 设置状态名称
         vo.setStatusName(user.getStatus() == 1 ? "正常" : "禁用");
@@ -182,7 +203,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private String getRoleName(String role) {
         if (role == null) return "";
         return switch (role) {
-            case "ADMIN" -> "管理员";
+            case "ADMIN" -> "超级管理员";
+            case "EVENT_ADMIN" -> "赛事管理员";
             case "TEACHER" -> "教师";
             case "STUDENT" -> "学生";
             default -> role;
@@ -210,12 +232,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void toggleStatus(Long userId) {
-        SysUser user = this.getById(userId);
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
-        // 切换状态: 1->0, 0->1
-        user.setStatus(user.getStatus() == 1 ? 0 : 1);
-        this.updateById(user);
+        SysUser user = lockUser(userId);
+        updateStatus(userId, user.getStatus() == 1 ? 0 : 1);
     }
 }

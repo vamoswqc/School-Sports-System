@@ -89,7 +89,7 @@ function fillDemo(username: string, password: string) {
 }
 
 async function handleLogin() {
-  if (!formRef.value) return
+  if (!formRef.value || loading.value) return
 
   await formRef.value.validate(async (valid) => {
     if (!valid) return
@@ -100,10 +100,11 @@ async function handleLogin() {
       ElMessage.success('登录成功')
 
       // 跳转到之前的页面或首页
-      const redirect = route.query.redirect as string
-      router.push(redirect || '/')
-    } catch (error: any) {
-      ElMessage.error(error.message || '登录失败')
+      const redirect = route.query.redirect
+      router.push(typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+        ? redirect : '/')
+    } catch {
+      // 通用请求拦截器已提示具体失败原因。
     } finally {
       loading.value = false
     }

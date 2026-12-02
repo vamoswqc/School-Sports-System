@@ -3,7 +3,7 @@
     <!-- 侧边栏 -->
     <el-aside :width="isCollapse ? '64px' : '220px'" class="layout-aside">
       <div class="logo">
-        <img src="@/assets/logo.svg" alt="logo" class="logo-img" />
+        <img :src="logo" alt="logo" class="logo-img" />
         <span v-show="!isCollapse" class="logo-text">体育赛事管理</span>
       </div>
       <el-menu
@@ -16,9 +16,9 @@
         active-text-color="#409eff"
       >
         <template v-for="route in menuRoutes" :key="route.path">
-          <el-menu-item v-if="!route.meta?.hidden" :index="route.path">
+          <el-menu-item v-if="!route.meta?.hidden" :index="route.path" :route="{ path: '/' + route.path }">
             <el-icon><component :is="route.meta?.icon" /></el-icon>
-            <template #title>{{ route.meta?.title }}</template>
+            <template #title>{{ userStore.isStudent ? route.meta?.studentTitle || route.meta?.title : route.meta?.title }}</template>
           </el-menu-item>
         </template>
       </el-menu>
@@ -34,8 +34,8 @@
           </el-icon>
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
-            <el-breadcrumb-item v-if="currentRoute?.meta?.title">
-              {{ currentRoute.meta.title }}
+            <el-breadcrumb-item v-if="currentRoute.path !== '/dashboard' && currentRoute.meta?.title">
+              {{ userStore.isStudent ? currentRoute.meta.studentTitle || currentRoute.meta.title : currentRoute.meta.title }}
             </el-breadcrumb-item>
           </el-breadcrumb>
         </div>
@@ -73,6 +73,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import logo from '@/assets/logo.svg'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessageBox } from 'element-plus'
@@ -83,7 +84,7 @@ const userStore = useUserStore()
 
 const isCollapse = ref(false)
 
-const activeMenu = computed(() => route.path)
+const activeMenu = computed(() => String(route.meta.activeMenu || route.path.slice(1)))
 const currentRoute = computed(() => route)
 
 // 根据角色过滤菜单
@@ -109,7 +110,7 @@ function handleCommand(command: string) {
       router.push('/profile')
       break
     case 'password':
-      // TODO: 修改密码弹窗
+      router.push({ path: '/profile', query: { tab: 'password' } })
       break
     case 'logout':
       ElMessageBox.confirm('确定要退出登录吗？', '提示', {
@@ -119,7 +120,7 @@ function handleCommand(command: string) {
       }).then(() => {
         userStore.logout()
         router.push('/login')
-      })
+      }).catch(() => {})
       break
   }
 }

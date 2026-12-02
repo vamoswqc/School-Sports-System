@@ -28,44 +28,48 @@ public class UserController {
 
     @Operation(summary = "分页查询用户")
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<IPage<UserVO>> pageUsers(UserQueryDTO queryDTO) {
         return Result.success(sysUserService.pageUsers(queryDTO));
     }
 
     @Operation(summary = "获取用户详情")
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<UserVO> getUserById(@PathVariable Long id) {
         return Result.success(sysUserService.getUserById(id));
     }
 
     @Operation(summary = "创建用户")
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<Long> createUser(@Valid @RequestBody UserDTO userDTO) {
         return Result.success(sysUserService.createUser(userDTO));
     }
 
     @Operation(summary = "更新用户")
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<Void> updateUser(@PathVariable Long id, @Valid @RequestBody UserDTO userDTO) {
         sysUserService.updateUser(id, userDTO);
         return Result.success();
     }
 
+    public record ResetPassword(
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(min = 6, max = 20) String password) {}
+
     @Operation(summary = "重置用户密码")
     @PostMapping("/{id}/reset-password")
-    @PreAuthorize("hasRole('ADMIN')")
-    public Result<Void> resetPassword(@PathVariable Long id) {
-        sysUserService.resetPassword(id);
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public Result<Void> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPassword reset) {
+        sysUserService.resetPassword(id, reset.password());
         return Result.success();
     }
 
     @Operation(summary = "切换用户状态")
     @PostMapping("/{id}/toggle-status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<Void> toggleStatus(@PathVariable Long id) {
         sysUserService.toggleStatus(id);
         return Result.success();
@@ -73,9 +77,9 @@ public class UserController {
 
     @Operation(summary = "删除用户")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<Void> deleteUser(@PathVariable Long id) {
-        sysUserService.removeById(id);
+        sysUserService.deleteUser(id);
         return Result.success();
     }
 }

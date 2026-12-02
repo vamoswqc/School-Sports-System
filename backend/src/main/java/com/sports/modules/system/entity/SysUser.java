@@ -1,6 +1,7 @@
 package com.sports.modules.system.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -91,4 +92,8 @@ public class SysUser extends BaseEntity {
      * 状态（0-禁用 1-正常）
      */
     private Integer status;
+
+    @JsonIgnore
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private Integer authVersion;
 }

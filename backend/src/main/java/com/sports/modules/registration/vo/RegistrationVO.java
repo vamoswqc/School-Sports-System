@@ -15,10 +15,17 @@ public class RegistrationVO {
 
     private Long id;
     private Long eventId;
+
+    private Integer eventStatus;
     private String eventName;
     private Long sportItemId;
     private String sportItemName;
     private Long userId;
+    private String teamName;
+    private String participationMode;
+    private java.util.List<String> memberNames;
+    private java.util.List<Long> memberIds;
+    private Integer teamSize;
     private String username;
     private String realName;
     private String studentNo;
@@ -48,6 +55,6 @@ public class RegistrationVO {
      * 报名人姓名（前端展示字段别名）
      */
     public String getUserName() {
-        return realName != null ? realName : username;
+        return teamName != null ? teamName : realName != null ? realName : username;
     }
 }

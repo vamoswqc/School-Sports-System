@@ -32,6 +32,8 @@ public class News extends BaseEntity {
     /**
      * 标题
      */
+    @jakarta.validation.constraints.NotBlank(message = "新闻标题不能为空")
+    @jakarta.validation.constraints.Size(max = 200, message = "新闻标题最多200个字符")
     private String title;
 
     /**
@@ -43,6 +45,8 @@ public class News extends BaseEntity {
     /**
      * 内容
      */
+    @jakarta.validation.constraints.NotBlank(message = "新闻内容不能为空")
+    @jakarta.validation.constraints.Size(max = 10000, message = "新闻内容最多10000个字符")
     private String content;
 
     /**

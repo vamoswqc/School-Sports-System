@@ -33,6 +33,7 @@ CREATE TABLE `sys_user` (
     `department` VARCHAR(100) DEFAULT NULL COMMENT '院系',
     `class_name` VARCHAR(50) DEFAULT NULL COMMENT '班级',
     `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 0-禁用 1-正常',
+    `auth_version` INT NOT NULL DEFAULT 0 COMMENT '认证版本',
     `is_deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '是否删除: 0-否 1-是',
     `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -97,7 +98,7 @@ CREATE TABLE `event` (
     `organizer` VARCHAR(100) DEFAULT NULL COMMENT '主办方',
     `contact_person` VARCHAR(50) DEFAULT NULL COMMENT '联系人',
     `contact_phone` VARCHAR(20) DEFAULT NULL COMMENT '联系电话',
-    `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 1-草稿 2-报名中 3-进行中 4-已结束',
+    `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 1-草稿 2-报名中 3-进行中 4-已结束 5-已取消',
     `is_deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '是否删除: 0-否 1-是',
     `create_by` BIGINT DEFAULT NULL COMMENT '创建人ID',
     `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -117,6 +118,9 @@ CREATE TABLE `sport_item` (
     `item_name` VARCHAR(100) NOT NULL COMMENT '项目名称',
     `item_type` VARCHAR(50) DEFAULT NULL COMMENT '项目类型(字典: item_type)',
     `gender_limit` TINYINT DEFAULT 0 COMMENT '性别限制: 0-不限 1-仅男 2-仅女',
+    `participation_mode` VARCHAR(20) NOT NULL DEFAULT 'INDIVIDUAL' COMMENT 'INDIVIDUAL-个人 TEAM-团队',
+    `min_team_size` INT NOT NULL DEFAULT 1,
+    `max_team_size` INT NOT NULL DEFAULT 1,
     `max_participants` INT DEFAULT 0 COMMENT '最大参赛人数(0表示不限)',
     `current_participants` INT NOT NULL DEFAULT 0 COMMENT '当前报名人数',
     `result_type` VARCHAR(20) DEFAULT 'SCORE' COMMENT '成绩类型: TIME-时间 DISTANCE-距离 SCORE-分数',
@@ -147,6 +151,7 @@ CREATE TABLE `registration` (
     `sport_item_id` BIGINT NOT NULL COMMENT '项目ID',
     `user_id` BIGINT NOT NULL COMMENT '用户ID(报名人)',
     `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 1-待审核 2-已通过 3-已拒绝 4-已取消',
+    `team_name` VARCHAR(60) DEFAULT NULL,
     `reject_reason` VARCHAR(255) DEFAULT NULL COMMENT '拒绝原因',
     `audit_by` BIGINT DEFAULT NULL COMMENT '审核人ID',
     `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间',
@@ -167,6 +172,15 @@ CREATE TABLE `registration` (
 -- 4. 赛程管理模块
 -- ============================================================
 
+DROP TABLE IF EXISTS registration_member;
+CREATE TABLE registration_member (
+    registration_id BIGINT NOT NULL,
+    sport_item_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    PRIMARY KEY (registration_id, user_id),
+    KEY idx_member_user (user_id, sport_item_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- 4.1 赛程表 (schedule)
 DROP TABLE IF EXISTS `schedule`;
 CREATE TABLE `schedule` (
@@ -181,7 +195,7 @@ CREATE TABLE `schedule` (
     `end_time` TIME DEFAULT NULL COMMENT '结束时间',
     `location` VARCHAR(200) DEFAULT NULL COMMENT '比赛场地',
     `referee` VARCHAR(100) DEFAULT NULL COMMENT '裁判',
-    `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 1-未开始 2-进行中 3-已结束',
+    `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 1-未开始 2-进行中 3-已结束 4-已取消',
     `remark` VARCHAR(255) DEFAULT NULL COMMENT '备注',
     `is_deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '是否删除: 0-否 1-是',
     `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -190,6 +204,7 @@ CREATE TABLE `schedule` (
     KEY `idx_event_id` (`event_id`),
     KEY `idx_sport_item_id` (`sport_item_id`),
     KEY `idx_match_date` (`match_date`),
+    KEY `idx_schedule_slot` (`match_date`, `location`, `start_time`),
     KEY `idx_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='赛程表';
 
@@ -200,6 +215,7 @@ CREATE TABLE `sport_match` (
     `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '对阵ID',
     `event_id` BIGINT NOT NULL COMMENT '赛事ID',
     `sport_item_id` BIGINT NOT NULL COMMENT '运动项目ID',
+    `schedule_id` BIGINT DEFAULT NULL COMMENT '关联赛程ID',
     `round_name` VARCHAR(50) DEFAULT NULL COMMENT '轮次名称(小组赛/半决赛/决赛)',
     `round_no` INT DEFAULT 1 COMMENT '轮次序号',
     `group_no` VARCHAR(20) DEFAULT NULL COMMENT '分组',
@@ -210,7 +226,7 @@ CREATE TABLE `sport_match` (
     `winner_id` BIGINT DEFAULT NULL COMMENT '胜者ID',
     `match_time` DATETIME DEFAULT NULL COMMENT '比赛时间',
     `location` VARCHAR(200) DEFAULT NULL COMMENT '比赛地点',
-    `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 1-未开始 2-进行中 3-已结束',
+    `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 1-未开始 2-进行中 3-已结束 4-已取消',
     `remark` VARCHAR(255) DEFAULT NULL COMMENT '备注',
     `is_deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '是否删除: 0-否 1-是',
     `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -218,6 +234,7 @@ CREATE TABLE `sport_match` (
     PRIMARY KEY (`id`),
     KEY `idx_event_id` (`event_id`),
     KEY `idx_sport_item_id` (`sport_item_id`),
+    KEY `idx_match_schedule` (`schedule_id`),
     KEY `idx_player1` (`player1_id`),
     KEY `idx_player2` (`player2_id`),
     KEY `idx_match_time` (`match_time`),
@@ -239,12 +256,14 @@ CREATE TABLE `result` (
     `user_id` BIGINT NOT NULL COMMENT '用户ID(参赛者)',
     `score` DECIMAL(10,2) DEFAULT NULL COMMENT '成绩值',
     `score_unit` VARCHAR(20) DEFAULT NULL COMMENT '成绩单位',
+    `result_status` VARCHAR(10) NOT NULL DEFAULT 'NORMAL' COMMENT 'NORMAL/DNS/DNF/DSQ',
     `score_text` VARCHAR(50) DEFAULT NULL COMMENT '成绩文本/比分(如: 10.25秒、3:1)',
     `result_type` VARCHAR(20) DEFAULT 'TIME' COMMENT '成绩类型: TIME/DISTANCE/SCORE/WIN_LOSS',
     `is_win` TINYINT DEFAULT NULL COMMENT '胜负: 1-胜 0-负(胜负类项目)',
     `ranking` INT DEFAULT NULL COMMENT '名次',
     `points` INT DEFAULT 0 COMMENT '积分',
     `is_record` TINYINT NOT NULL DEFAULT 0 COMMENT '是否破纪录: 0-否 1-是',
+    `published` TINYINT NOT NULL DEFAULT 0 COMMENT '是否公示',
     `recorder_id` BIGINT DEFAULT NULL COMMENT '录入人ID',
     `record_by` BIGINT DEFAULT NULL COMMENT '录入人ID(旧字段)',
     `record_time` DATETIME DEFAULT NULL COMMENT '录入时间',
@@ -260,6 +279,32 @@ CREATE TABLE `result` (
     KEY `idx_user_id` (`user_id`),
     KEY `idx_ranking` (`ranking`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='成绩表';
+
+DROP TABLE IF EXISTS result_change_log;
+CREATE TABLE IF NOT EXISTS result_change_log (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    result_id BIGINT NOT NULL,
+    operator_id BIGINT NOT NULL,
+    operation VARCHAR(20) NOT NULL,
+    before_value JSON DEFAULT NULL,
+    after_value JSON DEFAULT NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_result_change_result (result_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS school_record;
+CREATE TABLE school_record (
+    result_id BIGINT NOT NULL PRIMARY KEY,
+    record_kind VARCHAR(24) NOT NULL,
+    achieved_on DATE NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    is_demo TINYINT NOT NULL DEFAULT 0,
+    submitted_by BIGINT NOT NULL,
+    reviewed_by BIGINT DEFAULT NULL,
+    reviewed_at DATETIME DEFAULT NULL,
+    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_school_record_status (status, record_kind)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================
 -- 6. 公告管理模块

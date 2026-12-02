@@ -2,6 +2,9 @@ package com.sports.modules.match.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.sports.common.result.Result;
+import com.sports.common.result.ResultCode;
+import com.sports.common.exception.BusinessException;
+import com.sports.modules.event.service.EventAccess;
 import com.sports.modules.match.entity.SportMatch;
 import com.sports.modules.match.service.SportMatchService;
 import com.sports.modules.match.vo.SportMatchVO;
@@ -24,9 +27,11 @@ import org.springframework.web.bind.annotation.*;
 public class SportMatchController {
 
     private final SportMatchService sportMatchService;
+    private final EventAccess eventAccess;
 
     @Operation(summary = "分页查询对阵")
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<IPage<SportMatchVO>> pageMatches(
             @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "10") Integer size,
@@ -38,8 +43,14 @@ public class SportMatchController {
 
     @Operation(summary = "获取对阵详情")
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<SportMatch> getById(@PathVariable Long id) {
-        return Result.success(sportMatchService.getById(id));
+        SportMatch match = sportMatchService.getById(id);
+        if (match == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
+        }
+        eventAccess.requireVisible(match.getEventId());
+        return Result.success(match);
     }
 
     @Operation(summary = "新增对阵")
@@ -48,6 +59,12 @@ public class SportMatchController {
     public Result<Long> create(@Valid @RequestBody SportMatch match) {
         sportMatchService.saveMatch(match);
         return Result.success(match.getId());
+    }
+
+    @PostMapping("/generate")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<Integer> generate(@RequestParam Long scheduleId) {
+        return Result.success(sportMatchService.generateMatches(scheduleId));
     }
 
     @Operation(summary = "修改对阵")

@@ -17,6 +17,7 @@
         <result column="gender" property="gender"/>
         <result column="avatar" property="avatar"/>
         <result column="status" property="status"/>
+        <result column="auth_version" property="authVersion"/>
         <result column="create_time" property="createTime"/>
         <result column="update_time" property="updateTime"/>
         <result column="is_deleted" property="deleted"/>

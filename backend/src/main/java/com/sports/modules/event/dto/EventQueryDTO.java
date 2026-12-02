@@ -1,6 +1,8 @@
 package com.sports.modules.event.dto;
 
 import lombok.Data;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 
 /**
  * 赛事查询 DTO
@@ -25,6 +27,8 @@ public class EventQueryDTO {
      */
     private String name;
 
+    private String itemName;
+
     /**
      * 赛事类型
      */
@@ -39,4 +43,12 @@ public class EventQueryDTO {
      * 年份
      */
     private Integer year;
+
+    private Boolean openForRegistration;
+
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate startFrom;
+
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate startTo;
 }

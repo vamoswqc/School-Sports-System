@@ -1,5 +1,6 @@
 package com.sports.modules.result.vo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -14,6 +15,11 @@ import java.time.LocalDateTime;
 public class CompetitionResultVO {
     
     private Long id;
+
+    private Boolean published;
+    private String resultStatus;
+    private String teamName;
+    private java.util.List<String> memberNames;
     
     /**
      * 赛事ID
@@ -113,11 +119,13 @@ public class CompetitionResultVO {
     /**
      * 创建时间
      */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime createTime;
 
     /**
      * 记录时间（前端展示字段别名）
      */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     public LocalDateTime getRecordTime() {
         return createTime;
     }
@@ -126,6 +134,6 @@ public class CompetitionResultVO {
      * 参赛者姓名（前端展示字段别名）
      */
     public String getUserName() {
-        return realName != null ? realName : username;
+        return teamName != null ? teamName : realName != null ? realName : username;
     }
 }

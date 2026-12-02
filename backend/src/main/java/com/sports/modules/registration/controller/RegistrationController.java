@@ -13,6 +13,13 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.io.IOException;
+import com.alibaba.excel.EasyExcel;
+import jakarta.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+import java.net.URLEncoder;
+import java.util.Objects;
+import com.sports.modules.event.service.EventAccess;
 
 /**
  * 报名 Controller
@@ -26,9 +33,11 @@ import java.util.List;
 public class RegistrationController {
 
     private final RegistrationService registrationService;
+    private final EventAccess eventAccess;
 
     @Operation(summary = "学生报名")
     @PostMapping
+    @PreAuthorize("hasRole('STUDENT')")
     public Result<Long> register(@Valid @RequestBody RegistrationDTO dto) {
         Long id = registrationService.register(dto);
         return Result.success("报名成功", id);
@@ -36,6 +45,7 @@ public class RegistrationController {
 
     @Operation(summary = "取消报名")
     @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT')")
     public Result<Void> cancelRegistration(@PathVariable Long id) {
         registrationService.cancelRegistration(id);
         return Result.success();
@@ -78,6 +88,35 @@ public class RegistrationController {
             @RequestParam(required = false) Long sportItemId,
             @RequestParam(required = false) String status) {
         return Result.success(PageResult.of(registrationService.pageRegistrations(current, size, eventId, sportItemId, status)));
+    }
+
+    public record BatchReview(List<Long> ids, String status, String reason) {}
+
+    @PostMapping("/batch-review")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<Void> reviewBatch(@RequestBody BatchReview request) {
+        registrationService.reviewBatch(request.ids(), request.status(), request.reason());
+        return Result.success();
+    }
+
+    @GetMapping("/export")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public void export(@RequestParam Long eventId, @RequestParam(required = false) Long sportItemId,
+                       @RequestParam(required = false) String status, HttpServletResponse response) throws IOException {
+        eventAccess.requireVisible(eventId);
+        List<RegistrationVO> records = registrationService.exportRegistrations(eventId, sportItemId, status);
+        List<List<String>> headings = List.of("赛事", "项目", "报名人", "学号", "院系", "状态", "审核意见", "队名", "队伍人数", "成员")
+                .stream().map(List::of).toList();
+        List<List<String>> rows = records.stream().map(row -> List.of(
+                Objects.toString(row.getEventName(), ""), Objects.toString(row.getSportItemName(), ""),
+                Objects.toString(row.getRealName(), ""), Objects.toString(row.getStudentNo(), ""),
+                Objects.toString(row.getCollege(), ""), Objects.toString(row.getStatusName(), ""),
+                Objects.toString(row.getAuditRemark(), ""), Objects.toString(row.getTeamName(), ""),
+                Objects.toString(row.getTeamSize(), "1"), String.join("、", row.getMemberNames()))).toList();
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition", "attachment;filename*=utf-8''"
+                + URLEncoder.encode("报名名单.xlsx", StandardCharsets.UTF_8));
+        EasyExcel.write(response.getOutputStream()).head(headings).sheet("报名名单").doWrite(rows);
     }
 
     @Operation(summary = "获取我的报名列表")

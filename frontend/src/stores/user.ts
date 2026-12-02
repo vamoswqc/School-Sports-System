@@ -8,7 +8,7 @@ export const useUserStore = defineStore('user', () => {
   const userInfo = ref<LoginVO | null>(null)
 
   const isLoggedIn = computed(() => !!token.value)
-  const isAdmin = computed(() => userInfo.value?.role === 'ADMIN')
+  const isAdmin = computed(() => ['ADMIN', 'EVENT_ADMIN'].includes(userInfo.value?.role || ''))
   const isTeacher = computed(() => userInfo.value?.role === 'TEACHER')
   const isStudent = computed(() => userInfo.value?.role === 'STUDENT')
 

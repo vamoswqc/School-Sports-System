@@ -69,6 +69,12 @@ public interface EventService extends IService<Event> {
      */
     void cancelEvent(Long id);
 
+    void startEvent(Long id);
+
+    void finishEvent(Long id);
+
+    void batchChangeStatus(List<Long> ids, String action);
+
     /**
      * 获取可报名的赛事列表
      *

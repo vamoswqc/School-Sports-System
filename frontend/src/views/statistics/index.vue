@@ -1,5 +1,14 @@
 <template>
   <div class="page-container">
+    <el-form :inline="true" class="search-form">
+      <el-form-item label="赛事开赛日期">
+        <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
+          start-placeholder="起始日期" end-placeholder="截止日期" />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" :loading="loading" @click="refresh">查询</el-button>
+      </el-form-item>
+    </el-form>
     <!-- 统计卡片 -->
     <el-row :gutter="20" class="mb-20">
       <el-col :span="6">
@@ -90,7 +99,14 @@
       <el-col :span="8">
         <el-card shadow="never">
           <template #header>
-            <span>赛事类型分布</span>
+            <div class="card-header">
+              <span>分布</span>
+              <el-select v-model="distribution" size="small" @change="loadTypeDistribution">
+                <el-option label="赛事类型" value="events" />
+                <el-option label="运动项目" value="items" />
+                <el-option label="院系参与人数" value="departments" />
+              </el-select>
+            </div>
           </template>
           <div ref="typeChartRef" style="height: 350px"></div>
         </el-card>
@@ -100,7 +116,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, computed } from 'vue'
 import * as echarts from 'echarts'
 import { get } from '@/utils/request'
 
@@ -116,6 +132,13 @@ let typeChart: echarts.ECharts | null = null
 
 const eventOptions = ref<any[]>([])
 const selectedEventId = ref<number | null>(null)
+const dateRange = ref<[string, string] | null>(null)
+const distribution = ref('events')
+const loading = ref(false)
+const range = computed(() => ({
+  startFrom: dateRange.value?.[0],
+  startTo: dateRange.value?.[1]
+}))
 
 const overview = reactive({
   totalEvents: 0,
@@ -125,10 +148,8 @@ const overview = reactive({
 })
 
 onMounted(async () => {
-  await loadEventOptions()
-  await loadOverview()
   initCharts()
-  await loadAllChartData()
+  await refresh()
   
   window.addEventListener('resize', handleResize)
 })
@@ -148,18 +169,29 @@ function handleResize() {
   typeChart?.resize()
 }
 
+async function refresh() {
+  loading.value = true
+  try {
+    await Promise.all([loadEventOptions(), loadOverview()])
+    await loadAllChartData()
+  } finally {
+    loading.value = false
+  }
+}
+
 async function loadEventOptions() {
-  const res = await get('/events', { size: 100 })
+  const res = await get('/events', { ...range.value, size: 100 })
   if (res.code === 200) {
     eventOptions.value = res.data.records || []
-    if (eventOptions.value.length > 0) {
-      selectedEventId.value = eventOptions.value[0].id
+    if (!eventOptions.value.some(row => row.id === selectedEventId.value)) {
+      selectedEventId.value = eventOptions.value[0]?.id ?? null
+      scoreChart?.clear()
     }
   }
 }
 
 async function loadOverview() {
-  const res = await get('/statistics/overview')
+  const res = await get('/statistics/overview', range.value)
   if (res.code === 200) {
     Object.assign(overview, res.data)
   }
@@ -190,7 +222,7 @@ async function loadAllChartData() {
 }
 
 async function loadRegistrationTop() {
-  const res = await get('/statistics/registration-top')
+  const res = await get('/statistics/registration-top', range.value)
   if (res.code === 200 && registrationChart) {
     const data = res.data || []
     registrationChart.setOption({
@@ -268,7 +300,7 @@ async function loadScoreDistribution() {
 }
 
 async function loadMonthlyTrend() {
-  const res = await get('/statistics/monthly-trend')
+  const res = await get('/statistics/monthly-trend', range.value)
   if (res.code === 200 && trendChart) {
     const data = res.data || []
     trendChart.setOption({
@@ -320,7 +352,22 @@ async function loadMonthlyTrend() {
 }
 
 async function loadTypeDistribution() {
-  const res = await get('/statistics/type-distribution')
+  if (distribution.value !== 'events') {
+    const res = await get<Record<string, Record<string, number>>>('/statistics/participation', range.value)
+    const names: Record<string, string> = { TRACK: '径赛', FIELD: '田赛', BALL: '球类', WATER: '水上', OTHER: '其他' }
+    const data = Object.entries(res.data[distribution.value] || {}).map(([key, value]) => ({
+      name: distribution.value === 'items' ? names[key] || key : key, value
+    }))
+    typeChart?.clear()
+    typeChart?.setOption({
+      tooltip: { trigger: 'item' },
+      legend: { type: 'scroll', bottom: 0 },
+      series: [{ type: 'pie', radius: ['28%', '60%'], data }]
+    })
+    return
+  }
+  typeChart?.clear()
+  const res = await get('/statistics/type-distribution', range.value)
   if (res.code === 200 && typeChart) {
     const data = res.data || []
     typeChart.setOption({

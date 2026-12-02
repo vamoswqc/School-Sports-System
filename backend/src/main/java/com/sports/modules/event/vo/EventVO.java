@@ -5,6 +5,7 @@ import lombok.Data;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 赛事 VO
@@ -13,6 +14,8 @@ import java.time.LocalDateTime;
  */
 @Data
 public class EventVO {
+
+    public record ProjectMatch(Long id, String name) {}
 
     /**
      * 赛事ID
@@ -102,6 +105,8 @@ public class EventVO {
      * 项目数量
      */
     private Integer sportItemCount;
+
+    private List<ProjectMatch> matchingProjects;
 
     /**
      * 创建时间

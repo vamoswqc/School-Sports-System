@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 
 const routes: RouteRecordRaw[] = [
@@ -30,27 +31,27 @@ const routes: RouteRecordRaw[] = [
         path: 'events',
         name: 'Events',
         component: () => import('@/views/event/list.vue'),
-        meta: { title: '赛事管理', icon: 'Trophy', roles: ['ADMIN', 'TEACHER'] }
+        meta: { title: '赛事管理', studentTitle: '赛事浏览', icon: 'Trophy' }
       },
       {
         path: 'events/:id',
         name: 'EventDetail',
         component: () => import('@/views/event/detail.vue'),
-        meta: { title: '赛事详情', hidden: true }
+        meta: { title: '赛事详情', hidden: true, activeMenu: 'events' }
       },
       // 运动项目
       {
         path: 'sport-items',
         name: 'SportItems',
         component: () => import('@/views/sportitem/list.vue'),
-        meta: { title: '运动项目', icon: 'Football', roles: ['ADMIN', 'TEACHER'] }
+        meta: { title: '运动项目', hidden: true, activeMenu: 'events', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
       },
       // 报名管理
       {
         path: 'registrations',
         name: 'Registrations',
         component: () => import('@/views/registration/list.vue'),
-        meta: { title: '报名管理', icon: 'Document', roles: ['ADMIN', 'TEACHER'] }
+        meta: { title: '报名管理', icon: 'Document', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
       },
       {
         path: 'my-registrations',
@@ -70,20 +71,37 @@ const routes: RouteRecordRaw[] = [
         path: 'matches',
         name: 'Matches',
         component: () => import('@/views/match/list.vue'),
-        meta: { title: '对阵管理', icon: 'Flag', roles: ['ADMIN', 'TEACHER'] }
+        meta: { title: '对阵管理', icon: 'Flag', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
       },
       // 成绩管理
       {
         path: 'results',
         name: 'Results',
         component: () => import('@/views/result/list.vue'),
-        meta: { title: '成绩管理', icon: 'Medal', roles: ['ADMIN', 'TEACHER'] }
+        meta: { title: '成绩管理', icon: 'Medal', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+      },
+      {
+        path: 'results/school-records',
+        name: 'SchoolRecordManagement',
+        component: () => import('@/views/result/SchoolRecords.vue'),
+        props: { manage: true },
+        meta: { title: '校纪录管理', hidden: true, activeMenu: 'results', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+      },
+      {
+        path: 'result-query',
+        name: 'StudentResults',
+        component: () => import('@/views/result/query.vue'),
+        meta: { title: '成绩查询', icon: 'DataLine', roles: ['STUDENT'] }
       },
       {
         path: 'my-results',
-        name: 'MyResults',
-        component: () => import('@/views/result/my.vue'),
-        meta: { title: '我的成绩', icon: 'DataLine', roles: ['STUDENT'] }
+        redirect: { name: 'StudentResults' },
+        meta: { hidden: true }
+      },
+      {
+        path: 'published-results',
+        redirect: to => ({ name: 'StudentResults', query: { ...to.query, tab: 'published' } }),
+        meta: { hidden: true }
       },
       // 新闻公告
       {
@@ -104,7 +122,7 @@ const routes: RouteRecordRaw[] = [
         path: 'statistics',
         name: 'Statistics',
         component: () => import('@/views/statistics/index.vue'),
-        meta: { title: '统计分析', icon: 'DataAnalysis', roles: ['ADMIN', 'TEACHER'] }
+        meta: { title: '统计分析', icon: 'DataAnalysis', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
       },
       // 个人中心
       {
@@ -129,7 +147,7 @@ const router = createRouter({
 })
 
 // 路由守卫
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   // 设置页面标题
   document.title = `${to.meta.title || '校园体育赛事管理系统'} - 校园体育赛事管理系统`
 
@@ -148,11 +166,25 @@ router.beforeEach((to, _from, next) => {
     return
   }
 
+  if (!userStore.userInfo) {
+    try {
+      await userStore.fetchUserInfo()
+    } catch {
+      next({ path: '/login', query: { redirect: to.fullPath } })
+      return
+    }
+  }
+
+  if (userStore.isStudent && to.meta.studentTitle) {
+    document.title = to.meta.studentTitle + ' - 校园体育赛事管理系统'
+  }
+
   // 检查角色权限
   const roles = to.meta.roles as string[] | undefined
   if (roles && roles.length > 0) {
     const userRole = userStore.userInfo?.role
     if (!userRole || !roles.includes(userRole)) {
+      ElMessage.warning('当前角色没有权限访问此页面')
       next({ path: '/dashboard' })
       return
     }

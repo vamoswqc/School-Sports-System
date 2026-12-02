@@ -6,14 +6,25 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.sports.common.exception.BusinessException;
+import com.sports.common.result.PageResult;
 import com.sports.common.result.ResultCode;
 import com.sports.modules.event.entity.Event;
 import com.sports.modules.event.service.EventService;
+import com.sports.modules.event.service.EventAccess;
+import com.sports.modules.registration.entity.Registration;
+import com.sports.modules.registration.mapper.RegistrationMapper;
+import com.sports.modules.schedule.entity.Schedule;
+import com.sports.modules.schedule.mapper.ScheduleMapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import com.sports.modules.result.dto.ResultImportRow;
 import com.sports.modules.result.entity.CompetitionResult;
 import com.sports.modules.result.mapper.CompetitionResultMapper;
 import com.sports.modules.result.service.CompetitionResultService;
 import com.sports.modules.result.vo.CompetitionResultVO;
+import com.sports.modules.result.vo.PublishedResultVO;
 import com.sports.modules.sportitem.entity.SportItem;
 import com.sports.modules.sportitem.service.SportItemService;
 import com.sports.modules.system.entity.SysUser;
@@ -30,7 +41,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -47,30 +57,64 @@ import java.util.stream.Collectors;
 public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultMapper, CompetitionResult> implements CompetitionResultService {
 
     private final EventService eventService;
+    private final com.sports.modules.registration.service.RegistrationRoster roster;
+    private final EventAccess eventAccess;
+    private final RegistrationMapper registrationMapper;
+    private final ScheduleMapper scheduleMapper;
+    private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
     private final SportItemService sportItemService;
     private final SysUserService sysUserService;
 
     @Override
-    public IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId, Long userId) {
+    public IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId,
+                                                Long userId, Boolean published) {
         Page<CompetitionResult> page = new Page<>(current, size);
 
         LambdaQueryWrapper<CompetitionResult> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(eventId != null, CompetitionResult::getEventId, eventId)
                 .eq(sportItemId != null, CompetitionResult::getSportItemId, sportItemId)
                 .eq(userId != null, CompetitionResult::getUserId, userId)
-                .orderByAsc(CompetitionResult::getRanking);
+                .eq(published != null, CompetitionResult::getPublished, published)
+                .orderByAsc(CompetitionResult::getRanking).orderByAsc(CompetitionResult::getId);
+        eventAccess.restrict(wrapper, CompetitionResult::getEventId);
 
         return this.page(page, wrapper);
     }
 
     @Override
-    public IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId, Long userId) {
-        IPage<CompetitionResult> resultPage = pageResults(current, size, eventId, sportItemId, userId);
+    public IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId,
+                                                    Long userId, Boolean published) {
+        IPage<CompetitionResult> resultPage = pageResults(current, size, eventId, sportItemId, userId, published);
         return convertToVOPage(resultPage);
     }
 
     @Override
+    public List<PublishedResultVO.Project> listPublishedProjects() {
+        return baseMapper.listPublishedProjects();
+    }
+
+    @Override
+    public IPage<PublishedResultVO> pagePublishedResults(int current, int size, Long eventId,
+                                                        Long sportItemId, Long viewerId) {
+        return baseMapper.pageLeaderboard(new Page<>(current, size), eventId, sportItemId, viewerId, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PublishedResultVO.Preview previewPublication(int current, int size, Long eventId, Long sportItemId) {
+        eventAccess.requireVisible(eventId);
+        requireProject(eventId, sportItemId);
+        IPage<PublishedResultVO> leaderboard =
+                baseMapper.pageLeaderboard(new Page<>(current, size), eventId, sportItemId, null, true);
+        long publishedCount = leaderboard.getTotal() == 0 ? 0
+                : count(projectResults(eventId, sportItemId).eq(CompetitionResult::getPublished, true));
+        return new PublishedResultVO.Preview(publishedCount, PageResult.of(leaderboard));
+    }
+
+    @Override
     public List<CompetitionResult> getRankingByEventAndItem(Long eventId, Long sportItemId) {
+        eventAccess.requireVisible(eventId);
         LambdaQueryWrapper<CompetitionResult> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(CompetitionResult::getEventId, eventId)
                 .eq(CompetitionResult::getSportItemId, sportItemId)
@@ -82,9 +126,13 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     public List<CompetitionResult> getMyResults(Long userId) {
         LambdaQueryWrapper<CompetitionResult> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CompetitionResult::getUserId, userId)
+        wrapper.and(query -> query.eq(CompetitionResult::getUserId, userId).or().apply(
+                "EXISTS (SELECT 1 FROM registration_member rm WHERE rm.registration_id=result.registration_id AND rm.user_id={0})",
+                userId))
+                .eq(CompetitionResult::getPublished, true)
                 .orderByDesc(CompetitionResult::getCreateTime);
 
+        eventAccess.restrict(wrapper, CompetitionResult::getEventId);
         return this.list(wrapper);
     }
 
@@ -97,43 +145,53 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void batchSaveResults(List<CompetitionResult> results) {
-        Long recorderId = SecurityUtils.getUserId();
-        for (CompetitionResult result : results) {
-            result.setRecorderId(recorderId);
-            applyDefaults(result);
-        }
-        this.saveBatch(results);
+        results.stream().sorted(Comparator.comparing(CompetitionResult::getEventId,
+                Comparator.nullsLast(Comparator.naturalOrder()))).forEach(this::saveResult);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveResult(CompetitionResult result) {
+        validateResult(result, null);
+        result.setId(null);
         result.setRecorderId(SecurityUtils.getUserId());
-        applyDefaults(result);
+        result.setPublished(false);
+        result.setRanking(null);
         this.save(result);
-        recalculateRanking(result.getEventId(), result.getSportItemId());
+        refreshResultGroup(result);
+        audit(result.getId(), "CREATE", null, this.getById(result.getId()));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateResult(CompetitionResult result) {
-        CompetitionResult old = result.getId() == null ? null : this.getById(result.getId());
-        applyDefaults(result);
-        this.updateById(result);
-        if (old != null) {
-            recalculateRanking(old.getEventId(), old.getSportItemId());
+        CompetitionResult old = lockExisting(result.getId());
+        if (!Objects.equals(old.getEventId(), result.getEventId())
+                || !Objects.equals(old.getSportItemId(), result.getSportItemId())
+                || !Objects.equals(old.getUserId(), result.getUserId())) {
+            throw new BusinessException("修改成绩时不能更换赛事、项目或选手");
         }
-        recalculateRanking(result.getEventId(), result.getSportItemId());
+        if (result.getResultStatus() == null) {
+            result.setResultStatus(old.getResultStatus());
+        }
+        validateResult(result, old.getId());
+        result.setRecorderId(old.getRecorderId());
+        result.setPublished(false);
+        result.setRanking(old.getRanking());
+        this.updateById(result);
+        refreshResultGroup(result);
+        audit(result.getId(), "UPDATE", old, this.getById(result.getId()));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteResult(Long id) {
-        CompetitionResult old = this.getById(id);
+        CompetitionResult old = lockExisting(id);
+        this.update(new LambdaUpdateWrapper<CompetitionResult>().eq(CompetitionResult::getId, id)
+                .set(CompetitionResult::getRegistrationId, null));
         this.removeById(id);
-        if (old != null) {
-            recalculateRanking(old.getEventId(), old.getSportItemId());
-        }
+        refreshResultGroup(old);
+        audit(id, "DELETE", old, null);
     }
 
     @Override
@@ -153,6 +211,13 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
             return;
         }
 
+        for (CompetitionResult row : results) {
+            if (!"NORMAL".equals(row.getResultStatus())) {
+                this.update(new LambdaUpdateWrapper<CompetitionResult>().eq(CompetitionResult::getId, row.getId())
+                        .set(CompetitionResult::getRanking, null).set(CompetitionResult::getPoints, 0));
+            }
+        }
+        results = results.stream().filter(row -> "NORMAL".equals(row.getResultStatus())).collect(Collectors.toList());
         String type = item.getScoreType();
         boolean winLoss = "WIN_LOSS".equalsIgnoreCase(type);
         boolean asc = "TIME".equalsIgnoreCase(type) || "ASC".equalsIgnoreCase(item.getSortRule());
@@ -178,7 +243,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
             CompetitionResult current = results.get(i);
             boolean tie = prev != null
                     && sameScore(prev.getScore(), current.getScore())
-                    && Objects.equals(prev.getIsWin(), current.getIsWin());
+                    && (!winLoss || Objects.equals(prev.getIsWin(), current.getIsWin()));
             if (!tie) {
                 rank = i + 1;
             }
@@ -190,22 +255,148 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
         }
     }
 
-    /**
-     * 录入成绩时，从项目带出成绩类型和单位
-     */
-    private void applyDefaults(CompetitionResult result) {
-        if (result.getSportItemId() == null) {
-            return;
+    private CompetitionResult lockExisting(Long id) {
+        CompetitionResult existing = this.getById(id);
+        if (existing == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
         }
-        SportItem item = sportItemService.getById(result.getSportItemId());
-        if (item == null) {
-            return;
+        lockScoreEvent(existing.getEventId());
+        CompetitionResult current = this.getOne(new LambdaQueryWrapper<CompetitionResult>()
+                .eq(CompetitionResult::getId, id).last("FOR UPDATE"));
+        if (current == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
         }
-        if (!StringUtils.hasText(result.getResultType())) {
-            result.setResultType(item.getScoreType());
+        return current;
+    }
+
+    private void lockScoreEvent(Long eventId) {
+        Event event = eventAccess.lock(eventId);
+        eventAccess.requireVisible(event);
+        if (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED) {
+            throw new BusinessException("赛事开始后才能录入或调整成绩");
         }
+    }
+
+    private void validateResult(CompetitionResult result, Long oldId) {
+        lockScoreEvent(result.getEventId());
+        SportItem item = requireProject(result.getEventId(), result.getSportItemId());
+        Registration registration = registrationMapper.selectOne(new LambdaQueryWrapper<Registration>()
+                .eq(Registration::getEventId, result.getEventId())
+                .eq(Registration::getSportItemId, result.getSportItemId())
+                .eq(Registration::getUserId, result.getUserId())
+                .eq(Registration::getStatus, 2));
+        if (registration == null) {
+            throw new BusinessException("参赛者须有该项目的已通过报名");
+        }
+        if (this.count(new LambdaQueryWrapper<CompetitionResult>()
+                .eq(CompetitionResult::getEventId, result.getEventId())
+                .eq(CompetitionResult::getSportItemId, result.getSportItemId())
+                .eq(CompetitionResult::getUserId, result.getUserId())
+                .ne(oldId != null, CompetitionResult::getId, oldId)) > 0) {
+            throw new BusinessException("该选手已有成绩，请在成绩列表中编辑");
+        }
+        if (result.getResultStatus() == null) {
+            result.setResultStatus("NORMAL");
+        }
+        if (!List.of("NORMAL", "DNS", "DNF", "DSQ").contains(result.getResultStatus())) {
+            throw new BusinessException("请选择有效的成绩状态");
+        }
+        boolean normal = "NORMAL".equals(result.getResultStatus());
+        BigDecimal score = result.getScore();
+        if (normal && (score == null || score.signum() < 0
+                || score.compareTo(new BigDecimal("99999999.99")) > 0 || score.stripTrailingZeros().scale() > 2)) {
+            throw new BusinessException("请输入有效成绩，最多保留两位小数");
+        }
+        if (!normal) {
+            result.setScore(null);
+            result.setRanking(null);
+            result.setPoints(0);
+            result.setIsWin(null);
+        } else if ("WIN_LOSS".equals(item.getScoreType())
+                && !List.of(0, 1).contains(result.getIsWin() == null ? -1 : result.getIsWin())) {
+            throw new BusinessException("胜负项目请选择胜或负");
+        }
+        if (result.getScheduleId() != null) {
+            Schedule schedule = scheduleMapper.selectById(result.getScheduleId());
+            if (schedule == null || !Objects.equals(schedule.getEventId(), result.getEventId())
+                    || !Objects.equals(schedule.getSportItemId(), result.getSportItemId()) || schedule.getStatus() != 3) {
+                throw new BusinessException("关联赛程须属于该赛事项目且已结束");
+            }
+        }
+        result.setRegistrationId(registration.getId());
+        result.setResultType(item.getScoreType());
         if (!StringUtils.hasText(result.getScoreUnit())) {
             result.setScoreUnit(item.getScoreUnit());
+        }
+    }
+
+    private void refreshResultGroup(CompetitionResult result) {
+        setGroupVisibility(result.getEventId(), result.getSportItemId(), false);
+        recalculateRanking(result.getEventId(), result.getSportItemId());
+    }
+
+    private void setGroupVisibility(Long eventId, Long itemId, boolean published) {
+        if (!published) {
+            jdbcTemplate.update("""
+                    UPDATE school_record sc JOIN result r ON r.id = sc.result_id
+                    SET sc.status = 'NEEDS_REVIEW', sc.reviewed_by = NULL, sc.reviewed_at = NULL
+                    WHERE r.event_id = ? AND r.sport_item_id = ? AND sc.status = 'APPROVED'
+                    """, eventId, itemId);
+        }
+        this.update(new LambdaUpdateWrapper<CompetitionResult>().eq(CompetitionResult::getEventId, eventId)
+                .eq(CompetitionResult::getSportItemId, itemId).set(CompetitionResult::getPublished, published));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void changePublication(Long id, boolean published) {
+        CompetitionResult result = lockExisting(id);
+        applyPublication(result, published);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void changeProjectPublication(Long eventId, Long sportItemId, boolean published) {
+        lockScoreEvent(eventId);
+        requireProject(eventId, sportItemId);
+        CompetitionResult result = getOne(projectResults(eventId, sportItemId)
+                .orderByAsc(CompetitionResult::getId).last("LIMIT 1"));
+        if (result == null) {
+            throw new BusinessException("该项目暂无可公示的成绩");
+        }
+        applyPublication(result, published);
+    }
+
+    private SportItem requireProject(Long eventId, Long sportItemId) {
+        SportItem item = sportItemService.getById(sportItemId);
+        if (item == null || !Objects.equals(item.getEventId(), eventId)) {
+            throw new BusinessException("运动项目不属于该赛事");
+        }
+        return item;
+    }
+
+    private LambdaQueryWrapper<CompetitionResult> projectResults(Long eventId, Long sportItemId) {
+        return new LambdaQueryWrapper<CompetitionResult>().eq(CompetitionResult::getEventId, eventId)
+                .eq(CompetitionResult::getSportItemId, sportItemId);
+    }
+
+    private void applyPublication(CompetitionResult result, boolean published) {
+        setGroupVisibility(result.getEventId(), result.getSportItemId(), published);
+        audit(result.getId(), published ? "PUBLISH" : "HIDE", result, this.getById(result.getId()));
+    }
+
+    private void audit(Long id, String operation, CompetitionResult before, CompetitionResult after) {
+        jdbcTemplate.update("""
+                INSERT INTO result_change_log (result_id, operator_id, operation, before_value, after_value)
+                VALUES (?, ?, ?, ?, ?)
+                """, id, SecurityUtils.getUserId(), operation, snapshot(before), snapshot(after));
+    }
+
+    private String snapshot(CompetitionResult result) {
+        try {
+            return result == null ? null : objectMapper.writeValueAsString(result);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("无法保存成绩变更记录", e);
         }
     }
 
@@ -222,6 +413,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
         wrapper.eq(eventId != null, CompetitionResult::getEventId, eventId)
                 .orderByAsc(CompetitionResult::getRanking)
                 .orderByAsc(CompetitionResult::getId);
+        eventAccess.restrict(wrapper, CompetitionResult::getEventId);
         return convertToVOList(this.list(wrapper));
     }
 
@@ -231,9 +423,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
         if (eventId == null) {
             throw new BusinessException("请选择赛事");
         }
-        if (eventService.getById(eventId) == null) {
-            throw new BusinessException(ResultCode.EVENT_NOT_FOUND);
-        }
+        lockScoreEvent(eventId);
         if (file == null || file.isEmpty()) {
             throw new BusinessException("请选择 Excel 文件");
         }
@@ -251,8 +441,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
         int success = 0;
         int fail = 0;
         List<Map<String, Object>> errors = new ArrayList<>();
-        Set<Long> importedItemIds = new HashSet<>();
-        Long recorderId = SecurityUtils.getUserId();
+
 
         for (int i = 0; i < rows.size(); i++) {
             ResultImportRow row = rows.get(i);
@@ -264,7 +453,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
                 if (!StringUtils.hasText(row.getSportItemName())) {
                     throw new IllegalArgumentException("项目名称为空");
                 }
-                if (row.getScore() == null) {
+                if (row.getScore() == null && (!StringUtils.hasText(row.getResultStatus()) || "NORMAL".equals(row.getResultStatus()))) {
                     throw new IllegalArgumentException("成绩为空");
                 }
 
@@ -290,26 +479,24 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
                 result.setSportItemId(item.getId());
                 result.setUserId(user.getId());
                 result.setScore(row.getScore());
+                result.setResultStatus(row.getResultStatus());
+                result.setIsWin(row.getIsWin());
+                result.setScoreText(row.getScoreText());
                 result.setScoreUnit(StringUtils.hasText(row.getUnit()) ? row.getUnit() : item.getScoreUnit());
                 result.setResultType(item.getScoreType());
                 result.setRanking(row.getRanking());
                 result.setPoints(row.getPoints() == null ? 0 : row.getPoints());
                 result.setRemark(row.getRemark());
-                result.setRecorderId(recorderId);
-                this.save(result);
-                importedItemIds.add(item.getId());
+                saveResult(result);
                 success++;
             } catch (Exception e) {
                 fail++;
                 Map<String, Object> error = new HashMap<>();
                 error.put("row", rowNo);
-                error.put("message", e.getMessage());
+                error.put("message", e instanceof IllegalArgumentException || e instanceof BusinessException
+                        ? e.getMessage() : "该行数据保存失败");
                 errors.add(error);
             }
-        }
-
-        for (Long itemId : importedItemIds) {
-            recalculateRanking(eventId, itemId);
         }
 
         Map<String, Object> summary = new HashMap<>();
@@ -396,6 +583,13 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
                 vo.setCollege(user.getCollege());
             }
 
+            Registration registration = result.getRegistrationId() == null
+                    ? null : registrationMapper.selectById(result.getRegistrationId());
+            if (registration != null) {
+                vo.setTeamName(registration.getTeamName());
+                vo.setMemberNames(roster.members(registration.getId()).stream()
+                        .map(com.sports.modules.registration.service.RegistrationRoster.Member::name).toList());
+            }
             vo.setUnit(result.getScoreUnit());
 
             if (result.getRecorderId() != null) {

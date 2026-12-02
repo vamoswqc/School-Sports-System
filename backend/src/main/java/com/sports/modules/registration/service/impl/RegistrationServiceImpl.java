@@ -8,6 +8,9 @@ import com.sports.common.exception.BusinessException;
 import com.sports.common.result.ResultCode;
 import com.sports.modules.event.entity.Event;
 import com.sports.modules.event.service.EventService;
+import com.sports.modules.event.service.EventAccess;
+import org.springframework.util.StringUtils;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.sports.modules.registration.dto.RegistrationDTO;
 import com.sports.modules.registration.entity.Registration;
 import com.sports.modules.registration.mapper.RegistrationMapper;
@@ -26,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -40,6 +44,8 @@ import java.util.stream.Collectors;
 public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Registration> implements RegistrationService {
 
     private final EventService eventService;
+    private final com.sports.modules.registration.service.RegistrationRoster roster;
+    private final EventAccess eventAccess;
     private final SportItemService sportItemService;
     private final SysUserService sysUserService;
 
@@ -48,16 +54,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
     public Long register(RegistrationDTO dto) {
         Long userId = SecurityUtils.getUserId();
 
-        // 检查是否已报名
-        if (hasRegistered(dto.getEventId(), dto.getSportItemId(), userId)) {
-            throw new BusinessException(ResultCode.REGISTRATION_ALREADY_EXISTS);
-        }
-
-        // 检查赛事状态
-        Event event = eventService.getById(dto.getEventId());
-        if (event == null) {
-            throw new BusinessException(ResultCode.EVENT_NOT_FOUND);
-        }
+        Event event = eventAccess.lock(dto.getEventId());
         // 检查赛事状态 (2-报名中)
         if (event.getStatus() == null || event.getStatus() != 2) {
             throw new BusinessException(ResultCode.EVENT_NOT_PUBLISHED);
@@ -78,10 +75,24 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
 
+        if (!Integer.valueOf(1).equals(sportItem.getStatus())) {
+            throw new BusinessException("该运动项目已停用");
+        }
+
+        Registration existing = this.getOne(new LambdaQueryWrapper<Registration>()
+                .eq(Registration::getSportItemId, sportItem.getId())
+                .eq(Registration::getUserId, userId).last("FOR UPDATE"));
+        if (existing != null && !Integer.valueOf(4).equals(existing.getStatus())) {
+            throw new BusinessException(ResultCode.REGISTRATION_ALREADY_EXISTS);
+        }
+
         // 检查人数限制
-        if (sportItem.getMaxParticipants() != null && sportItem.getCurrentParticipants() >= sportItem.getMaxParticipants()) {
+        if (sportItem.getMaxParticipants() != null && sportItem.getMaxParticipants() > 0
+                && sportItem.getCurrentParticipants() >= sportItem.getMaxParticipants()) {
             throw new BusinessException(ResultCode.REGISTRATION_LIMIT_EXCEEDED);
         }
+
+        List<Long> members = roster.validate(sportItem, dto, userId);
 
         // 检查性别限制 (0-不限 1-仅男 2-仅女)
         SysUser user = sysUserService.getById(userId);
@@ -101,13 +112,24 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
         registration.setUserId(userId);
         registration.setStatus(1);  // 1-待审核
         registration.setRemark(dto.getRemark());
+        registration.setTeamName("TEAM".equals(sportItem.getParticipationMode()) ? dto.getTeamName().trim() : null);
 
-        this.save(registration);
-
-        // 更新项目报名人数
-        sportItem.setCurrentParticipants(sportItem.getCurrentParticipants() + 1);
-        sportItemService.updateById(sportItem);
-
+        if (existing == null) {
+            this.save(registration);
+        } else {
+            Long id = existing.getId();
+            this.update(new LambdaUpdateWrapper<Registration>().eq(Registration::getId, id)
+                    .set(Registration::getStatus, 1)
+                    .set(Registration::getTeamName, registration.getTeamName())
+                    .set(Registration::getCreateTime, LocalDateTime.now())
+                    .set(Registration::getRemark, dto.getRemark())
+                    .set(Registration::getReviewerId, null)
+                    .set(Registration::getReviewTime, null)
+                    .set(Registration::getReviewRemark, null));
+            registration.setId(id);
+        }
+        roster.save(registration, members);
+        changeParticipants(sportItem.getId(), 1);
         return registration.getId();
     }
 
@@ -123,6 +145,8 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
         if (!registration.getUserId().equals(SecurityUtils.getUserId()) && !SecurityUtils.isAdmin()) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
+        eventAccess.lockActive(registration.getEventId());
+        registration = lockRegistration(id);
 
         // 只能取消待审核的报名 (1-待审核)
         if (registration.getStatus() == null || registration.getStatus() != 1) {
@@ -132,12 +156,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
         registration.setStatus(4);  // 4-已取消
         this.updateById(registration);
 
-        // 更新项目报名人数
-        SportItem sportItem = sportItemService.getById(registration.getSportItemId());
-        if (sportItem != null && sportItem.getCurrentParticipants() > 0) {
-            sportItem.setCurrentParticipants(sportItem.getCurrentParticipants() - 1);
-            sportItemService.updateById(sportItem);
-        }
+        changeParticipants(registration.getSportItemId(), -1);
     }
 
     @Override
@@ -148,13 +167,25 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             throw new BusinessException(ResultCode.REGISTRATION_NOT_FOUND);
         }
 
+        eventAccess.lockActive(registration.getEventId());
+        registration = lockRegistration(id);
+
         // 只能审核待审核的报名 (1-待审核)
         if (registration.getStatus() == null || registration.getStatus() != 1) {
             throw new BusinessException("只能审核待审核的报名");
         }
 
-        // 状态转换: APPROVED->2, REJECTED->3
-        Integer statusCode = "APPROVED".equals(status) ? 2 : ("REJECTED".equals(status) ? 3 : registration.getStatus());
+        if (status == null) {
+            throw new BusinessException("请选择审核结果");
+        }
+        int statusCode = switch (status) {
+            case "APPROVED" -> 2;
+            case "REJECTED" -> 3;
+            default -> throw new BusinessException("审核结果无效");
+        };
+        if ((statusCode == 3 && !StringUtils.hasText(remark)) || (remark != null && remark.length() > 255)) {
+            throw new BusinessException("驳回时请输入原因，审核意见最多255个字符");
+        }
         registration.setStatus(statusCode);
         registration.setReviewerId(SecurityUtils.getUserId());
         registration.setReviewTime(LocalDateTime.now());
@@ -164,11 +195,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
 
         // 如果拒绝(3)，减少报名人数
         if (statusCode == 3) {
-            SportItem sportItem = sportItemService.getById(registration.getSportItemId());
-            if (sportItem != null && sportItem.getCurrentParticipants() > 0) {
-                sportItem.setCurrentParticipants(sportItem.getCurrentParticipants() - 1);
-                sportItemService.updateById(sportItem);
-            }
+            changeParticipants(registration.getSportItemId(), -1);
         }
     }
 
@@ -176,16 +203,40 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
     public IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, String status) {
         Page<Registration> page = new Page<>(current, size);
 
+        return convertToVOPage(this.page(page, managementQuery(eventId, sportItemId, status)));
+    }
+
+    @Override
+    public List<RegistrationVO> exportRegistrations(Long eventId, Long sportItemId, String status) {
+        return convertToVOList(this.list(managementQuery(eventId, sportItemId, status)));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void reviewBatch(List<Long> ids, String status, String reason) {
+        if (ids == null || ids.isEmpty() || ids.size() > 100 || ids.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new BusinessException("每次请选择1至100条有效报名");
+        }
+        List<Long> distinctIds = ids.stream().distinct().toList();
+        List<Registration> registrations = this.listByIds(distinctIds);
+        if (registrations.size() != distinctIds.size()) {
+            throw new BusinessException("部分报名已失效，请刷新列表");
+        }
+        registrations.stream().sorted(Comparator.comparing(Registration::getEventId).thenComparing(Registration::getId))
+                .forEach(row -> reviewRegistration(row.getId(), status, reason));
+    }
+
+    private LambdaQueryWrapper<Registration> managementQuery(Long eventId, Long sportItemId, String status) {
         LambdaQueryWrapper<Registration> wrapper = new LambdaQueryWrapper<>();
+        Integer statusCode = parseStatus(status);
         wrapper.eq(eventId != null, Registration::getEventId, eventId)
                 .eq(sportItemId != null, Registration::getSportItemId, sportItemId)
-                .eq(status != null, Registration::getStatus, parseStatus(status))
+                .eq(statusCode != null, Registration::getStatus, statusCode)
                 .orderByDesc(Registration::getCreateTime);
 
-        IPage<Registration> registrationPage = this.page(page, wrapper);
-
-        // 使用批量转换优化N+1查询
-        return convertToVOPage(registrationPage);
+        wrapper.orderByDesc(Registration::getId);
+        eventAccess.restrict(wrapper, Registration::getEventId);
+        return wrapper;
     }
 
     @Override
@@ -193,7 +244,8 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
         Long userId = SecurityUtils.getUserId();
 
         LambdaQueryWrapper<Registration> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Registration::getUserId, userId)
+        wrapper.and(query -> query.eq(Registration::getUserId, userId).or().apply(
+                "EXISTS (SELECT 1 FROM registration_member rm WHERE rm.registration_id=registration.id AND rm.user_id={0})", userId))
                 .orderByDesc(Registration::getCreateTime);
 
         List<Registration> registrations = this.list(wrapper);
@@ -205,7 +257,8 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
         LambdaQueryWrapper<Registration> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Registration::getEventId, eventId)
                 .eq(Registration::getSportItemId, sportItemId)
-                .eq(Registration::getUserId, userId)
+                .and(query -> query.eq(Registration::getUserId, userId).or().apply(
+                        "EXISTS (SELECT 1 FROM registration_member rm WHERE rm.registration_id=registration.id AND rm.user_id={0})", userId))
                 .ne(Registration::getStatus, 4);  // 4-已取消
 
         return this.count(wrapper) > 0;
@@ -257,6 +310,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             Event event = eventMap.get(registration.getEventId());
             if (event != null) {
                 vo.setEventName(event.getName());
+                vo.setEventStatus(event.getStatus());
             }
 
             SportItem sportItem = sportItemMap.get(registration.getSportItemId());
@@ -280,6 +334,11 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
                 }
             }
 
+            var members = roster.members(registration.getId());
+            vo.setMemberNames(members.stream().map(com.sports.modules.registration.service.RegistrationRoster.Member::name).toList());
+            vo.setMemberIds(members.stream().map(com.sports.modules.registration.service.RegistrationRoster.Member::id).toList());
+            vo.setTeamSize(members.isEmpty() ? 1 : members.size());
+            vo.setParticipationMode(registration.getTeamName() == null ? "INDIVIDUAL" : "TEAM");
             vo.setStatusName(getStatusName(registration.getStatus()));
             vo.setStatus(getStatusCode(registration.getStatus()));
             vo.setAuditTime(registration.getReviewTime());
@@ -317,7 +376,17 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             case "APPROVED", "2" -> 2;
             case "REJECTED", "3" -> 3;
             case "CANCELLED", "4" -> 4;
-            default -> null;
+            default -> throw new BusinessException("报名状态无效");
         };
+    }
+
+    private Registration lockRegistration(Long id) {
+        return this.getOne(new LambdaQueryWrapper<Registration>().eq(Registration::getId, id).last("FOR UPDATE"));
+    }
+
+    private void changeParticipants(Long itemId, int change) {
+        String update = change > 0 ? "current_participants = current_participants + 1"
+                : "current_participants = GREATEST(current_participants - 1, 0)";
+        sportItemService.update(new LambdaUpdateWrapper<SportItem>().eq(SportItem::getId, itemId).setSql(update));
     }
 }

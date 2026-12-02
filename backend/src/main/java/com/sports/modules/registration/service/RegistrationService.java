@@ -40,6 +40,10 @@ public interface RegistrationService extends IService<Registration> {
      */
     List<RegistrationVO> getMyRegistrations();
 
+    void reviewBatch(List<Long> ids, String status, String reason);
+
+    List<RegistrationVO> exportRegistrations(Long eventId, Long sportItemId, String status);
+
     /**
      * 检查是否已报名
      */

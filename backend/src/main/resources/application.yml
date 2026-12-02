@@ -54,11 +54,11 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
     cache-enabled: false
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 # JWT配置
 jwt:
-  secret: SportEventsSecretKey2024SportEventsSecretKey2024SportEventsSecretKey2024
+  secret: ${JWT_SECRET:}
   expiration: 86400000  # 24小时
   header: Authorization
   prefix: "Bearer "
@@ -85,5 +85,5 @@ knife4j:
 # 日志配置
 logging:
   level:
-    com.sports: debug
-    org.springframework.security: debug
+    com.sports: info
+    org.springframework.security: info

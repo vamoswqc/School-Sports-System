@@ -16,7 +16,7 @@ public interface SportItemService extends IService<SportItem> {
     /**
      * 根据赛事ID获取项目列表
      */
-    List<SportItem> getByEventId(Long eventId);
+    List<SportItem> getByEventId(Long eventId, boolean includeInactive);
 
     /**
      * 分页查询项目
