@@ -56,7 +56,6 @@
             {{ scoreLabel(row) }}
           </template>
         </el-table-column>
-        <el-table-column v-if="tableData.some(row => row.teamName)" prop="teamName" label="队伍" min-width="140" />
         <el-table-column prop="ranking" label="名次" width="100">
           <template #default="{ row }">
             <el-tag v-if="row.ranking === 1" type="warning" effect="dark">🥇 第1名</el-tag>
@@ -65,6 +64,7 @@
             <span v-else>{{ row.ranking == null ? '—' : '第' + row.ranking + '名' }}</span>
           </template>
         </el-table-column>
+        <el-table-column v-if="tableData.some(row => row.teamName)" prop="teamName" label="队伍" min-width="140" />
         <el-table-column prop="createTime" label="记录时间" width="160" />
         <el-table-column label="操作" min-width="185">
           <template #default="{ row }">

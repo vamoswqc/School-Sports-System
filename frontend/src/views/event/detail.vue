@@ -86,7 +86,7 @@
             <h2 v-if="!userStore.isStudent" class="event-detail-section">运动项目</h2>
             <span v-else>运动项目</span>
             <el-button v-if="userStore.isAdmin" link type="primary" @click="router.push({ name: 'SportItems', query: { eventId: eventData.id } })">
-              项目维护
+              赛事项目安排
             </el-button>
           </div>
         </template>
@@ -100,14 +100,10 @@
               <div v-if="!userStore.isStudent" class="management-meta">{{ typeNameOf(row.type) }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="参赛形式" width="150">
+          <el-table-column v-if="userStore.isStudent" label="报名状态" min-width="132">
             <template #default="{ row }">
-              {{ participationDescription(row) }}
-              <div v-if="!userStore.isStudent" class="management-meta">{{ genderNameOf(row.genderLimit) }}</div>
+              <el-tag :type="canRegisterItem(row) ? 'success' : 'info'" effect="light">{{ projectRegistrationLabel(row) }}</el-tag>
             </template>
-          </el-table-column>
-          <el-table-column label="成绩方式" width="155">
-            <template #default="{ row }">{{ scoreDescription(row) }}</template>
           </el-table-column>
           <el-table-column v-if="userStore.isStudent" label="剩余名额" width="90">
             <template #default="{ row }">
@@ -121,10 +117,14 @@
               <div class="management-meta">上限 {{ row.maxParticipants ? participantCount(row, row.maxParticipants) : '不限' }}</div>
             </template>
           </el-table-column>
-          <el-table-column v-if="userStore.isStudent" label="报名状态" min-width="136">
+          <el-table-column label="参赛形式" width="150">
             <template #default="{ row }">
-              <el-tag :type="canRegisterItem(row) ? 'success' : 'info'" effect="light">{{ projectRegistrationLabel(row) }}</el-tag>
+              {{ participationDescription(row) }}
+              <div v-if="!userStore.isStudent" class="management-meta">{{ genderNameOf(row.genderLimit) }}</div>
             </template>
+          </el-table-column>
+          <el-table-column label="成绩方式" width="155">
+            <template #default="{ row }">{{ scoreDescription(row) }}</template>
           </el-table-column>
           <el-table-column v-if="canRegister" label="操作" width="74">
             <template #default="{ row }">
@@ -132,7 +132,7 @@
               <span v-else>—</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="userStore.isCollegeResponsible && [2, 3, 4].includes(eventData.status)" label="本院报名" width="170">
+          <el-table-column v-if="userStore.isCollegeResponsible && [2, 3, 4].includes(eventData.status)" label="本院报名" width="150" fixed="right">
             <template #default="{ row }">
               <el-button v-if="[2, 3].includes(eventData.status)" type="primary" link
                 @click="goToRegistrations(row.id, true)">审核报名</el-button>
@@ -166,6 +166,8 @@
             <p>状态：<el-tag :type="getScheduleStatusType(item.status)">{{ scheduleStatusName(item.status) }}</el-tag></p>
             <StudentScheduleAction v-if="userStore.isStudent" :schedule="item" :publication="publicationFor(item)"
               :open-project="showProjectById" />
+            <PublishedMatchList v-if="item.matchesPublished && item.status !== 4" :schedule-id="item.id"
+              :title="[item.sportItemName, item.scheduleName].filter(Boolean).join(' · ')" />
           </el-card>
         </el-timeline-item>
       </el-timeline>
@@ -182,6 +184,9 @@
           <el-tag class="management-status" :type="getScheduleStatusType(item.status)" round disable-transitions>
             {{ scheduleStatusName(item.status) }}
           </el-tag>
+          <div v-if="!userStore.isAdmin && item.matchesPublished && item.status !== 4" class="event-schedule-match">
+            <PublishedMatchList :schedule-id="item.id" :title="[item.sportItemName, item.scheduleName].filter(Boolean).join(' · ')" />
+          </div>
         </li>
       </ul>
       <el-empty v-else description="暂无赛程安排" />
@@ -293,6 +298,7 @@ import { useUserStore } from '@/stores/user'
 import { get, post } from '@/utils/request'
 import { ArrowLeft, Trophy } from '@element-plus/icons-vue'
 import StudentScheduleAction from '@/views/schedule/StudentScheduleAction.vue'
+import PublishedMatchList from '@/views/schedule/PublishedMatchList.vue'
 import { useProjectPublication } from '@/views/schedule/useProjectPublication'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
 import { managementStatusType, registrationStatus } from './registrationStatus'
@@ -596,6 +602,11 @@ async function submitRegister() {
 </script>
 
 <style scoped>
+.event-schedule-match {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+
 .event-detail-meta {
   display: flex;
   align-items: center;

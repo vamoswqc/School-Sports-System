@@ -104,6 +104,12 @@ public class SportItemController {
         }
         validateItem(sportItem);
         if (sportItem.getMaxPerCollege() == null) sportItem.setMaxPerCollege(existing.getMaxPerCollege());
+        if (sportItem.getRequiresMatch() == null) sportItem.setRequiresMatch(existing.getRequiresMatch());
+        if (sportItem.needsMatch() != existing.needsMatch()
+                && jdbcTemplate.queryForObject("SELECT COUNT(*) FROM schedule WHERE sport_item_id=? AND is_deleted=0",
+                Long.class, id) > 0) {
+            throw new BusinessException("已有赛程时不能更换对阵方式");
+        }
         sportItem.setId(id);
         validateCollegeQuota(sportItem, event);
         if (sportItem.getMaxParticipants() != null && sportItem.getMaxParticipants() > 0

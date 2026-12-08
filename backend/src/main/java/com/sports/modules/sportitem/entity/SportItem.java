@@ -19,6 +19,8 @@ import lombok.EqualsAndHashCode;
 public class SportItem extends BaseEntity {
 
     private static final long serialVersionUID = 1L;
+    public static final String MATCH_REQUIRED_SQL =
+            "COALESCE(p.requires_match, IF(p.item_type='BALL' OR p.result_type='WIN_LOSS', 1, 0)) = 1";
 
     /**
      * 项目ID
@@ -82,6 +84,12 @@ public class SportItem extends BaseEntity {
      */
     @TableField("result_type")
     private String scoreType;
+
+    private Boolean requiresMatch;
+
+    public boolean needsMatch() {
+        return requiresMatch != null ? requiresMatch : "BALL".equals(type) || "WIN_LOSS".equals(scoreType);
+    }
 
     /**
      * 成绩单位

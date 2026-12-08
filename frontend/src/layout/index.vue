@@ -95,7 +95,10 @@ const { shortcut, returnLabel, returnToSource } = useStudentShortcuts()
 
 const isCollapse = ref(false)
 
-const activeMenu = computed(() => String(route.meta.activeMenu || route.path.slice(1)))
+const activeMenu = computed(() => {
+  if (userStore.isAdmin && route.name === 'SportItems' && route.query.fromSchedule === '1') return 'schedules'
+  return String(route.meta.activeMenu || route.path.slice(1))
+})
 const currentRoute = computed(() => route)
 function displayTitle(meta?: RouteMeta) {
   if (!userStore.isAdmin && meta?.viewerTitle) return meta.viewerTitle

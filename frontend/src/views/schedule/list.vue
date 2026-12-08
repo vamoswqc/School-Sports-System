@@ -32,12 +32,12 @@
             <h2>选择运动项目</h2>
             <p v-if="planningHint" class="management-heading-note">{{ planningHint }}</p>
           </div>
-          <el-button v-if="canMaintainProjects" type="primary" plain @click="openProjectMaintenance()">
-            项目维护
+          <el-button v-if="canMaintainProjects" type="primary" plain @click="openEventProjects()">
+            赛事项目安排
           </el-button>
         </div>
         <el-empty v-if="!planningProjects.length && !planningLoading" :image-size="65" description="本赛事暂无运动项目">
-          <el-button v-if="canMaintainProjects" type="primary" @click="openProjectMaintenance(true)">新增项目</el-button>
+          <el-button v-if="canMaintainProjects" type="primary" @click="openEventProjects(true)">新增项目</el-button>
         </el-empty>
         <div v-else-if="planningProjects.length">
           <el-input v-if="planningProjects.length > 8" v-model="projectKeyword" class="planning-project-search"
@@ -167,8 +167,14 @@
                 :round="!userStore.isStudent" :disable-transitions="!userStore.isStudent">{{ getStatusName(row.status) }}</el-tag>
               <StudentScheduleAction v-if="userStore.isStudent" class="agenda-action"
                 :schedule="row" :publication="publicationFor(row)" />
+              <div v-if="!userStore.isAdmin && row.matchesPublished && row.status !== 4" class="agenda-action">
+                <PublishedMatchList :schedule-id="row.id" :title="matchDialogTitle(row)" />
+              </div>
+              <div v-if="userStore.isAdmin && row.matchRequired && row.status !== 4" class="agenda-action">
+                <RouterLink class="schedule-event-link" :to="matchLink(row)">{{ matchActionText(row) }}</RouterLink>
+              </div>
               <ScheduleManagementActions v-if="canPlanEvent" class="agenda-action" :status="row.status"
-                :can-start="planningEvent?.status === 3 && row.projectActive" :can-edit="row.projectActive"
+                :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
                 @edit="handleEdit(row)" @start="handleStart(row)" @complete="handleComplete(row)" @remove="handleDelete(row)" />
             </li>
           </ul>
@@ -190,17 +196,20 @@
             <div class="management-meta">{{ formatTimeRange(row) }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="location" label="场地" min-width="110" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.location || '场地待定' }}</template>
-        </el-table-column>
         <el-table-column prop="status" label="状态" width="92">
           <template #default="{ row }">
             <el-tag class="management-status" :type="getStatusType(row.status)" round disable-transitions>{{ getStatusName(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column v-if="canPlanEvent" label="操作" width="150">
+        <el-table-column prop="location" label="场地" min-width="110" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.location || '场地待定' }}</template>
+        </el-table-column>
+        <el-table-column v-if="userStore.isAdmin" label="操作" width="162">
           <template #default="{ row }">
-            <ScheduleManagementActions :status="row.status" :can-start="planningEvent?.status === 3 && row.projectActive" :can-edit="row.projectActive"
+            <RouterLink v-if="row.matchRequired && row.status !== 4" class="schedule-event-link" :to="matchLink(row)">
+              {{ matchActionText(row) }}
+            </RouterLink>
+            <ScheduleManagementActions v-if="canPlanEvent" :status="row.status" :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
               @edit="handleEdit(row)" @start="handleStart(row)"
               @complete="handleComplete(row)" @remove="handleDelete(row)" />
           </template>
@@ -282,6 +291,7 @@ import { managementStatusType, registrationStatus } from '../event/registrationS
 import StudentScheduleAction from './StudentScheduleAction.vue'
 import ScheduleEventPicker from './ScheduleEventPicker.vue'
 import ScheduleManagementActions from './ScheduleManagementActions.vue'
+import PublishedMatchList from './PublishedMatchList.vue'
 import { eventDateText, type PlanningEvent } from './planningEvent'
 import { useProjectPublication } from './useProjectPublication'
 
@@ -298,6 +308,8 @@ type ScheduleRow = {
   eventId: number
   sportItemId: number
   projectActive: boolean
+  matchRequired: boolean
+  matchesPublished: boolean
   matchDate: string
   startTime?: string
   endTime?: string
@@ -377,7 +389,7 @@ const visiblePlanningProjects = computed(() => {
   return planningProjects.value.filter(project => project.name.toLowerCase().includes(keyword))
 })
 const planningHint = computed(() => {
-  if (planningEvent.value?.status === 1) return '可先维护项目，赛事发布后即可安排场次。'
+  if (planningEvent.value?.status === 1) return '可先设置运动项目，赛事发布后即可安排场次。'
   if (!canPlanEvent.value) return '当前赛事可查阅项目与赛程。'
   if (applied.value.sportItemId && !selectedPlanningProject.value) return '所选项目不在本赛事中，请重新选择。'
   if (selectedPlanningProject.value && !selectedActiveProject.value) return '该项目已停用，可查阅已有场次。'
@@ -557,7 +569,7 @@ function selectPlanningProject(sportItemId: number | null) {
   void updateQuery({ ...applied.value, sportItemId, current: 1 })
 }
 
-function openProjectMaintenance(create = false) {
+function openEventProjects(create = false) {
   if (!canMaintainProjects.value || !planningEvent.value) return
   void router.push({ name: 'SportItems', query: {
     eventId: planningEvent.value.id, fromSchedule: '1', create: create ? '1' : undefined
@@ -717,6 +729,24 @@ function formatTimeRange(row: ScheduleRow) {
 
 function eventLink(eventId: number) {
   return { name: 'EventDetail', params: { id: eventId } }
+}
+
+function matchLink(row: ScheduleRow) {
+  return { name: 'Matches', query: {
+    tab: 'arranged', eventId: row.eventId, sportItemId: row.sportItemId, scheduleId: row.id, roundNo: row.roundNo ?? 1
+  } }
+}
+
+function matchDialogTitle(row: ScheduleRow) {
+  return [row.eventName, row.sportItemName, row.scheduleName].filter(Boolean).join(' · ')
+}
+
+function matchActionText(row: ScheduleRow) {
+  return row.matchesPublished || row.status !== 1 ? '查看对阵' : '编排对阵'
+}
+
+function canStartSchedule(row: ScheduleRow) {
+  return planningEvent.value?.status === 3 && row.projectActive && (!row.matchRequired || row.matchesPublished)
 }
 
 function outsideEventDates(date: Date) {

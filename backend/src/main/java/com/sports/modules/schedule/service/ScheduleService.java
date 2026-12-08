@@ -18,6 +18,8 @@ public interface ScheduleService extends IService<Schedule> {
      */
     IPage<ScheduleVO> pageSchedulesVO(ScheduleQueryDTO query);
 
+    Schedule getVisibleSchedule(Long id);
+
     /**
      * 开始比赛
      */

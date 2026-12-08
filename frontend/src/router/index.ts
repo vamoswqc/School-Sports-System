@@ -44,7 +44,7 @@ const routes: RouteRecordRaw[] = [
         path: 'sport-items',
         name: 'SportItems',
         component: () => import('@/views/sportitem/list.vue'),
-        meta: { title: '运动项目', hidden: true, activeMenu: 'events', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '赛事项目安排', hidden: true, activeMenu: 'events', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
       },
       // 报名管理
       {

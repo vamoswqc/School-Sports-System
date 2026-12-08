@@ -19,6 +19,7 @@ import com.sports.modules.schedule.service.ScheduleService;
 import com.sports.modules.schedule.vo.ScheduleVO;
 import com.sports.modules.sportitem.entity.SportItem;
 import com.sports.modules.sportitem.service.SportItemService;
+import com.sports.security.util.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
@@ -68,14 +69,33 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
             }
         }
         eventAccess.restrict(wrapper, Schedule::getEventId);
+        if (!SecurityUtils.isAdmin()) {
+            wrapper.apply("(schedule.matches_published=1 OR schedule.status IN (2,3) OR NOT EXISTS "
+                    + "(SELECT 1 FROM sport_item p WHERE p.id=schedule.sport_item_id AND p.is_deleted=0 AND "
+                    + SportItem.MATCH_REQUIRED_SQL + "))");
+        }
         wrapper.orderBy(true, !query.isLatestFirst(), Schedule::getMatchDate)
                 .orderByAsc(Schedule::getStartTime, Schedule::getId);
         return this.page(page, wrapper).convert(this::convertToVO);
     }
 
+    @Override
+    public Schedule getVisibleSchedule(Long id) {
+        Schedule schedule = getById(id);
+        if (schedule == null) throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
+        eventAccess.requireVisible(schedule.getEventId());
+        SportItem item = sportItemService.getById(schedule.getSportItemId());
+        if (!SecurityUtils.isAdmin() && item != null && item.needsMatch()
+                && !Boolean.TRUE.equals(schedule.getMatchesPublished()) && !java.util.List.of(2, 3).contains(schedule.getStatus())) {
+            throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
+        }
+        return schedule;
+    }
+
     private ScheduleVO convertToVO(Schedule schedule) {
         ScheduleVO vo = new ScheduleVO();
         BeanUtils.copyProperties(schedule, vo);
+        vo.setMatchesPublished(Boolean.TRUE.equals(schedule.getMatchesPublished()));
 
         // 获取赛事名称
         if (schedule.getEventId() != null) {
@@ -91,6 +111,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
             if (sportItem != null) {
                 vo.setSportItemName(sportItem.getName());
                 vo.setProjectActive(Integer.valueOf(1).equals(sportItem.getStatus()));
+                vo.setMatchRequired(sportItem.needsMatch());
             }
         }
 
@@ -103,7 +124,10 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         Event event = eventAccess.lockActive(schedule.getEventId());
         schedule.setId(null);
         schedule.setStatus(STATUS_PENDING);
-        validate(schedule, event);
+        schedule.setRoundNo(roundOf(schedule));
+        schedule.setMatchesPublished(false);
+        SportItem item = validate(schedule, event);
+        if (item.needsMatch()) requireUnpublishedRound(schedule);
         this.save(schedule);
     }
 
@@ -116,11 +140,26 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
                 || !Objects.equals(existing.getSportItemId(), schedule.getSportItemId())) {
             throw new BusinessException("只能编辑未开始赛程，赛事和项目不能更换");
         }
-        requireNoMatches(id);
+        schedule.setRoundNo(Objects.requireNonNullElse(schedule.getRoundNo(), roundOf(existing)));
+        if (schedule.getGroupNo() == null) schedule.setGroupNo(existing.getGroupNo());
+        if (schedule.getScheduleName() == null) schedule.setScheduleName(existing.getScheduleName());
+        boolean hasMatches = matchCount(id) > 0;
+        boolean changingRound = !Objects.equals(roundOf(existing), schedule.getRoundNo());
+        boolean changingGroup = !Objects.toString(existing.getGroupNo(), "").strip()
+                .equals(Objects.toString(schedule.getGroupNo(), "").strip());
+        if ((hasMatches || Boolean.TRUE.equals(existing.getMatchesPublished())) && (changingRound || changingGroup)) {
+            throw new BusinessException("已有对阵的场次可以改期或换场地，调整轮次或分组前请先处理对阵");
+        }
         schedule.setId(id);
         schedule.setStatus(existing.getStatus());
-        validate(schedule, eventAccess.lock(existing.getEventId()));
+        schedule.setMatchesPublished(existing.getMatchesPublished());
+        SportItem item = validate(schedule, eventAccess.lock(existing.getEventId()));
+        if (item.needsMatch() && changingRound) requireUnpublishedRound(schedule);
         this.updateById(schedule);
+        if (hasMatches) {
+            jdbcTemplate.update("UPDATE sport_match SET match_time=?, location=?, round_name=? WHERE schedule_id=? AND is_deleted=0",
+                    schedule.getMatchDate().atTime(schedule.getStartTime()), schedule.getLocation(), schedule.getScheduleName(), id);
+        }
     }
 
     @Override
@@ -133,11 +172,14 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         this.removeById(id);
     }
 
-    private void validate(Schedule schedule, Event event) {
+    private SportItem validate(Schedule schedule, Event event) {
         SportItem item = sportItemService.getById(schedule.getSportItemId());
         if (item == null || !Objects.equals(item.getEventId(), event.getId())
                 || !Integer.valueOf(1).equals(item.getStatus())) {
             throw new BusinessException("运动项目不属于该赛事，或项目已停用");
+        }
+        if (roundOf(schedule) < 1 || roundOf(schedule) > 10) {
+            throw new BusinessException("比赛轮次应为 1 至 10");
         }
         LocalDate date = schedule.getMatchDate();
         if (date == null || date.isBefore(event.getStartDate()) || date.isAfter(event.getEndDate())) {
@@ -162,12 +204,30 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         if (!conflicts.isEmpty()) {
             throw new BusinessException("该场地在所选时段已有赛程");
         }
+        return item;
+    }
+
+    private int roundOf(Schedule schedule) {
+        return Objects.requireNonNullElse(schedule.getRoundNo(), 1);
+    }
+
+    private void requireUnpublishedRound(Schedule schedule) {
+        if (this.count(new LambdaQueryWrapper<Schedule>().eq(Schedule::getEventId, schedule.getEventId())
+                .eq(Schedule::getSportItemId, schedule.getSportItemId())
+                .apply("COALESCE(round_no,1) = {0}", roundOf(schedule)).ne(Schedule::getStatus, 4)
+                .eq(Schedule::getMatchesPublished, true)) > 0) {
+            throw new BusinessException("本轮对阵已发布，新增场次前请先撤回");
+        }
+    }
+
+    private long matchCount(Long id) {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sport_match WHERE schedule_id=? AND is_deleted=0 AND status<>4", Long.class, id);
+        return count == null ? 0 : count;
     }
 
     private void requireNoMatches(Long id) {
-        Long count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM sport_match WHERE schedule_id=? AND is_deleted=0", Long.class, id);
-        if (count != null && count > 0) {
+        if (matchCount(id) > 0) {
             throw new BusinessException("请先处理该赛程关联的对阵");
         }
     }
@@ -195,6 +255,13 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         Event event = eventAccess.lock(schedule.getEventId());
         if (event.getStatus() != EventAccess.ONGOING) {
             throw new BusinessException("请先在赛事管理中开始赛事");
+        }
+        SportItem item = sportItemService.getById(schedule.getSportItemId());
+        if (item == null || !Integer.valueOf(1).equals(item.getStatus())) {
+            throw new BusinessException("运动项目已停用或不存在");
+        }
+        if (item.needsMatch() && (!Boolean.TRUE.equals(schedule.getMatchesPublished()) || matchCount(id) == 0)) {
+            throw new BusinessException("请先编排并发布本轮对阵");
         }
         schedule.setStatus(STATUS_ONGOING);
         this.updateById(schedule);
