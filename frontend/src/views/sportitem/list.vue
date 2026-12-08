@@ -1,10 +1,13 @@
 <template>
-  <div class="page-container">
-    <el-card shadow="never">
-      <template v-if="fromSchedule" #header>
+  <div class="page-container management-page">
+    <el-card shadow="never" class="management-panel">
+      <template #header>
         <div class="management-heading">
-          <strong>{{ eventNameOf(preselectedEvent ?? 0) }} · 项目维护</strong>
-          <el-button @click="backToSchedules">返回赛程安排</el-button>
+          <div>
+            <h1>赛事项目安排</h1>
+            <p v-if="fromSchedule && scopedEventName" class="management-heading-note">{{ scopedEventName }}</p>
+          </div>
+          <el-button v-if="fromSchedule" @click="backToSchedules">返回赛程安排</el-button>
         </div>
       </template>
       <!-- 搜索表单 -->
@@ -31,19 +34,34 @@
       </div>
 
       <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" border stripe>
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column label="所属赛事" min-width="150">
-          <template #default="{ row }">{{ eventNameOf(row.eventId) }}</template>
-        </el-table-column>
-        <el-table-column prop="name" label="项目名称" width="150" />
-        <el-table-column label="类别" width="100">
-          <template #default="{ row }">{{ typeNameOf(row.type) }}</template>
+      <el-table :data="tableData" v-loading="loading" class="management-table">
+        <el-table-column prop="name" label="项目名称" min-width="178">
+          <template #default="{ row }">
+            <strong class="management-row-title">{{ row.name }}</strong>
+            <div class="management-meta">{{ typeNameOf(row.type) }}</div>
+          </template>
         </el-table-column>
         <el-table-column label="参赛形式" width="140">
           <template #default="{ row }">
             {{ row.participationMode === 'TEAM' ? ('团队 · ' + row.minTeamSize + '–' + row.maxTeamSize + '人') : '个人' }}
           </template>
+        </el-table-column>
+        <el-table-column label="报名名额" width="132">
+          <template #default="{ row }">
+            <span>已报 {{ projectCount(row, row.currentParticipants) }}</span>
+            <div class="management-meta">上限 {{ row.maxParticipants ? projectCount(row, row.maxParticipants) : '不限' }}</div>
+            <div v-if="row.maxPerCollege > 0" class="management-meta">每学院 {{ projectCount(row, row.maxPerCollege) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="项目状态" width="108">
+          <template #default="{ row }">
+            <el-tag class="management-status" :type="row.status === 1 ? 'success' : 'info'" disable-transitions>
+              {{ row.status === 1 ? '已启用' : '已停用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="!fromSchedule" label="所属赛事" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ eventNameOf(row.eventId) }}</template>
         </el-table-column>
         <el-table-column label="成绩类型" width="110">
           <template #default="{ row }">{{ scoreTypeNameOf(row.scoreType) }}</template>
@@ -51,14 +69,9 @@
         <el-table-column label="性别限制" width="100">
           <template #default="{ row }">{{ genderNameOf(row.genderLimit) }}</template>
         </el-table-column>
-        <el-table-column prop="maxParticipants" label="人数上限" width="100">
-          <template #default="{ row }">{{ row.maxParticipants ? row.maxParticipants + (row.participationMode === 'TEAM' ? '队' : '人') : '不限' }}</template>
-        </el-table-column>
-        <el-table-column prop="currentParticipants" label="已报名" width="100">
-          <template #default="{ row }">{{ row.currentParticipants }}{{ row.participationMode === 'TEAM' ? '队' : '人' }}</template>
-        </el-table-column>
-        <el-table-column prop="rules" label="比赛规则" min-width="200" show-overflow-tooltip />
-        <el-table-column v-if="userStore.isAdmin" label="操作" width="150" fixed="right">
+        <el-table-column prop="rules" label="比赛规则" min-width="152" show-overflow-tooltip />
+        <el-table-column prop="id" label="编号" width="72" />
+        <el-table-column v-if="userStore.isAdmin" label="操作" width="108" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
             <el-button v-if="userStore.isAdmin" type="danger" link @click="handleDelete(row)">删除</el-button>
@@ -106,6 +119,10 @@
             <el-option label="计分（越大越好）" value="SCORE" />
             <el-option label="胜负（对抗项目）" value="WIN_LOSS" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="需要对阵">
+          <el-switch :model-value="formData.requiresMatch ?? (formData.type === 'BALL' || formData.scoreType === 'WIN_LOSS')"
+            @update:model-value="formData.requiresMatch = $event === true" />
         </el-form-item>
         <el-form-item label="成绩单位" prop="scoreUnit">
           <el-input v-model="formData.scoreUnit" placeholder="秒 / 米 / 分 / 局" style="width: 180px" />
@@ -170,6 +187,7 @@ const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
 const eventOptions = ref<any[]>([])
+const scopedEventName = computed(() => eventOptions.value.find(event => event.id === preselectedEvent)?.name)
 
 const queryParams = reactive({
   current: 1,
@@ -196,6 +214,7 @@ const formData = reactive({
   maxTeamSize: 2,
   rules: '',
   scoreType: 'SCORE',
+  requiresMatch: null as boolean | null,
   scoreUnit: '分',
   sortRule: 'DESC'
 })
@@ -264,6 +283,10 @@ function eventNameOf(eventId: number): string {
   return eventOptions.value.find((e: any) => e.id === eventId)?.name || '-'
 }
 
+function projectCount(item: { participationMode?: string }, count?: number) {
+  return (count ?? 0) + (item.participationMode === 'TEAM' ? '队' : '人')
+}
+
 async function loadData() {
   loading.value = true
   try {
@@ -291,7 +314,7 @@ function handleAdd() {
     eventId: queryParams.eventId, name: '', type: 'TRACK',
     genderLimit: 0, maxParticipants: 100, maxPerCollege: 0, rules: '',
     participationMode: 'INDIVIDUAL', minTeamSize: 2, maxTeamSize: 2,
-    scoreType: 'SCORE', scoreUnit: '分', sortRule: 'DESC'
+    scoreType: 'SCORE', requiresMatch: null, scoreUnit: '分', sortRule: 'DESC'
   })
   dialogVisible.value = true
 }
@@ -313,7 +336,7 @@ function onScoreTypeChange(type: string) {
 function handleEdit(row: any) {
   editingId.value = row.id
   dialogTitle.value = '编辑项目'
-  Object.assign(formData, row)
+  Object.assign(formData, { ...row, requiresMatch: row.requiresMatch ?? null })
   dialogVisible.value = true
 }
 

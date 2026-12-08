@@ -40,6 +40,8 @@ public class ScheduleVO {
     private String sportItemName;
 
     private boolean projectActive;
+    private boolean matchRequired;
+    private boolean matchesPublished;
 
     /**
      * 赛程名称

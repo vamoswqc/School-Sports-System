@@ -5,18 +5,15 @@
         <el-tab-pane label="全部账号" name="accounts">
           <!-- 搜索表单 -->
           <el-form :inline="true" class="search-form">
-            <el-form-item :label="queryParams.role === 'TEACHER' ? '工号' : '学号 / 工号'">
-              <el-input v-model="queryParams.studentNo" placeholder="输入学号或工号" clearable />
+            <el-form-item :label="teacherFilter ? '工号' : '学号 / 工号'">
+              <el-input v-model="queryParams.studentNo" :placeholder="teacherFilter ? '输入工号' : '输入学号或工号'" clearable />
             </el-form-item>
             <el-form-item label="姓名">
               <el-input v-model="queryParams.realName" placeholder="请输入姓名" clearable />
             </el-form-item>
             <el-form-item label="角色">
-              <el-select v-model="queryParams.role" placeholder="全部角色" clearable style="width: 130px">
-                <el-option label="超级管理员" value="ADMIN" />
-                <el-option label="赛事管理员" value="EVENT_ADMIN" />
-                <el-option label="老师" value="TEACHER" />
-                <el-option label="学生" value="STUDENT" />
+              <el-select v-model="queryParams.role" aria-label="按角色筛选" placeholder="全部角色" clearable style="width: 146px">
+                <el-option v-for="role in filterRoles" :key="role" :label="roleLabel(role)" :value="role" />
               </el-select>
             </el-form-item>
             <el-form-item label="学院">
@@ -31,14 +28,17 @@
               </el-select>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="loadData">查询</el-button>
+              <el-button type="primary" @click="searchUsers">查询</el-button>
               <el-button @click="resetQuery">重置</el-button>
             </el-form-item>
           </el-form>
 
           <!-- 操作按钮 -->
           <div class="mb-10">
-            <el-button type="primary" @click="handleAdd()">
+            <el-button v-if="queryParams.role === 'COLLEGE_RESPONSIBLE'" type="primary" @click="activeTab = 'colleges'">
+              指定学院负责人
+            </el-button>
+            <el-button v-else type="primary" @click="handleAdd()">
               <el-icon><Plus /></el-icon>{{ queryParams.role === 'TEACHER' ? '新增老师账号' : '新增用户' }}
             </el-button>
           </div>
@@ -48,15 +48,11 @@
             <el-table-column prop="realName" label="姓名" width="100" />
             <el-table-column prop="roleName" label="角色" width="112">
               <template #default="{ row }">
-                <el-tag v-if="row.role === 'TEACHER' && row.collegeResponsibleTeacherId === row.id"
+                <el-tag v-if="isAssignedTeacher(row)"
                   :type="row.status === 1 ? 'success' : 'info'">学院负责人</el-tag>
-                <el-tag v-else :type="getRoleType(row.role)">{{ row.roleName }}</el-tag>
+                <el-tag v-else :type="getRoleType(row.role)">{{ roleLabel(row.role) || row.roleName }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="studentNo" :label="queryParams.role === 'TEACHER' ? '工号' : '学号 / 工号'" width="120" />
-            <el-table-column prop="college" label="学院" width="150" />
-            <el-table-column prop="phone" label="电话" width="120" />
-            <el-table-column prop="email" label="邮箱" min-width="150" />
             <el-table-column prop="status" label="状态" width="80">
               <template #default="{ row }">
                 <el-tag :type="row.status === 1 ? 'success' : 'danger'">
@@ -64,6 +60,10 @@
                 </el-tag>
               </template>
             </el-table-column>
+            <el-table-column prop="studentNo" :label="teacherFilter ? '工号' : '学号 / 工号'" width="120" />
+            <el-table-column prop="college" label="学院" min-width="128" show-overflow-tooltip />
+            <el-table-column prop="phone" label="电话" width="120" />
+            <el-table-column prop="email" label="邮箱" min-width="150" show-overflow-tooltip />
             <el-table-column prop="createTime" label="创建时间" width="160" />
             <el-table-column label="操作" width="200" fixed="right">
               <template #default="{ row }">
@@ -107,9 +107,6 @@
             <el-table-column label="负责人姓名" min-width="115">
               <template #default="{ row }">{{ row.responsibleTeacher?.realName || '—' }}</template>
             </el-table-column>
-            <el-table-column label="工号" min-width="95" show-overflow-tooltip>
-              <template #default="{ row }">{{ row.responsibleTeacher?.workNumber || '—' }}</template>
-            </el-table-column>
             <el-table-column label="负责人状态" width="108">
               <template #default="{ row }">
                 <el-tag v-if="row.responsibleTeacher" :type="row.responsibleTeacher.active ? 'success' : 'danger'">
@@ -117,6 +114,9 @@
                 </el-tag>
                 <el-tag v-else type="info">待指定</el-tag>
               </template>
+            </el-table-column>
+            <el-table-column label="工号" min-width="95" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.responsibleTeacher?.workNumber || '—' }}</template>
             </el-table-column>
             <el-table-column label="操作" width="178">
               <template #default="{ row }">
@@ -167,12 +167,13 @@
           <el-input v-model="formData.realName" placeholder="请输入姓名" />
         </el-form-item>
         <el-form-item label="角色" prop="role">
-          <el-select v-model="formData.role" placeholder="请选择" :disabled="!!createForCollege || editingCollegeAccount">
-            <el-option label="超级管理员" value="ADMIN" />
-            <el-option label="赛事管理员" value="EVENT_ADMIN" />
-            <el-option label="老师" value="TEACHER" />
-            <el-option label="学生" value="STUDENT" />
-          </el-select>
+          <el-tag v-if="createForCollege || editingCollegeAccount" type="success">学院负责人</el-tag>
+          <div v-else class="account-role-field">
+            <el-select v-model="formData.role" placeholder="请选择">
+              <el-option v-for="role in accountRoles" :key="role" :label="roleLabel(role)" :value="role" />
+            </el-select>
+            <div class="account-role-hint">学院负责人在「学院与负责人」中指定。</div>
+          </div>
         </el-form-item>
         <el-form-item v-if="formData.role === 'STUDENT' || formData.role === 'TEACHER'"
           :label="formData.role === 'TEACHER' ? '工号' : '学号'" prop="studentNo" :required="formData.role === 'TEACHER' && !editingId">
@@ -281,6 +282,15 @@ const eligibleTeachersLoading = ref(false)
 const responsibleSaving = ref(false)
 const createForCollege = ref<ManagedCollege | null>(null)
 const editingCollegeAccount = ref(false)
+const accountRoles = ['ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT'] as const
+const filterRoles = ['ADMIN', 'EVENT_ADMIN', 'COLLEGE_RESPONSIBLE', 'TEACHER', 'STUDENT'] as const
+const roleLabels: Record<string, string> = {
+  ADMIN: '超级管理员',
+  EVENT_ADMIN: '赛事管理员',
+  COLLEGE_RESPONSIBLE: '学院负责人',
+  TEACHER: '普通老师',
+  STUDENT: '学生'
+}
 
 const queryParams = reactive({
   current: 1,
@@ -291,6 +301,8 @@ const queryParams = reactive({
   collegeId: undefined as number | undefined,
   status: null as number | null
 })
+const teacherFilter = computed(() => ['TEACHER', 'COLLEGE_RESPONSIBLE'].includes(queryParams.role))
+let userListRequest = 0
 
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
@@ -470,16 +482,28 @@ async function editCollege(college?: College) {
 }
 
 async function loadData() {
+  const request = ++userListRequest
+  const { role, ...filters } = queryParams
+  const collegeResponsible = role === 'COLLEGE_RESPONSIBLE' ? true : role === 'TEACHER' ? false : undefined
   loading.value = true
   try {
-    const res = await get('/users', queryParams)
-    if (res.code === 200) {
+    const res = await get('/users', {
+      ...filters,
+      role: collegeResponsible === undefined ? role : undefined,
+      collegeResponsible
+    })
+    if (request === userListRequest) {
       tableData.value = res.data.records
       total.value = res.data.total
     }
   } finally {
-    loading.value = false
+    if (request === userListRequest) loading.value = false
   }
+}
+
+function searchUsers() {
+  queryParams.current = 1
+  void loadData()
 }
 
 function resetQuery() {
@@ -488,8 +512,15 @@ function resetQuery() {
   queryParams.role = ''
   queryParams.collegeId = undefined
   queryParams.status = null
-  queryParams.current = 1
-  loadData()
+  searchUsers()
+}
+
+function roleLabel(role: string) {
+  return roleLabels[role]
+}
+
+function isAssignedTeacher(row: Pick<EditableAccount, 'id' | 'role' | 'collegeResponsibleTeacherId'>) {
+  return row.role === 'TEACHER' && row.collegeResponsibleTeacherId === row.id
 }
 
 function getRoleType(role: string): any {
@@ -517,9 +548,9 @@ function handleAdd(college?: ManagedCollege) {
 
 function handleEdit(row: EditableAccount, fromCollege = false) {
   createForCollege.value = null
-  editingCollegeAccount.value = fromCollege
+  editingCollegeAccount.value = fromCollege || isAssignedTeacher(row)
   editingId.value = row.id
-  dialogTitle.value = fromCollege ? '编辑学院负责人账号' : row.role === 'TEACHER' ? '编辑老师账号' : '编辑用户'
+  dialogTitle.value = editingCollegeAccount.value ? '编辑学院负责人账号' : row.role === 'TEACHER' ? '编辑老师账号' : '编辑用户'
   teacherWorkNumberLocked.value = row.role === 'TEACHER' && !!row.studentNo && row.studentNo === row.username
   Object.assign(formData, {
     username: row.username, password: '', realName: row.realName, role: row.role,
@@ -588,6 +619,17 @@ async function handleToggleStatus(row: AccountActionTarget, fromCollege = false)
 </script>
 
 <style scoped>
+.account-role-field {
+  width: 100%;
+}
+
+.account-role-hint {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  margin-top: 4px;
+}
+
 .college-toolbar {
   display: flex;
   flex-wrap: wrap;

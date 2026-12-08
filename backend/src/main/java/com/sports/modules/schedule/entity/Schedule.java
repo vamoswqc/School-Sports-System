@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.sports.common.entity.BaseEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -95,6 +96,9 @@ public class Schedule extends BaseEntity {
      * 状态（1-未开始 2-进行中 3-已结束）
      */
     private Integer status;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Boolean matchesPublished;
 
     /**
      * 备注

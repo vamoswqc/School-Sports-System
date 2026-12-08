@@ -1,12 +1,11 @@
 package com.sports.modules.schedule.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.sports.common.exception.BusinessException;
 import com.sports.common.result.Result;
-import com.sports.common.result.ResultCode;
 import com.sports.modules.schedule.entity.Schedule;
 import com.sports.modules.schedule.dto.ScheduleQueryDTO;
-import com.sports.modules.event.service.EventAccess;
+import com.sports.modules.match.service.SportMatchService;
+import com.sports.modules.match.vo.PublishedMatchVO;
 import com.sports.modules.schedule.service.ScheduleService;
 import com.sports.modules.schedule.vo.ScheduleVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,6 +14,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 /**
  * 赛程 Controller
@@ -28,7 +29,7 @@ import org.springframework.web.bind.annotation.*;
 public class ScheduleController {
 
     private final ScheduleService scheduleService;
-    private final EventAccess eventAccess;
+    private final SportMatchService matches;
 
     @Operation(summary = "分页查询赛程")
     @GetMapping
@@ -39,12 +40,12 @@ public class ScheduleController {
     @Operation(summary = "获取赛程详情")
     @GetMapping("/{id}")
     public Result<Schedule> getById(@PathVariable Long id) {
-        Schedule schedule = scheduleService.getById(id);
-        if (schedule == null) {
-            throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
-        }
-        eventAccess.requireVisible(schedule.getEventId());
-        return Result.success(schedule);
+        return Result.success(scheduleService.getVisibleSchedule(id));
+    }
+
+    @GetMapping("/{id}/published-matches")
+    public Result<List<PublishedMatchVO>> publishedMatches(@PathVariable Long id) {
+        return Result.success(matches.publishedForSchedule(id));
     }
 
     @Operation(summary = "创建赛程")

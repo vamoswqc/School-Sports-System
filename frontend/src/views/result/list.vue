@@ -46,24 +46,19 @@
 
       <!-- 数据表格 -->
       <el-table :data="tableData" v-loading="loading" border stripe>
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="eventName" label="赛事名称" min-width="150" />
-        <el-table-column prop="sportItemName" label="运动项目" width="120" />
-        <el-table-column prop="userName" label="参赛者" width="100" />
-        <el-table-column prop="studentNo" label="学号" width="120" />
-        <el-table-column label="成绩" width="130">
+        <el-table-column label="参赛者 / 队伍" min-width="150">
           <template #default="{ row }">
-            {{ row.resultStatus === 'NORMAL' || !row.resultStatus ? row.score ?? '—' : statusNames[row.resultStatus] }}
+            <strong>{{ row.teamName || row.userName || '—' }}</strong>
+            <div v-if="row.teamName && row.userName && row.teamName !== row.userName" class="result-row-name">
+              {{ row.userName }}
+            </div>
           </template>
         </el-table-column>
-        <el-table-column prop="scoreText" label="成绩说明 / 比分" min-width="150" show-overflow-tooltip />
-        <el-table-column v-if="tableData.some(row => row.teamName)" prop="teamName" label="队伍" min-width="160" />
-        <el-table-column prop="unit" label="单位" width="80" />
-        <el-table-column prop="isWin" label="胜负" width="80">
+        <el-table-column label="成绩" width="130">
           <template #default="{ row }">
-            <el-tag v-if="row.isWin === 1" type="success">胜</el-tag>
-            <el-tag v-else-if="row.isWin === 0" type="danger">负</el-tag>
-            <span v-else>—</span>
+            <span v-if="row.resultStatus && row.resultStatus !== 'NORMAL'">{{ statusNames[row.resultStatus] }}</span>
+            <strong v-else-if="row.score != null">{{ row.score }}{{ row.unit ? ' ' + row.unit : '' }}</strong>
+            <span v-else>{{ row.scoreText || '—' }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="ranking" label="名次" width="80">
@@ -74,14 +69,26 @@
             <span v-else>{{ row.ranking == null ? '—' : '第' + row.ranking + '名' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="points" label="积分" width="80" />
-        <el-table-column prop="recorderName" label="记录人" width="100" />
-        <el-table-column prop="recordTime" label="记录时间" width="160" />
         <el-table-column label="公示状态" width="105">
           <template #default="{ row }">
             <el-tag :type="row.published ? 'success' : 'info'">{{ row.published ? '已公示' : '未公示' }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="sportItemName" label="运动项目" min-width="132" />
+        <el-table-column prop="isWin" label="胜负" width="80">
+          <template #default="{ row }">
+            <el-tag v-if="row.isWin === 1" type="success">胜</el-tag>
+            <el-tag v-else-if="row.isWin === 0" type="danger">负</el-tag>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="eventName" label="赛事名称" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="scoreText" label="成绩说明 / 比分" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="points" label="积分" width="80" />
+        <el-table-column prop="studentNo" label="学号" width="120" />
+        <el-table-column prop="recorderName" label="记录人" width="100" />
+        <el-table-column prop="recordTime" label="记录时间" width="160" />
+        <el-table-column prop="id" label="编号" width="72" />
         <el-table-column label="操作" :width="userStore.isAdmin ? 185 : 135" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
@@ -624,6 +631,11 @@ async function submitImport() {
 </script>
 
 <style scoped>
+.result-row-name {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
 .result-event-filter {
   width: min(245px, 45vw);
 }

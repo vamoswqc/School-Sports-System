@@ -58,8 +58,12 @@
       <!-- 数据表格 -->
       <el-table :data="tableData" v-loading="loading" border stripe row-key="id" @selection-change="selectRows">
         <el-table-column type="selection" width="48" :selectable="canReview" />
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="eventName" label="赛事名称" min-width="150" />
+        <el-table-column prop="realName" label="报名人" width="100" />
+        <el-table-column prop="statusName" label="审核状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="getStatusType(row.status)">{{ row.statusName }}</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="sportItemName" label="运动项目" width="140" />
         <el-table-column label="个人 / 团队" min-width="180">
           <template #default="{ row }">
@@ -67,18 +71,14 @@
             <div v-if="row.teamName" style="font-size: 12px">{{ row.memberNames?.join('、') }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="realName" label="报名人" width="100" />
-        <el-table-column prop="studentNo" label="学号" width="120" />
         <el-table-column prop="college" label="学院" min-width="115" />
-        <el-table-column prop="phone" label="联系电话" width="120" />
-        <el-table-column prop="statusName" label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">{{ row.statusName }}</el-tag>
-          </template>
-        </el-table-column>
+        <el-table-column prop="eventName" label="赛事名称" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="studentNo" label="学号" width="120" />
         <el-table-column prop="createTime" label="报名时间" width="160" />
-        <el-table-column prop="remark" label="备注" min-width="150" />
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column prop="phone" label="联系电话" width="120" />
+        <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="id" label="编号" width="72" />
+        <el-table-column label="操作" width="154" fixed="right">
           <template #default="{ row }">
             <template v-if="canReview(row)">
               <el-button type="success" link @click="handleApprove(row)">通过</el-button>

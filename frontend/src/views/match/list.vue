@@ -1,6 +1,18 @@
 <template>
-  <div class="page-container">
-    <el-card shadow="never">
+  <div class="page-container management-page">
+    <el-card shadow="never" class="management-panel">
+      <template #header>
+        <div class="management-heading">
+          <h1>对阵管理</h1>
+          <div class="management-actions">
+            <el-button v-if="view === 'arranged' && queryParams.sportItemId" @click="returnToSchedule">返回赛程安排</el-button>
+            <el-radio-group :model-value="view" aria-label="对阵管理视图" @update:model-value="changeView">
+              <el-radio-button value="planning">编排与发布</el-radio-button>
+              <el-radio-button value="arranged">场次与比分</el-radio-button>
+            </el-radio-group>
+          </div>
+        </div>
+      </template>
       <!-- 搜索 -->
       <el-form :inline="true" class="search-form">
         <el-form-item label="赛事">
@@ -9,11 +21,11 @@
           </el-select>
         </el-form-item>
         <el-form-item label="运动项目">
-          <el-select v-model="queryParams.sportItemId" placeholder="请选择" clearable filterable>
+          <el-select v-model="queryParams.sportItemId" placeholder="请选择" clearable filterable @change="clearRoundScope">
             <el-option v-for="item in queryItemOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item v-if="view === 'arranged'" label="比赛状态">
           <el-select v-model="queryParams.status" placeholder="全部" clearable>
             <el-option label="未开始" :value="1" />
             <el-option label="进行中" :value="2" />
@@ -21,43 +33,61 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
+          <el-button type="primary" @click="search">查询</el-button>
           <el-button @click="resetQuery">重置</el-button>
         </el-form-item>
       </el-form>
 
-      <div class="mb-10">
+      <MatchPlanningPanel v-if="view === 'planning' || (queryParams.sportItemId && queryParams.roundNo)"
+        :event-id="queryParams.eventId" :sport-item-id="queryParams.sportItemId"
+        :round-no="view === 'arranged' ? queryParams.roundNo : undefined" :revision="planningRevision"
+        @open-round="openRound" />
+
+      <template v-if="view === 'arranged'">
+      <div class="management-results-bar">
+        <div>
+          <strong>{{ queryParams.scheduleId ? '当前场次对阵' : queryParams.roundNo ? '第 ' + queryParams.roundNo + ' 轮对阵' : '全部场次对阵' }}</strong>
+          <div v-if="scopedSchedule" class="management-meta">
+            {{ [scopedSchedule.scheduleName, scopedSchedule.matchDate, scopedSchedule.startTime, scopedSchedule.location].filter(Boolean).join(' · ') }}
+          </div>
+        </div>
         <el-button type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增对阵
         </el-button>
       </div>
 
-      <el-table :data="tableData" v-loading="loading" border stripe>
-        <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column prop="eventName" label="赛事" min-width="150" />
-        <el-table-column prop="sportItemName" label="项目" width="120" />
-        <el-table-column prop="roundName" label="轮次" width="100" />
-        <el-table-column prop="groupNo" label="分组" width="80" />
-        <el-table-column prop="player1Name" label="选手1" width="100" />
+      <el-table :data="tableData" v-loading="loading" class="management-table">
+        <el-table-column label="对阵双方" min-width="178">
+          <template #default="{ row }">
+            <strong>{{ row.player1Name || '待定' }}</strong>
+            <span> 对 </span>
+            <strong>{{ row.player2Name || '待定' }}</strong>
+          </template>
+        </el-table-column>
         <el-table-column label="比分" width="90" align="center">
           <template #default="{ row }">
             <strong>{{ row.score1 ?? '-' }} : {{ row.score2 ?? '-' }}</strong>
           </template>
         </el-table-column>
-        <el-table-column prop="player2Name" label="选手2" width="100" />
-        <el-table-column label="胜者" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.winnerName" type="success">{{ row.winnerName }}</el-tag>
-            <span v-else>—</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="matchTime" label="比赛时间" width="160" />
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)">{{ row.statusName }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="胜者" min-width="115">
+          <template #default="{ row }">
+            <span v-if="row.winnerName">{{ row.winnerName }}</span>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="sportItemName" label="运动项目" min-width="132" />
+        <el-table-column prop="roundName" label="轮次" width="100" />
+        <el-table-column prop="matchTime" label="比赛时间" width="160" />
+        <el-table-column prop="location" label="场地" min-width="128" show-overflow-tooltip />
+        <el-table-column prop="eventName" label="赛事" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="groupNo" label="分组" width="80" />
+        <el-table-column prop="id" label="编号" width="72" />
+        <el-table-column label="操作" width="108" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status !== 4" type="primary" link @click="handleEdit(row)">编辑</el-button>
             <el-button v-if="userStore.isAdmin && row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
@@ -75,44 +105,46 @@
         @size-change="loadData"
         @current-change="loadData"
       />
+      </template>
     </el-card>
 
     <!-- 新增/编辑 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="700px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
         <el-form-item label="赛事" prop="eventId">
-          <el-select v-model="formData.eventId" :disabled="!!editingId" placeholder="请选择" filterable @change="onFormEventChange">
+          <el-select v-model="formData.eventId" :disabled="!!editingId || !!queryParams.roundNo" placeholder="请选择" filterable @change="onFormEventChange">
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="运动项目" prop="sportItemId">
-          <el-select v-model="formData.sportItemId" :disabled="!!editingId" placeholder="请选择" filterable @change="onFormItemChange">
+          <el-select v-model="formData.sportItemId" :disabled="!!editingId || !!queryParams.roundNo" placeholder="请选择" filterable @change="onFormItemChange">
             <el-option v-for="item in formItemOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="关联赛程" prop="scheduleId">
-          <el-select v-model="formData.scheduleId" :disabled="!!editingId && !!originalScheduleId" placeholder="选择对应场次" filterable>
+          <el-select v-model="formData.scheduleId" :disabled="(!!editingId && !!originalScheduleId) || !!queryParams.scheduleId" placeholder="选择对应场次" filterable>
             <el-option v-for="item in scheduleOptions" :key="item.id"
+              :disabled="!editingId && (item.matchesPublished || item.status !== 1)"
               :label="[item.scheduleName, item.matchDate, item.startTime, item.location].filter(Boolean).join(' · ')" :value="item.id" />
           </el-select>
-          <el-button v-if="!editingId" link type="primary" :disabled="!formData.scheduleId" :loading="submitLoading"
-            @click="generateMatches">自动抽签</el-button>
+          <el-button v-if="!editingId" link type="primary" :disabled="!selectedSchedule || selectedSchedule.matchesPublished"
+            :loading="submitLoading" @click="generateMatches">整轮抽签</el-button>
           <el-button v-if="!editingId && formData.sportItemId && !scheduleOptions.length" link type="primary"
             @click="router.push({ name: 'Schedules', query: { eventId: formData.eventId, sportItemId: formData.sportItemId } })">
             去安排赛程
           </el-button>
         </el-form-item>
-        <el-form-item label="选手1" prop="player1Id">
-          <el-select v-model="formData.player1Id" placeholder="请选择" filterable>
+        <el-form-item label="参赛方一" prop="player1Id">
+          <el-select v-model="formData.player1Id" placeholder="请选择" filterable :disabled="lockedPlayers">
             <el-option v-for="p in playerOptions" :key="p.userId" :label="(p.teamName || p.realName || p.username)" :value="p.userId" />
           </el-select>
         </el-form-item>
-        <el-form-item label="选手2" prop="player2Id">
-          <el-select v-model="formData.player2Id" placeholder="请选择" filterable>
+        <el-form-item label="参赛方二" prop="player2Id">
+          <el-select v-model="formData.player2Id" placeholder="请选择" filterable :disabled="lockedPlayers">
             <el-option v-for="p in playerOptions" :key="p.userId" :label="(p.teamName || p.realName || p.username)" :value="p.userId" />
           </el-select>
         </el-form-item>
-        <el-form-item label="比分">
+        <el-form-item v-if="editingId && selectedSchedule && selectedSchedule.status !== 1" label="比分">
           <el-input-number v-model="formData.score1" :min="0" :max="999" />
           <span class="score-sep">:</span>
           <el-input-number v-model="formData.score2" :min="0" :max="999" />
@@ -131,12 +163,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useRoute, useRouter } from 'vue-router'
 import type { ProjectRegistrationSummary } from '@/types/registration'
 import { get, post, put, del } from '@/utils/request'
+import MatchPlanningPanel from './MatchPlanningPanel.vue'
 
 const userStore = useUserStore()
 const route = useRoute()
@@ -146,12 +179,17 @@ const tableData = ref<any[]>([])
 const total = ref(0)
 const eventOptions = ref<any[]>([])
 const queryItemOptions = ref<any[]>([])
+const view = computed(() => route.query.tab === 'arranged' ? 'arranged' : 'planning')
+const planningRevision = ref(0)
+const scopedSchedule = ref<any>()
 
 const queryParams = reactive({
   current: 1,
   size: 10,
   eventId: readId(route.query.eventId),
   sportItemId: readId(route.query.eventId) ? readId(route.query.sportItemId) : null,
+  scheduleId: null as number | null,
+  roundNo: null as number | null,
   status: null as number | null
 })
 
@@ -181,6 +219,9 @@ const formData = reactive({
   location: '',
   remark: ''
 })
+const selectedSchedule = computed(() => scheduleOptions.value.find(item => item.id === formData.scheduleId))
+const lockedPlayers = computed(() => !!editingId.value
+  && selectedSchedule.value && (selectedSchedule.value.matchesPublished || selectedSchedule.value.status !== 1))
 
 const rules: FormRules = {
   eventId: [{ required: true, message: '请选择赛事', trigger: 'change' }],
@@ -192,9 +233,58 @@ const rules: FormRules = {
 
 onMounted(() => {
   void loadEventOptions()
-  void loadItems(queryParams.eventId, queryItemOptions)
-  void loadData()
 })
+
+watch(() => route.fullPath, () => {
+  if (route.name !== 'Matches') return
+  queryParams.eventId = readId(route.query.eventId)
+  queryParams.sportItemId = queryParams.eventId ? readId(route.query.sportItemId) : null
+  queryParams.roundNo = queryParams.sportItemId ? readId(route.query.roundNo) : null
+  queryParams.scheduleId = queryParams.sportItemId ? readId(route.query.scheduleId) : null
+  queryParams.current = 1
+  planningRevision.value++
+  scopedSchedule.value = undefined
+  const scheduleId = queryParams.scheduleId
+  if (scheduleId) {
+    void get('/schedules/' + scheduleId).then(({ data }) => {
+      if (queryParams.scheduleId === scheduleId) scopedSchedule.value = data
+    }).catch(() => {})
+  }
+  void loadItems(queryParams.eventId, queryItemOptions)
+  if (view.value === 'arranged') void loadData()
+}, { immediate: true })
+
+function changeView(value: unknown) {
+  if (value !== 'planning' && value !== 'arranged') return
+  void router.push({ name: 'Matches', query: {
+    tab: value === 'arranged' ? value : undefined,
+    eventId: queryParams.eventId, sportItemId: queryParams.sportItemId
+  } })
+}
+
+function openRound(row: { eventId: number; sportItemId: number; roundNo: number }) {
+  void router.push({ name: 'Matches', query: {
+    tab: 'arranged', eventId: row.eventId, sportItemId: row.sportItemId, roundNo: row.roundNo
+  } })
+}
+
+function returnToSchedule() {
+  const back = router.options.history.state.back
+  if (typeof back === 'string' && router.resolve(back).name === 'Schedules') router.back()
+  else void router.push({ name: 'Schedules', query: { eventId: queryParams.eventId, sportItemId: queryParams.sportItemId } })
+}
+
+function clearRoundScope() {
+  queryParams.roundNo = null
+  queryParams.scheduleId = null
+  scopedSchedule.value = undefined
+}
+
+function search() {
+  queryParams.current = 1
+  if (view.value === 'arranged') void loadData()
+  planningRevision.value++
+}
 
 function readId(value: unknown) {
   const id = typeof value === 'string' ? Number(value) : NaN
@@ -216,7 +306,7 @@ async function loadItems(eventId: number | null, target: any) {
   }
   const res = await get('/sport-items', { eventId, size: 100 })
   if (res.code === 200) {
-    target.value = (res.data.records || []).filter((item: any) => item.type === 'BALL' || item.scoreType === 'WIN_LOSS')
+    target.value = (res.data.records || []).filter((item: any) => item.requiresMatch ?? (item.type === 'BALL' || item.scoreType === 'WIN_LOSS'))
   }
 }
 
@@ -233,8 +323,9 @@ async function loadPlayers(eventId: number | null, sportItemId: number | null) {
 
 async function onQueryEventChange(eventId: number) {
   queryParams.sportItemId = null
+  clearRoundScope()
   await loadItems(eventId, queryItemOptions)
-  loadData()
+  search()
 }
 
 async function loadData() {
@@ -254,9 +345,9 @@ function resetQuery() {
   queryParams.eventId = null
   queryParams.sportItemId = null
   queryParams.status = null
-  queryParams.current = 1
+  clearRoundScope()
   queryItemOptions.value = []
-  loadData()
+  search()
 }
 
 async function handleAdd() {
@@ -265,7 +356,8 @@ async function handleAdd() {
   originalScheduleId.value = null
   scheduleOptions.value = []
   Object.assign(formData, {
-    eventId: queryParams.eventId, sportItemId: queryParams.sportItemId, scheduleId: null, roundName: '小组赛', roundNo: 1,
+    eventId: queryParams.eventId, sportItemId: queryParams.sportItemId, scheduleId: queryParams.scheduleId, roundName: '',
+    roundNo: queryParams.roundNo ?? 1,
     groupNo: '', player1Id: null, player2Id: null,
     score1: null, score2: null, matchTime: '', location: '', remark: ''
   })
@@ -277,6 +369,9 @@ async function handleAdd() {
     loadPlayers(formData.eventId, formData.sportItemId),
     loadSchedules(formData.eventId, formData.sportItemId)
   ])
+  if (!formData.scheduleId && queryParams.roundNo && scheduleOptions.value.length === 1) {
+    formData.scheduleId = scheduleOptions.value[0].id
+  }
 }
 
 async function handleEdit(row: any) {
@@ -313,7 +408,8 @@ async function loadSchedules(eventId: number | null, sportItemId: number | null)
     return
   }
   const res = await get('/schedules', { eventId, sportItemId, size: 100 })
-  scheduleOptions.value = res.data.records.filter((row: any) => row.status !== 4)
+  scheduleOptions.value = res.data.records.filter((row: any) => row.status !== 4
+    && (!queryParams.roundNo || (row.roundNo ?? 1) === queryParams.roundNo))
 }
 
 async function generateMatches() {
@@ -321,7 +417,7 @@ async function generateMatches() {
   submitLoading.value = true
   try {
     const schedule = scheduleOptions.value.find(row => row.id === formData.scheduleId)
-    let explanation = '按上一轮胜者生成对阵，确定抽签吗？'
+    let explanation = '按上一轮胜者统一抽签，并分配到本轮全部已安排场次？'
     if (!schedule?.roundNo || schedule.roundNo === 1) {
       const { data: roster } = await get<ProjectRegistrationSummary>('/registrations/project-summary', {
         eventId: formData.eventId, sportItemId: formData.sportItemId
@@ -336,15 +432,18 @@ async function generateMatches() {
       }
       const unit = roster.team ? '队' : '人'
       const details = roster.colleges.map(college => `${college.college} ${college.approved}${unit}`).join('、')
-      explanation = `已通过 ${roster.approved}${unit}（${details}）。确认按这份名单生成首轮对阵吗？`
+      explanation = `已通过 ${roster.approved}${unit}（${details}）。统一抽签并分配到本轮全部已安排场次？`
     }
     const confirmed = await ElMessageBox.confirm(explanation, '确认抽签', { type: 'warning' }).then(() => true, () => false)
     if (!confirmed) return
     const res = await post<number>('/matches/generate', null, { params: { scheduleId: formData.scheduleId } })
     ElMessage.success('已生成 ' + res.data + ' 场对阵')
     dialogVisible.value = false
-    queryParams.current = 1
-    await loadData()
+    const target = { name: 'Matches', query: {
+      tab: 'arranged', eventId: formData.eventId, sportItemId: formData.sportItemId, roundNo: schedule?.roundNo ?? 1
+    } }
+    if (router.resolve(target).fullPath === route.fullPath) search()
+    else await router.replace(target)
   } finally {
     submitLoading.value = false
   }
@@ -368,7 +467,7 @@ async function handleSubmit() {
         ElMessage.success('新增成功')
       }
       dialogVisible.value = false
-      loadData()
+      search()
     } finally {
       submitLoading.value = false
     }
@@ -376,10 +475,12 @@ async function handleSubmit() {
 }
 
 async function handleDelete(row: any) {
-  await ElMessageBox.confirm('确定删除该对阵吗？', '提示', { type: 'warning' })
+  const confirmed = await ElMessageBox.confirm('确定删除该对阵吗？', '删除对阵', { type: 'warning' })
+    .then(() => true, () => false)
+  if (!confirmed) return
   await del(`/matches/${row.id}`)
   ElMessage.success('删除成功')
-  loadData()
+  search()
 }
 
 function statusType(status: number): any {

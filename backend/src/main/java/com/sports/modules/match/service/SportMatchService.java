@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.sports.modules.match.entity.SportMatch;
 import com.sports.modules.match.vo.SportMatchVO;
+import com.sports.modules.match.vo.PublishedMatchVO;
+
+import java.util.List;
 
 /**
  * 对阵 Service
@@ -16,12 +19,16 @@ public interface SportMatchService extends IService<SportMatch> {
      * 分页查询对阵
      */
     IPage<SportMatchVO> pageMatches(Integer current, Integer size, Long eventId,
-                                    Long sportItemId, Integer status);
+                                    Long sportItemId, Long scheduleId, Integer roundNo, Integer status);
 
     /**
      * 新增对阵（自动判定胜者）
      */
     int generateMatches(Long scheduleId);
+
+    void changePublication(Long eventId, Long sportItemId, int roundNo, boolean published);
+
+    List<PublishedMatchVO> publishedForSchedule(Long scheduleId);
 
     void saveMatch(SportMatch match);
 

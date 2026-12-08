@@ -7,6 +7,7 @@ import com.sports.common.exception.BusinessException;
 import com.sports.modules.event.service.EventAccess;
 import com.sports.modules.match.entity.SportMatch;
 import com.sports.modules.match.service.SportMatchService;
+import com.sports.modules.match.service.MatchPlanningService;
 import com.sports.modules.match.vo.SportMatchVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.*;
 public class SportMatchController {
 
     private final SportMatchService sportMatchService;
+    private final MatchPlanningService planning;
     private final EventAccess eventAccess;
 
     @Operation(summary = "分页查询对阵")
@@ -37,8 +39,25 @@ public class SportMatchController {
             @RequestParam(defaultValue = "10") Integer size,
             @RequestParam(required = false) Long eventId,
             @RequestParam(required = false) Long sportItemId,
+            @RequestParam(required = false) Long scheduleId,
+            @RequestParam(required = false) Integer roundNo,
             @RequestParam(required = false) Integer status) {
-        return Result.success(sportMatchService.pageMatches(current, size, eventId, sportItemId, status));
+        return Result.success(sportMatchService.pageMatches(current, size, eventId, sportItemId, scheduleId, roundNo, status));
+    }
+
+    @GetMapping("/planning")
+    public Result<IPage<MatchPlanningService.RoundRow>> planning(
+            @RequestParam(defaultValue = "1") int current, @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) Long eventId, @RequestParam(required = false) Long sportItemId,
+            @RequestParam(required = false) Integer roundNo, @RequestParam(required = false) String state) {
+        return Result.success(planning.list(current, size, eventId, sportItemId, roundNo, state));
+    }
+
+    @PutMapping("/publication")
+    public Result<Void> changePublication(@RequestParam Long eventId, @RequestParam Long sportItemId,
+                                          @RequestParam int roundNo, @RequestParam boolean published) {
+        sportMatchService.changePublication(eventId, sportItemId, roundNo, published);
+        return Result.success();
     }
 
     @Operation(summary = "获取对阵详情")

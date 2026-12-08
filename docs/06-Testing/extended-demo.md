@@ -97,7 +97,7 @@
 
 ## 导入与迁移
 
-数据库结构已经包含 006 迁移时，可在所选演示库执行 `backend/src/main/resources/db/demo_extended.sql`。展示学院报名审核前，先在「用户管理 → 学院与负责人」指定该学院的负责人。
+数据库结构已经包含 007 迁移时，可在所选演示库执行 `backend/src/main/resources/db/demo_extended.sql`。展示学院报名审核前，先在「用户管理 → 学院与负责人」指定该学院的负责人。演示对阵可见性时，在管理员的「对阵管理 → 编排与发布」选中对应轮次并发布，然后使用老师和学生账号查看。
 已有库按 README 的顺序补齐尚未执行的迁移，再更新后端。
 全新库可用 docs/04-DB/schema.sql、backend/src/main/resources/db/data.sql、backend/src/main/resources/db/demo_extended.sql 顺序初始化。
 注意 schema.sql 和 data.sql 会重建或清空原相关表；扩展模拟数据使用独立的追加脚本，已验证重复执行不增加记录。

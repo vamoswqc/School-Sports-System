@@ -135,6 +135,13 @@
             </div>
           </template>
         </el-table-column>
+        <el-table-column prop="statusName" label="状态" width="114">
+          <template #default="{ row }">
+            <el-tag class="management-status" :type="managementStatusType(row.status)" effect="light" round disable-transitions>
+              {{ registrationStatus(row) ?? row.statusName }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column v-if="searchedProject" label="匹配项目" min-width="180">
           <template #default="{ row }">
             <div class="project-links">
@@ -154,13 +161,6 @@
         </el-table-column>
         <el-table-column prop="location" label="地点" min-width="112" show-overflow-tooltip>
           <template #default="{ row }">{{ row.location || '—' }}</template>
-        </el-table-column>
-        <el-table-column prop="statusName" label="状态" width="114">
-          <template #default="{ row }">
-            <el-tag class="management-status" :type="managementStatusType(row.status)" effect="light" round disable-transitions>
-              {{ registrationStatus(row) ?? row.statusName }}
-            </el-tag>
-          </template>
         </el-table-column>
         <el-table-column label="操作" :width="userStore.isAdmin ? 214 : 124">
           <template #default="{ row }">

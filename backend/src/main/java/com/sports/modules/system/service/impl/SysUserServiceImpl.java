@@ -38,6 +38,11 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implements SysUserService {
 
+    private static final String COLLEGE_RESPONSIBILITY = """
+            SELECT 1 FROM college c
+            WHERE c.id=sys_user.college_id AND c.responsible_teacher_id=sys_user.id
+            """;
+
     private final PasswordEncoder passwordEncoder;
     private final CollegeDirectory colleges;
     private final JdbcTemplate jdbc;
@@ -59,7 +64,13 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 .like(StringUtils.hasText(queryDTO.getCollege()), SysUser::getCollege, queryDTO.getCollege())
                 .eq(queryDTO.getCollegeId() != null, SysUser::getCollegeId, queryDTO.getCollegeId())
                 .eq(queryDTO.getStatus() != null, SysUser::getStatus, queryDTO.getStatus())
-                .orderByDesc(SysUser::getCreateTime);
+                .orderByDesc(SysUser::getCreateTime, SysUser::getId);
+        Boolean collegeResponsible = queryDTO.getCollegeResponsible();
+        if (collegeResponsible != null) {
+            wrapper.eq(SysUser::getRole, "TEACHER")
+                    .exists(collegeResponsible, COLLEGE_RESPONSIBILITY)
+                    .notExists(!collegeResponsible, COLLEGE_RESPONSIBILITY);
+        }
 
         IPage<SysUser> userPage = this.page(page, wrapper);
 

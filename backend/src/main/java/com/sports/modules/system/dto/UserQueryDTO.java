@@ -36,6 +36,11 @@ public class UserQueryDTO {
     private String role;
 
     /**
+     * 学院负责人指派状态，空值表示不限，false 表示未被指派的老师。
+     */
+    private Boolean collegeResponsible;
+
+    /**
      * 学号/工号
      */
     private String studentNo;
