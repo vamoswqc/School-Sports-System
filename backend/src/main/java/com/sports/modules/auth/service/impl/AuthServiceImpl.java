@@ -9,6 +9,7 @@ import com.sports.modules.auth.service.AuthService;
 import com.sports.modules.auth.vo.LoginVO;
 import com.sports.modules.system.entity.SysUser;
 import com.sports.modules.system.service.SysUserService;
+import com.sports.modules.system.service.CollegeDirectory;
 import com.sports.security.util.JwtUtils;
 import com.sports.security.util.SecurityUtils;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ import org.springframework.util.StringUtils;
 public class AuthServiceImpl implements AuthService {
 
     private final SysUserService sysUserService;
+    private final CollegeDirectory colleges;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
 
@@ -82,7 +84,11 @@ public class AuthServiceImpl implements AuthService {
         user.setRealName(registerDTO.getRealName());
         user.setRole("STUDENT"); // 注册默认为学生
         user.setStudentNo(registerDTO.getStudentNo());
-        user.setCollege(registerDTO.getCollege());
+        if (registerDTO.getCollegeId() != null || StringUtils.hasText(registerDTO.getCollege())) {
+            CollegeDirectory.Entry college = colleges.require(registerDTO.getCollegeId(), registerDTO.getCollege());
+            user.setCollegeId(college.id());
+            user.setCollege(college.name());
+        }
         user.setClassName(registerDTO.getClassName());
         user.setPhone(registerDTO.getPhone());
         user.setEmail(registerDTO.getEmail());
@@ -124,11 +130,6 @@ public class AuthServiceImpl implements AuthService {
         if (profileDTO.getEmail() != null) {
             user.setEmail(profileDTO.getEmail());
         }
-        String college = StringUtils.hasText(profileDTO.getCollege())
-                ? profileDTO.getCollege() : profileDTO.getDepartment();
-        if (college != null && !SecurityUtils.isTeacher()) {
-            user.setCollege(college);
-        }
         if (profileDTO.getClassName() != null) {
             user.setClassName(profileDTO.getClassName());
         }
@@ -158,6 +159,7 @@ public class AuthServiceImpl implements AuthService {
                 .avatar(user.getAvatar())
                 .studentNo(user.getStudentNo())
                 .college(user.getCollege())
+                .collegeResponsible("TEACHER".equals(user.getRole()) && colleges.isResponsibleTeacher(user.getId(), user.getCollegeId(), false))
                 .department(user.getCollege())
                 .className(user.getClassName())
                 .phone(user.getPhone())
@@ -190,7 +192,7 @@ public class AuthServiceImpl implements AuthService {
         return switch (role) {
             case "ADMIN" -> "超级管理员";
             case "EVENT_ADMIN" -> "赛事管理员";
-            case "TEACHER" -> "教师";
+            case "TEACHER" -> "老师";
             case "STUDENT" -> "学生";
             default -> role;
         };

@@ -24,6 +24,8 @@ public interface EventService extends IService<Event> {
      */
     IPage<EventVO> pageEvents(EventQueryDTO queryDTO);
 
+    List<EventVO.PopularProject> getPopularProjects();
+
     /**
      * 获取赛事详情
      *

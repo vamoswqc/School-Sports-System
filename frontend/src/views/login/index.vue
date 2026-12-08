@@ -15,7 +15,7 @@
         <el-form-item prop="username">
           <el-input
             v-model="loginForm.username"
-            placeholder="请输入用户名"
+            placeholder="请输入登录账号"
             prefix-icon="User"
             size="large"
           />
@@ -49,7 +49,7 @@
       <div class="demo-accounts">
         <p>演示账号：</p>
         <el-tag @click="fillDemo('admin', '123456')">管理员: admin</el-tag>
-        <el-tag type="success" @click="fillDemo('teacher1', '123456')">教师: teacher1</el-tag>
+        <el-tag type="success" @click="fillDemo('teacher1', '123456')">老师: teacher1</el-tag>
         <el-tag type="warning" @click="fillDemo('student1', '123456')">学生: student1</el-tag>
       </div>
     </div>
@@ -76,7 +76,7 @@ const loginForm = reactive({
 
 const rules: FormRules = {
   username: [
-    { required: true, message: '请输入用户名', trigger: 'blur' }
+    { required: true, message: '请输入登录账号', trigger: 'blur' }
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' }

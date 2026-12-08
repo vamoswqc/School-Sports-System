@@ -25,9 +25,8 @@ public class RegistrationRoster {
 
     public record Member(Long id, String name) {}
 
-    public List<Long> validate(SportItem item, RegistrationDTO dto, Long captainId) {
+    public List<Long> validate(SportItem item, RegistrationDTO dto, SysUser captain, Long collegeId) {
         List<SysUser> users = new ArrayList<>();
-        SysUser captain = userMapper.selectById(captainId);
         users.add(captain);
         List<String> numbers = dto.getMemberStudentNos() == null ? List.of() : dto.getMemberStudentNos();
         if ("TEAM".equals(item.getParticipationMode())) {
@@ -56,6 +55,9 @@ public class RegistrationRoster {
         for (SysUser user : users) {
             if (user == null || !"STUDENT".equals(user.getRole()) || !Integer.valueOf(1).equals(user.getStatus())) {
                 throw new BusinessException("参赛成员必须为正常状态的学生");
+            }
+            if (collegeId != null && !collegeId.equals(user.getCollegeId())) {
+                throw new BusinessException("学院代表赛的参赛成员必须属于同一学院");
             }
             if (item.getGenderLimit() != null && item.getGenderLimit() != 0
                     && !Objects.equals(item.getGenderLimit(), user.getGender())) {

@@ -55,6 +55,10 @@ public class SportItem extends BaseEntity {
      */
     @TableField("max_participants")
     private Integer maxParticipants;
+    private Integer maxPerCollege;
+
+    @TableField(exist = false)
+    private Integer collegeRemaining;
 
     private String participationMode;
 

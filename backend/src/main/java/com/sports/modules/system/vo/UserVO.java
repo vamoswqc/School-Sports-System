@@ -13,6 +13,9 @@ import java.time.LocalDateTime;
 @Data
 public class UserVO {
 
+    private Long collegeResponsibleTeacherId;
+    private String collegeResponsibleTeacherName;
+
     /**
      * 用户ID
      */
@@ -47,6 +50,7 @@ public class UserVO {
      * 学院
      */
     private String college;
+    private Long collegeId;
 
     /**
      * 班级

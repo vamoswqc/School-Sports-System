@@ -1,6 +1,10 @@
 <template>
   <div class="page-container">
     <el-card shadow="never">
+      <template v-if="userStore.isTeacher" #header>
+        <span>{{ userStore.userInfo?.college ? `${userStore.userInfo.college} · 报名审核` : '本学院报名审核' }}</span>
+        <el-tag class="ml-10" size="small" effect="plain">学院负责人</el-tag>
+      </template>
       <!-- 搜索表单 -->
       <el-form :inline="true" class="search-form" @submit.prevent="search">
         <el-form-item label="赛事">
@@ -35,6 +39,21 @@
           @click="approveSelected">批量通过</el-button>
         <el-button type="danger" :disabled="!selectedIds.length" @click="handleReject()">批量拒绝</el-button>
         <el-button :disabled="!queryParams.eventId" :loading="exporting" @click="exportList">导出报名名单</el-button>
+        <el-button v-if="userStore.isAdmin && selectedMatchProject" type="primary" plain
+          @click="router.push({ name: 'Matches', query: { eventId: queryParams.eventId, sportItemId: queryParams.sportItemId } })">
+          去编排对阵
+        </el-button>
+      </div>
+      <div v-if="projectSummary" class="mb-10">
+        <strong>待审核 {{ projectSummary.pending }}{{ summaryUnit }}，已通过 {{ projectSummary.approved }}{{ summaryUnit }}</strong>
+        <span v-if="projectSummary.maxPerCollege" class="ml-10">
+          {{ userStore.isTeacher ? '本院剩余 ' + Math.max(0, projectSummary.maxPerCollege - projectSummary.pending - projectSummary.approved) : '每学院上限 ' + projectSummary.maxPerCollege }}{{ summaryUnit }}
+        </span>
+        <div v-if="userStore.isAdmin && projectSummary.colleges.length" class="mt-10">
+          <el-tag v-for="college in projectSummary.colleges" :key="college.college" class="mr-10 mb-10" effect="plain">
+            {{ college.college }} · 已通过 {{ college.approved }}{{ summaryUnit }} · 待审核 {{ college.pending }}{{ summaryUnit }}
+          </el-tag>
+        </div>
       </div>
       <!-- 数据表格 -->
       <el-table :data="tableData" v-loading="loading" border stripe row-key="id" @selection-change="selectRows">
@@ -50,6 +69,7 @@
         </el-table-column>
         <el-table-column prop="realName" label="报名人" width="100" />
         <el-table-column prop="studentNo" label="学号" width="120" />
+        <el-table-column prop="college" label="学院" min-width="115" />
         <el-table-column prop="phone" label="联系电话" width="120" />
         <el-table-column prop="statusName" label="状态" width="100">
           <template #default="{ row }">
@@ -119,8 +139,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref, reactive, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useUserStore } from '@/stores/user'
+import type { ProjectRegistrationSummary } from '@/types/registration'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import service, { get, post } from '@/utils/request'
 
@@ -130,10 +152,14 @@ const total = ref(0)
 const selectedIds = ref<number[]>([])
 const batchLoading = ref(false)
 const exporting = ref(false)
-type FilterOption = { id: number; name: string }
+type FilterOption = { id: number; name: string; type?: string; scoreType?: string }
 const eventOptions = ref<FilterOption[]>([])
 const projectOptions = ref<FilterOption[]>([])
 const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+const projectSummary = ref<ProjectRegistrationSummary>()
+const summaryUnit = computed(() => projectSummary.value?.team ? '队' : '人')
 
 function parseId(value: unknown) {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
@@ -149,6 +175,8 @@ const queryParams = reactive({
   status: ''
 })
 let listRequest = 0
+const selectedMatchProject = computed(() => projectOptions.value.some(item => item.id === queryParams.sportItemId
+  && (item.type === 'BALL' || item.scoreType === 'WIN_LOSS')))
 
 const detailDialogVisible = ref(false)
 const currentRow = ref<any>({})
@@ -211,12 +239,14 @@ async function loadProjectOptions() {
 
 function changeEvent() {
   queryParams.sportItemId = null
+  projectSummary.value = undefined
   loadProjectOptions()
 }
 
 async function loadData() {
   const request = ++listRequest
   loading.value = true
+  void loadProjectSummary(request)
   try {
     const res = await get('/registrations', { ...queryParams })
     if (request === listRequest && res.code === 200) {
@@ -230,6 +260,20 @@ async function loadData() {
     }
   } finally {
     if (request === listRequest) loading.value = false
+  }
+}
+
+async function loadProjectSummary(request: number) {
+  const { eventId, sportItemId } = queryParams
+  projectSummary.value = undefined
+  if (!eventId || !sportItemId) return
+  try {
+    const res = await get<ProjectRegistrationSummary>('/registrations/project-summary', { eventId, sportItemId })
+    if (request === listRequest && eventId === queryParams.eventId && sportItemId === queryParams.sportItemId) {
+      projectSummary.value = res.data
+    }
+  } catch {
+    // 请求错误由全局提示处理
   }
 }
 

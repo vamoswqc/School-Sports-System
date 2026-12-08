@@ -12,6 +12,8 @@ import com.sports.modules.event.mapper.EventMapper;
 import com.sports.modules.event.service.EventService;
 import com.sports.modules.event.service.EventAccess;
 import com.sports.modules.sportitem.entity.SportItem;
+import com.sports.modules.registration.service.CollegeQuota;
+import com.sports.modules.system.service.CollegeDirectory;
 import com.sports.modules.sportitem.service.SportItemService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import com.sports.modules.event.vo.EventVO;
@@ -43,6 +45,7 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
     private final EventAccess eventAccess;
     private final JdbcTemplate jdbcTemplate;
     private final SportItemService sportItemService;
+    private final CollegeDirectory colleges;
 
     @Override
     public IPage<EventVO> pageEvents(EventQueryDTO queryDTO) {
@@ -57,13 +60,19 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
         if (searchProjects) {
             projectConditions.add("item_name LIKE {0} ESCAPE '!'");
         }
-        Object[] projectArgs = searchProjects ? new Object[] { projectNamePattern(queryDTO.getItemName()) } : new Object[0];
+        List<Object> args = new ArrayList<>();
+        if (searchProjects) args.add(projectNamePattern(queryDTO.getItemName()));
         if (SecurityUtils.isStudent() || openOnly) {
             projectConditions.add("status = 1");
         }
         if (openOnly) {
             projectConditions.add("(max_participants IS NULL OR max_participants <= 0 OR current_participants < max_participants)");
+            if (SecurityUtils.isStudent()) {
+                projectConditions.add(CollegeQuota.available("sport_item", "{" + args.size() + "}"));
+                args.add(SecurityUtils.getLoginUser().getCollegeId());
+            }
         }
+        Object[] projectArgs = args.toArray();
         String projectFilter = String.join(" AND ", projectConditions);
 
         LambdaQueryWrapper<Event> wrapper = new LambdaQueryWrapper<>();
@@ -85,9 +94,21 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
             LocalDate today = LocalDate.now();
             wrapper.eq(Event::getStatus, REGISTRATION)
                     .le(Event::getRegStartDate, today).ge(Event::getRegEndDate, today);
+            if (SecurityUtils.isStudent()) {
+                wrapper.apply(eventAccess.collegeEnrollmentFilter("event", "{0}"), SecurityUtils.getLoginUser().getCollegeId());
+            }
         }
 
         IPage<EventVO> result = this.page(page, wrapper).convert(this::convertToVO);
+        if (SecurityUtils.isStudent() && !result.getRecords().isEmpty()) {
+            List<Long> eventIds = result.getRecords().stream().map(EventVO::getId).toList();
+            Map<Long, Integer> projectCounts = sportItemService.list(new LambdaQueryWrapper<SportItem>()
+                            .select(SportItem::getEventId)
+                            .in(SportItem::getEventId, eventIds)
+                            .eq(SportItem::getStatus, 1))
+                    .stream().collect(Collectors.groupingBy(SportItem::getEventId, Collectors.summingInt(item -> 1)));
+            result.getRecords().forEach(event -> event.setSportItemCount(projectCounts.getOrDefault(event.getId(), 0)));
+        }
         if (searchProjects && !result.getRecords().isEmpty()) {
             List<Long> eventIds = result.getRecords().stream().map(EventVO::getId).toList();
             Map<Long, List<EventVO.ProjectMatch>> matches = sportItemService.list(new LambdaQueryWrapper<SportItem>()
@@ -103,6 +124,29 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
         return result;
     }
 
+    @Override
+    public List<EventVO.PopularProject> getPopularProjects() {
+        LocalDate today = LocalDate.now();
+        Long collegeId = SecurityUtils.getLoginUser().getCollegeId();
+        String query = """
+                SELECT e.id AS event_id, e.event_name, e.reg_end_date, p.id AS project_id,
+                       p.item_name, p.participation_mode, COALESCE(p.current_participants, 0) AS entries
+                FROM event e JOIN sport_item p ON p.event_id = e.id
+                WHERE e.is_deleted = 0 AND p.is_deleted = 0 AND e.status = ? AND p.status = 1
+                  AND e.reg_start_date <= ? AND e.reg_end_date >= ?
+                  AND (p.max_participants IS NULL OR p.max_participants <= 0
+                       OR COALESCE(p.current_participants, 0) < p.max_participants)
+                  AND %s
+                  AND %s
+                ORDER BY entries DESC, e.reg_end_date ASC, p.id ASC
+                LIMIT 3
+                """.formatted(eventAccess.collegeEnrollmentFilter("e", "?"), CollegeQuota.available("p", "?"));
+        return jdbcTemplate.query(query, (row, index) -> new EventVO.PopularProject(row.getLong("event_id"), row.getString("event_name"),
+                row.getLong("project_id"), row.getString("item_name"), row.getObject("reg_end_date", LocalDate.class),
+                row.getString("participation_mode"), row.getInt("entries")), REGISTRATION, today, today,
+                collegeId, collegeId);
+    }
+
     private String projectNamePattern(String name) {
         return "%" + name.trim().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
     }
@@ -111,7 +155,11 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
     public EventVO getEventDetail(Long id) {
         Event event = this.getById(id);
         eventAccess.requireVisible(event);
-        return convertToVO(event);
+        EventVO detail = convertToVO(event);
+        if (SecurityUtils.isStudent() && COLLEGE.equals(event.getParticipationScope())) {
+            detail.setCollegeRegistrationEligible(colleges.hasActiveResponsibleTeacher(SecurityUtils.getLoginUser().getCollegeId()));
+        }
+        return detail;
     }
 
     @Override
@@ -122,6 +170,7 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
 
         Event event = new Event();
         BeanUtils.copyProperties(eventDTO, event);
+        if (event.getParticipationScope() == null) event.setParticipationScope(OPEN);
 
         event.setStatus(DRAFT);
         if (event.getOrganizer() != null) {
@@ -140,6 +189,16 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
     public void updateEvent(Long id, EventDTO eventDTO) {
         Event event = eventAccess.lock(id);
 
+        String scope = eventDTO.getParticipationScope();
+        if (scope != null && !scope.equals(event.getParticipationScope())) {
+            if (event.getStatus() != DRAFT) throw new BusinessException("发布后不能更改参赛范围");
+            if (OPEN.equals(scope) && sportItemService.count(new LambdaQueryWrapper<SportItem>()
+                    .eq(SportItem::getEventId, id).gt(SportItem::getMaxPerCollege, 0)) > 0) {
+                throw new BusinessException("请先清除项目的每学院报名上限");
+            }
+            event.setParticipationScope(scope);
+        }
+
         if (event.getStatus() != DRAFT && event.getStatus() != REGISTRATION) {
             throw new BusinessException("只能编辑草稿和报名中的赛事");
         }
@@ -155,7 +214,7 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
         if (outsideDates != null && outsideDates > 0) {
             throw new BusinessException("新日期范围需包含已有赛程");
         }
-        BeanUtils.copyProperties(eventDTO, event, "status", "creatorId");
+        BeanUtils.copyProperties(eventDTO, event, "status", "creatorId", "participationScope");
         if (event.getOrganizer() != null) {
             event.setOrganizer(event.getOrganizer().trim());
         }
@@ -189,6 +248,9 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
     @Transactional(rollbackFor = Exception.class)
     public void publishEvent(Long id) {
         Event event = eventAccess.lock(id);
+        if (COLLEGE.equals(event.getParticipationScope()) && !colleges.hasActiveResponsibleTeacher()) {
+            throw new BusinessException("请在用户管理为至少一个学院设置已启用的负责人后再发布");
+        }
 
         // 只有草稿状态的赛事才能发布 (1-草稿)
         if (event.getStatus() != DRAFT) {

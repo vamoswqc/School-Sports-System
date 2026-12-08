@@ -14,9 +14,11 @@ TRUNCATE TABLE sport_match;
 TRUNCATE TABLE schedule;
 TRUNCATE TABLE registration;
 TRUNCATE TABLE sport_item;
+TRUNCATE TABLE event_college_coach;
 TRUNCATE TABLE event;
 TRUNCATE TABLE news;
 TRUNCATE TABLE sys_user;
+TRUNCATE TABLE college;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- 插入用户数据
@@ -108,3 +110,9 @@ SELECT reg.event_id, reg.sport_item_id, 8, reg.id, reg.user_id,
        '秒', CASE reg.user_id WHEN 4 THEN 1 WHEN 6 THEN 2 ELSE 3 END,
        CASE reg.user_id WHEN 4 THEN 10 WHEN 6 THEN 8 ELSE 6 END, 0, 2, 1, NULL
 FROM registration AS reg WHERE reg.event_id=4 AND reg.sport_item_id=14 AND reg.status=2;
+
+INSERT IGNORE INTO college(name) SELECT DISTINCT TRIM(department) FROM sys_user
+WHERE department IS NOT NULL AND TRIM(department) <> '';
+UPDATE sys_user u JOIN college c ON c.name=TRIM(u.department) SET u.college_id=c.id;
+UPDATE registration r JOIN sys_user u ON u.id=r.user_id SET r.college_id=u.college_id, r.college=u.department
+WHERE r.college_id IS NULL;

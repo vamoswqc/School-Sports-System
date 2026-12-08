@@ -79,9 +79,10 @@ public class SportItemController {
         if (sportItem.getStatus() == null) {
             sportItem.setStatus(1);
         }
-        requireEditable(sportItem.getEventId());
+        Event event = requireEditable(sportItem.getEventId());
         validateItem(sportItem);
         sportItem.setId(null);
+        validateCollegeQuota(sportItem, event);
         sportItem.setCurrentParticipants(0);
         sportItemService.save(sportItem);
         return Result.success(sportItem.getId());
@@ -96,17 +97,19 @@ public class SportItemController {
         if (existing == null) {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
-        requireEditable(existing.getEventId());
+        Event event = requireEditable(existing.getEventId());
         existing = lockItem(id);
         if (!Objects.equals(existing.getEventId(), sportItem.getEventId())) {
             throw new BusinessException("不可更换项目所属赛事");
         }
         validateItem(sportItem);
+        if (sportItem.getMaxPerCollege() == null) sportItem.setMaxPerCollege(existing.getMaxPerCollege());
+        sportItem.setId(id);
+        validateCollegeQuota(sportItem, event);
         if (sportItem.getMaxParticipants() != null && sportItem.getMaxParticipants() > 0
                 && sportItem.getMaxParticipants() < existing.getCurrentParticipants()) {
             throw new BusinessException("报名上限不能低于当前报名人数");
         }
-        sportItem.setId(id);
         Long registrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM registration WHERE sport_item_id=? AND is_deleted=0", Long.class, id);
         if (registrations != null && registrations > 0
@@ -169,11 +172,32 @@ public class SportItemController {
         return item;
     }
 
-    private void requireEditable(Long eventId) {
+    private Event requireEditable(Long eventId) {
         Event event = eventAccess.lock(eventId);
         if (event.getStatus() != EventAccess.DRAFT && event.getStatus() != EventAccess.REGISTRATION) {
             throw new BusinessException("只能在草稿或报名阶段调整运动项目");
         }
+        return event;
+    }
+
+    private void validateCollegeQuota(SportItem item, Event event) {
+        int limit = item.getMaxPerCollege() == null ? 0 : item.getMaxPerCollege();
+        if (limit < 0 || limit > 1000 || (limit > 0 && !EventAccess.COLLEGE.equals(event.getParticipationScope()))) {
+            throw new BusinessException("每学院名额只适用于学院代表赛，范围为 0 至 1000");
+        }
+        if (item.getMaxParticipants() != null && item.getMaxParticipants() > 0 && limit > item.getMaxParticipants()) {
+            throw new BusinessException("每学院上限不能超过项目总上限");
+        }
+        if (limit > 0 && item.getId() != null) {
+            Long occupied = jdbcTemplate.queryForObject("""
+                    SELECT COALESCE(MAX(t.occupied), 0) FROM (
+                        SELECT COUNT(*) AS occupied FROM registration WHERE sport_item_id=? AND college_id IS NOT NULL
+                          AND status IN (1,2) AND is_deleted=0 GROUP BY college_id
+                    ) t
+                    """, Long.class, item.getId());
+            if (occupied != null && limit < occupied) throw new BusinessException("每学院上限不能低于已占用名额");
+        }
+        item.setMaxPerCollege(limit);
     }
 
     private void validateItem(SportItem item) {

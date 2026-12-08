@@ -135,7 +135,7 @@ public class SchoolRecordService {
         List<Long> ids = jdbc.queryForList("SELECT event_id FROM result WHERE id = ?", Long.class, resultId);
         if (ids.isEmpty()) throw new BusinessException(ResultCode.NOT_FOUND);
         Event event = eventAccess.lock(ids.get(0));
-        eventAccess.requireVisible(event);
+        eventAccess.requireCompetitionOperator(event);
         return event;
     }
 

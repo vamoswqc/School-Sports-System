@@ -20,10 +20,12 @@ import com.sports.modules.sportitem.entity.SportItem;
 import com.sports.modules.sportitem.service.SportItemService;
 import com.sports.modules.system.entity.SysUser;
 import com.sports.modules.system.service.SysUserService;
+import com.sports.modules.system.service.CollegeDirectory;
 import com.sports.security.util.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -47,7 +49,10 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
     private final com.sports.modules.registration.service.RegistrationRoster roster;
     private final EventAccess eventAccess;
     private final SportItemService sportItemService;
+    private final JdbcTemplate jdbcTemplate;
+    private final com.sports.modules.registration.service.CollegeQuota collegeQuota;
     private final SysUserService sysUserService;
+    private final CollegeDirectory colleges;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -92,24 +97,32 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             throw new BusinessException(ResultCode.REGISTRATION_LIMIT_EXCEEDED);
         }
 
-        List<Long> members = roster.validate(sportItem, dto, userId);
-
-        // 检查性别限制 (0-不限 1-仅男 2-仅女)
         SysUser user = sysUserService.getById(userId);
-        Integer genderLimit = sportItem.getGenderLimit();
-        if (genderLimit != null && genderLimit != 0) {
-            // 用户性别需要与限制匹配
-            if (!genderLimit.equals(user.getGender())) {
-                throw new BusinessException(ResultCode.REGISTRATION_NOT_ALLOWED,
-                    "该项目限制" + (genderLimit == 1 ? "男" : "女") + "性参加");
+        String college = user == null ? null : user.getCollege();
+        Long collegeId = user == null ? null : user.getCollegeId();
+        Long teamCollege = null;
+        if (EventAccess.COLLEGE.equals(event.getParticipationScope())) {
+            if (user == null || user.getCollegeId() == null) {
+                throw new BusinessException("请先补全学院信息");
             }
+            if (!colleges.hasActiveResponsibleTeacher(collegeId)) {
+                throw new BusinessException("你的学院尚未设置已启用的负责人");
+            }
+            if (sportItem.getMaxPerCollege() != null && sportItem.getMaxPerCollege() > 0
+                    && collegeQuota.used(sportItem.getId(), collegeId) >= sportItem.getMaxPerCollege()) {
+                throw new BusinessException("该项目的本学院报名名额已满");
+            }
+            teamCollege = collegeId;
         }
+        List<Long> members = roster.validate(sportItem, dto, user, teamCollege);
 
         // 创建报名记录
         Registration registration = new Registration();
         registration.setEventId(dto.getEventId());
         registration.setSportItemId(dto.getSportItemId());
         registration.setUserId(userId);
+        registration.setCollege(college);
+        registration.setCollegeId(collegeId);
         registration.setStatus(1);  // 1-待审核
         registration.setRemark(dto.getRemark());
         registration.setTeamName("TEAM".equals(sportItem.getParticipationMode()) ? dto.getTeamName().trim() : null);
@@ -120,6 +133,8 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             Long id = existing.getId();
             this.update(new LambdaUpdateWrapper<Registration>().eq(Registration::getId, id)
                     .set(Registration::getStatus, 1)
+                    .set(Registration::getCollege, college)
+                    .set(Registration::getCollegeId, collegeId)
                     .set(Registration::getTeamName, registration.getTeamName())
                     .set(Registration::getCreateTime, LocalDateTime.now())
                     .set(Registration::getRemark, dto.getRemark())
@@ -169,6 +184,11 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
 
         eventAccess.lockActive(registration.getEventId());
         registration = lockRegistration(id);
+        if (SecurityUtils.isTeacher()) {
+            if (!requireReviewerCollege(true).equals(registration.getCollegeId())) {
+                throw new BusinessException(ResultCode.FORBIDDEN);
+            }
+        }
 
         // 只能审核待审核的报名 (1-待审核)
         if (registration.getStatus() == null || registration.getStatus() != 1) {
@@ -207,6 +227,29 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
     }
 
     @Override
+    public RegistrationVO.ProjectSummary summarizeProject(Long eventId, Long sportItemId) {
+        Event event = eventAccess.requireVisible(eventId);
+        SportItem item = sportItemService.getById(sportItemId);
+        if (item == null || !eventId.equals(item.getEventId())) {
+            throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
+        }
+        Long collegeId = SecurityUtils.isTeacher() ? requireReviewerCollege(false) : null;
+        List<RegistrationVO.CollegeCount> groups = jdbcTemplate.query("""
+                        SELECT COALESCE(c.name, r.college, '未填学院') AS academy,
+                               SUM(r.status=1) AS pending, SUM(r.status=2) AS approved
+                        FROM registration r LEFT JOIN college c ON c.id=r.college_id
+                        WHERE r.event_id=? AND r.sport_item_id=? AND r.is_deleted=0 AND r.status IN (1,2)
+                          AND (? IS NULL OR r.college_id=?)
+                        GROUP BY academy ORDER BY academy
+                        """, (row, index) -> new RegistrationVO.CollegeCount(row.getString("academy"),
+                        row.getInt("pending"), row.getInt("approved")), eventId, sportItemId, collegeId, collegeId);
+        return new RegistrationVO.ProjectSummary(event.getRegEndDate(),
+                item.getMaxPerCollege() == null ? 0 : item.getMaxPerCollege(), "TEAM".equals(item.getParticipationMode()),
+                groups.stream().mapToInt(RegistrationVO.CollegeCount::pending).sum(),
+                groups.stream().mapToInt(RegistrationVO.CollegeCount::approved).sum(), groups);
+    }
+
+    @Override
     public List<RegistrationVO> exportRegistrations(Long eventId, Long sportItemId, String status) {
         return convertToVOList(this.list(managementQuery(eventId, sportItemId, status)));
     }
@@ -214,6 +257,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void reviewBatch(List<Long> ids, String status, String reason) {
+        if (SecurityUtils.isTeacher()) requireReviewerCollege(false);
         if (ids == null || ids.isEmpty() || ids.size() > 100 || ids.stream().anyMatch(id -> id == null || id <= 0)) {
             throw new BusinessException("每次请选择1至100条有效报名");
         }
@@ -236,7 +280,16 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
 
         wrapper.orderByDesc(Registration::getId);
         eventAccess.restrict(wrapper, Registration::getEventId);
+        if (SecurityUtils.isTeacher()) wrapper.eq(Registration::getCollegeId, requireReviewerCollege(false));
         return wrapper;
+    }
+
+    private Long requireReviewerCollege(boolean lock) {
+        Long collegeId = SecurityUtils.getLoginUser().getCollegeId();
+        if (!colleges.isResponsibleTeacher(SecurityUtils.getUserId(), collegeId, lock)) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        }
+        return collegeId;
     }
 
     @Override
@@ -323,7 +376,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
                 vo.setUsername(user.getUsername());
                 vo.setRealName(user.getRealName());
                 vo.setStudentNo(user.getStudentNo());
-                vo.setCollege(user.getCollege());
+                if (registration.getCollege() == null) vo.setCollege(user.getCollege());
                 vo.setPhone(user.getPhone());
             }
 

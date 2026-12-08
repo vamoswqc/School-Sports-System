@@ -1,32 +1,67 @@
 <template>
-  <div class="page-container">
-    <el-card shadow="never">
+  <div class="page-container" :class="{ 'management-page': !userStore.isStudent }">
+    <el-card v-if="userStore.isStudent" shadow="never" class="popular-section" v-loading="popularLoading">
+      <template #header><h2 class="section-title">近期热门项目</h2></template>
+      <div v-if="popularProjects.length" class="popular-grid">
+        <RouterLink v-for="project in popularProjects" :key="project.sportItemId" class="popular-project"
+          :to="eventDetailLink(project.eventId, project.sportItemId, '')">
+          <strong>{{ project.name }}</strong>
+          <span class="event-subtitle">{{ project.eventName }}</span>
+          <span class="popular-meta">
+            <span>报名截止 {{ project.regEndDate }}</span>
+            <span v-if="project.currentParticipants > 0">已报名 {{ project.currentParticipants }}{{ project.participationMode === 'TEAM' ? '队' : '人' }}</span>
+          </span>
+        </RouterLink>
+      </div>
+      <p v-else-if="!popularLoading" class="event-empty" role="status">
+        {{ popularFailed ? '热门项目加载失败' : '暂无开放报名且有剩余名额的项目' }}
+        <el-button v-if="popularFailed" type="primary" link @click="loadPopularProjects">重试</el-button>
+      </p>
+    </el-card>
+    <el-card shadow="never" :class="{ 'management-panel': !userStore.isStudent }">
+      <template #header>
+        <h2 v-if="userStore.isStudent" class="section-title">赛事列表</h2>
+        <div v-else class="management-heading">
+          <div class="management-title">
+            <span class="management-title-icon"><el-icon :size="21"><Trophy /></el-icon></span>
+            <div>
+              <h1>{{ userStore.isAdmin ? '赛事管理' : '赛事查看' }}</h1>
+              <p v-if="userStore.isCollegeResponsible" class="management-heading-note">
+                {{ userStore.userInfo?.college }} · 负责本院报名审核
+              </p>
+            </div>
+          </div>
+          <el-button v-if="userStore.isAdmin" type="primary" @click="handleAdd">
+            <el-icon><Plus /></el-icon>新增赛事
+          </el-button>
+        </div>
+      </template>
       <!-- 搜索表单 -->
-      <el-form :inline="true" class="search-form" @submit.prevent="search">
+      <el-form :inline="userStore.isStudent" :label-position="userStore.isStudent ? 'right' : 'top'"
+        :class="userStore.isStudent ? 'search-form' : 'management-filters'" @submit.prevent="search">
         <el-form-item label="项目名称">
-          <el-input v-model="queryParams.itemName" maxlength="100" placeholder="请输入项目关键词" clearable />
+          <el-input v-model="queryParams.itemName" maxlength="100"
+            :placeholder="userStore.isStudent ? '如羽毛球、接力' : '请输入项目关键词'" clearable />
         </el-form-item>
         <el-form-item label="赛事名称">
           <el-input v-model="queryParams.name" placeholder="请输入赛事名称" clearable />
         </el-form-item>
         <el-form-item label="赛事类型">
-          <el-select v-model="queryParams.type" placeholder="请选择" clearable>
+          <el-select v-model="queryParams.type" class="event-filter-select" placeholder="请选择" clearable>
             <el-option label="田径" value="TRACK_FIELD" />
             <el-option label="球类" value="BALL" />
             <el-option label="游泳" value="SWIMMING" />
             <el-option label="其他" value="OTHER" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="queryParams.status" placeholder="请选择" clearable>
-            <el-option v-if="!userStore.isStudent" label="草稿" :value="1" />
-            <el-option label="报名中" :value="2" />
+        <el-form-item v-if="userStore.isStudent" label="状态">
+          <el-select v-model="queryParams.status" class="event-filter-select" placeholder="请选择" clearable>
+            <el-option label="报名阶段" :value="2" />
             <el-option label="进行中" :value="3" />
             <el-option label="已结束" :value="4" />
-            <el-option v-if="!userStore.isStudent" label="已取消" :value="5" />
           </el-select>
         </el-form-item>
-        <el-form-item label="开赛日期">
+        <el-form-item label="开赛日期" :class="{ 'management-date-range': !userStore.isStudent }">
           <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
             start-placeholder="起始日期" end-placeholder="截止日期" />
         </el-form-item>
@@ -34,25 +69,72 @@
           <el-checkbox v-model="queryParams.openForRegistration">仅显示有可报名项目的赛事</el-checkbox>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
+          <div class="management-actions">
+            <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
+            <el-button @click="resetQuery">重置</el-button>
+          </div>
         </el-form-item>
       </el-form>
 
-      <!-- 操作按钮 -->
-      <div v-if="userStore.isAdmin" class="mb-10">
-        <el-button type="primary" @click="handleAdd">
-          <el-icon><Plus /></el-icon>新增赛事
-        </el-button>
-        <el-button :disabled="!canBatchPublish" :loading="batchLoading" @click="batchStatus('publish')">批量发布</el-button>
-        <el-button :disabled="!canBatchCancel" :loading="batchLoading" @click="batchStatus('cancel')">批量取消</el-button>
+      <div v-if="!userStore.isStudent" class="management-results-bar">
+        <div class="event-status-filters" role="group" aria-label="按赛事状态筛选">
+          <button v-for="filter in eventStatusFilters" :key="filter.label" type="button"
+            :aria-pressed="appliedQuery.status === filter.value" @click="selectStatus(filter.value)">
+            {{ filter.label }}
+          </button>
+        </div>
+        <div v-if="!listFailed" class="management-actions">
+          <span class="management-meta" aria-live="polite">
+            {{ loading ? '加载中' : '共 ' + total + ' 场赛事' }}
+          </span>
+          <template v-if="userStore.isAdmin && selection.length">
+            <span class="management-meta">已选 {{ selection.length }} 场</span>
+            <el-button size="small" :disabled="!canBatchPublish" :loading="batchLoading" @click="batchStatus('publish')">批量发布</el-button>
+            <el-button size="small" :disabled="!canBatchCancel" :loading="batchLoading" @click="batchStatus('cancel')">批量取消</el-button>
+          </template>
+        </div>
       </div>
 
       <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" border stripe row-key="id" @selection-change="selectRows">
+      <div v-if="userStore.isStudent" class="student-event-results" v-loading="loading">
+        <div v-if="tableData.length" class="event-grid">
+          <article v-for="event in tableData" :key="event.id" class="event-card">
+            <header class="event-card-header">
+              <RouterLink :to="eventDetailLink(event.id)" class="event-name">{{ event.name }}</RouterLink>
+              <el-tag :type="studentEventStatus(event).type" effect="light">{{ studentEventStatus(event).text }}</el-tag>
+            </header>
+            <div class="event-subtitle">
+              {{ event.typeName || '—' }}<template v-if="typeof event.sportItemCount === 'number'"> · {{ event.sportItemCount }} 个项目</template>
+            </div>
+            <dl class="event-facts">
+              <div><dt>比赛日期</dt><dd>{{ event.startDate === event.endDate ? event.startDate || '—' : `${event.startDate} 至 ${event.endDate}` }}</dd></div>
+              <div><dt>比赛地点</dt><dd>{{ event.location || '—' }}</dd></div>
+              <div v-if="event.status === 2"><dt>报名截止</dt><dd>{{ event.regEndDate || '—' }}</dd></div>
+            </dl>
+            <div v-if="searchedProject && event.matchingProjects?.length" class="matched-projects">
+              <span>匹配项目</span>
+              <div class="project-links">
+                <RouterLink v-for="item in event.matchingProjects" :key="item.id" class="project-link"
+                  :to="eventDetailLink(event.id, item.id)">{{ item.name }}</RouterLink>
+              </div>
+            </div>
+          </article>
+        </div>
+        <el-empty v-else-if="!loading" :description="listFailed ? '赛事加载失败' : '暂无符合条件的赛事'">
+          <el-button v-if="listFailed" type="primary" @click="loadData">重试</el-button>
+        </el-empty>
+      </div>
+      <el-table v-else class="management-table" :data="tableData" v-loading="loading" row-key="id"
+        @selection-change="selectRows">
         <el-table-column v-if="userStore.isAdmin" type="selection" width="48" />
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="name" label="赛事名称" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="name" label="赛事名称" min-width="205">
+          <template #default="{ row }">
+            <RouterLink class="management-row-title" :to="eventDetailLink(row.id)">{{ row.name }}</RouterLink>
+            <div class="management-meta">
+              {{ row.typeName || '—' }} · {{ row.participationScope === 'COLLEGE' ? '学院代表赛' : '校园公开赛' }}
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column v-if="searchedProject" label="匹配项目" min-width="180">
           <template #default="{ row }">
             <div class="project-links">
@@ -61,50 +143,75 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="typeName" label="类型" width="100" />
-        <el-table-column prop="startDate" label="开始日期" width="120" />
-        <el-table-column prop="endDate" label="结束日期" width="120" />
-        <el-table-column prop="regEndDate" label="报名截止" width="120" />
-        <el-table-column prop="location" label="地点" width="150" />
-        <el-table-column prop="statusName" label="状态" width="100">
+        <el-table-column label="比赛日期" width="142">
           <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">{{ row.statusName }}</el-tag>
+            <time>{{ row.startDate || '—' }}</time>
+            <div v-if="row.endDate && row.endDate !== row.startDate" class="management-meta">至 {{ row.endDate }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" :width="userStore.isAdmin ? 250 : 92" fixed="right">
+        <el-table-column prop="regEndDate" label="报名截止" width="116">
+          <template #default="{ row }">{{ row.regEndDate || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="location" label="地点" min-width="112" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.location || '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="statusName" label="状态" width="114">
           <template #default="{ row }">
-            <el-button type="primary" link @click="handleView(row)">查看</el-button>
-            <el-button v-if="userStore.isAdmin && [1, 2].includes(row.status)" type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="userStore.isAdmin && row.status === 1" type="success" link @click="handlePublish(row)">发布</el-button>
-            <el-button v-if="userStore.isAdmin && row.status === 2"
-              type="success" link :disabled="dayjs().format('YYYY-MM-DD') <= row.regEndDate"
-              @click="handleProgress(row, 'start')">开始</el-button>
-            <el-button v-if="userStore.isAdmin && row.status === 3" type="success" link @click="handleProgress(row, 'finish')">结束</el-button>
-            <el-button v-if="userStore.isAdmin && [2, 3].includes(row.status)" type="danger" link @click="handleCancel(row)">取消</el-button>
-            <el-button v-if="userStore.isAdmin && row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-tag class="management-status" :type="managementStatusType(row.status)" effect="light" round disable-transitions>
+              {{ registrationStatus(row) ?? row.statusName }}
+            </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="操作" :width="userStore.isAdmin ? 214 : 124">
+          <template #default="{ row }">
+            <div class="management-actions event-row-actions">
+              <RouterLink class="project-link" :to="{ name: 'Schedules', query: { eventId: row.id } }">看赛程</RouterLink>
+              <el-button v-if="userStore.isAdmin && [1, 2].includes(row.status)" type="primary" link @click="handleEdit(row)">编辑</el-button>
+              <el-button v-if="userStore.isAdmin && row.status === 1" type="success" link @click="handlePublish(row)">发布</el-button>
+              <el-button v-if="userStore.isAdmin && row.status === 2"
+                type="success" link :disabled="dayjs().format('YYYY-MM-DD') <= row.regEndDate"
+                @click="handleProgress(row, 'start')">开始</el-button>
+              <el-button v-if="userStore.isAdmin && row.status === 3" type="success" link @click="handleProgress(row, 'finish')">结束</el-button>
+              <el-button v-if="userStore.isAdmin && [2, 3].includes(row.status)" type="danger" link @click="handleCancel(row)">取消</el-button>
+              <el-button v-if="userStore.isAdmin && row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
+              <RouterLink v-if="userStore.isCollegeResponsible && [2, 3, 4].includes(row.status)" class="project-link"
+                :to="{ name: 'Registrations', query: { eventId: row.id } }">本院报名</RouterLink>
+            </div>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <el-empty :image-size="78" :description="listFailed ? '赛事加载失败' : '暂无符合条件的赛事'">
+            <el-button v-if="listFailed" @click="loadData">重试</el-button>
+            <el-button v-else-if="hasEventFilters" @click="resetQuery">清除筛选</el-button>
+          </el-empty>
+        </template>
       </el-table>
 
       <!-- 分页 -->
       <el-pagination
-        v-if="total > 0"
-        class="mt-20"
+        v-if="userStore.isStudent ? total > 0 : total > queryParams.size || queryParams.size !== 10"
+        class="mt-20 management-pagination"
         v-model:current-page="queryParams.current"
         v-model:page-size="queryParams.size"
         :page-sizes="[10, 20, 50, 100]"
         :total="total"
-        layout="total, sizes, prev, pager, next, jumper"
+        :layout="userStore.isStudent ? 'total, sizes, prev, pager, next, jumper' : 'sizes, prev, pager, next, jumper'"
         @size-change="search"
         @current-change="updateQuery"
       />
     </el-card>
 
     <!-- 新增/编辑弹窗 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close>
-      <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
-        <el-form-item label="赛事名称" prop="name">
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="min(600px, calc(100vw - 24px))" destroy-on-close>
+      <el-form ref="formRef" :model="formData" :rules="rules" class="management-editor" label-position="top">
+        <el-form-item label="赛事名称" prop="name" class="management-editor-wide">
           <el-input v-model="formData.name" maxlength="100" show-word-limit placeholder="请输入赛事名称" />
+        </el-form-item>
+        <el-form-item label="参赛范围">
+          <el-select v-model="formData.participationScope" :disabled="formData.status !== 1" class="event-filter-select">
+            <el-option label="校园公开赛" value="OPEN" />
+            <el-option label="学院代表赛" value="COLLEGE" />
+          </el-select>
         </el-form-item>
         <el-form-item label="赛事类型" prop="type">
           <el-select v-model="formData.type" placeholder="请选择">
@@ -135,7 +242,7 @@
         <el-form-item label="联系电话" prop="contactPhone">
           <el-input v-model="formData.contactPhone" placeholder="请输入联系电话" />
         </el-form-item>
-        <el-form-item label="赛事描述" prop="description">
+        <el-form-item label="赛事描述" prop="description" class="management-editor-wide">
           <el-input v-model="formData.description" type="textarea" maxlength="2000" show-word-limit :rows="3" placeholder="请输入赛事描述" />
         </el-form-item>
       </el-form>
@@ -148,19 +255,70 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
+import { managementStatusType, registrationStatus } from './registrationStatus'
 import dayjs from 'dayjs'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
+import { Trophy } from '@element-plus/icons-vue'
 import { get, post, put, del } from '@/utils/request'
 
 const router = useRouter()
 const route = useRoute()
+const { shortcut } = useStudentShortcuts()
 const userStore = useUserStore()
 
+interface PopularProject {
+  eventId: number
+  eventName: string
+  sportItemId: number
+  name: string
+  regEndDate: string
+  participationMode: string
+  currentParticipants: number
+}
+
+interface EventListEntry {
+  id: number
+  name: string
+  typeName: string
+  participationScope?: 'OPEN' | 'COLLEGE'
+  status: number
+  statusName: string
+  startDate: string
+  endDate: string
+  location: string
+  regStartDate: string
+  regEndDate: string
+  sportItemCount?: number | null
+  matchingProjects?: { id: number; name: string }[] | null
+}
+
+const popularProjects = ref<PopularProject[]>([])
+const popularLoading = ref(false)
+const popularFailed = ref(false)
+onMounted(() => {
+  if (userStore.isStudent) void loadPopularProjects()
+})
+
+async function loadPopularProjects() {
+  popularLoading.value = true
+  popularFailed.value = false
+  try {
+    const response = await get<PopularProject[]>('/events/popular-projects')
+    popularProjects.value = response.data
+  } catch {
+    popularFailed.value = true
+  } finally {
+    popularLoading.value = false
+  }
+}
+
 const loading = ref(false)
-const tableData = ref<any[]>([])
+const listFailed = ref(false)
+const tableData = ref<EventListEntry[]>([])
 const total = ref(0)
 const dateRange = ref<[string, string] | null>(null)
 const selection = ref<{ id: number; status: number }[]>([])
@@ -201,6 +359,14 @@ const queryParams = reactive({
   openForRegistration: false
 })
 const searchedProject = computed(() => queryText('itemName'))
+const eventStatusFilters = [
+  { label: '全部状态', value: undefined },
+  { label: '草稿', value: 1 },
+  { label: '报名阶段', value: 2 },
+  { label: '进行中', value: 3 },
+  { label: '已结束', value: 4 },
+  { label: '已取消', value: 5 }
+]
 let listRequest = 0
 
 const dialogVisible = ref(false)
@@ -210,6 +376,8 @@ const formRef = ref<FormInstance>()
 const editingId = ref<number | null>(null)
 
 const formData = reactive({
+  participationScope: 'OPEN',
+  status: 1,
   name: '',
   type: '',
   startDate: '',
@@ -241,6 +409,7 @@ function queryPage(key: string, fallback: number) {
   return Number.isSafeInteger(value) && value > 0 ? value : fallback
 }
 
+
 const appliedQuery = computed(() => ({
     current: queryPage('current', 1),
     size: queryPage('size', 10),
@@ -252,6 +421,10 @@ const appliedQuery = computed(() => ({
     startFrom: queryText('startFrom') || undefined,
     startTo: queryText('startTo') || undefined
 }))
+const hasEventFilters = computed(() => {
+  const { name, type, status, itemName, startFrom } = appliedQuery.value
+  return Boolean(name || type || status || itemName || startFrom)
+})
 
 watch(() => route.query, () => {
   if (route.name !== 'Events') return
@@ -264,14 +437,16 @@ watch(() => route.query, () => {
 async function loadData() {
   const request = ++listRequest
   loading.value = true
+  listFailed.value = false
   try {
-    const res = await get('/events', appliedQuery.value)
+    const res = await get<{ records: EventListEntry[]; total: number }>('/events', appliedQuery.value)
     if (request === listRequest && res.code === 200) {
       tableData.value = res.data.records
       total.value = res.data.total
     }
   } catch {
     if (request === listRequest) {
+      listFailed.value = true
       tableData.value = []
       total.value = 0
     }
@@ -293,6 +468,12 @@ function resetQuery() {
 function search() {
   queryParams.current = 1
   updateQuery()
+}
+
+function selectStatus(status?: number) {
+  if (status === appliedQuery.value.status) return
+  queryParams.status = status
+  search()
 }
 
 function updateQuery() {
@@ -328,11 +509,17 @@ function getStatusType(status: number): any {
   return map[status] || 'info'
 }
 
+function studentEventStatus(event: EventListEntry) {
+  const registration = registrationStatus(event)
+  if (registration && registration !== '报名中') return { text: registration, type: 'info' }
+  return { text: registration ?? event.statusName, type: getStatusType(event.status) }
+}
+
 function handleAdd() {
   editingId.value = null
   dialogTitle.value = '新增赛事'
   Object.assign(formData, {
-    name: '', type: '', startDate: '', endDate: '',
+    name: '', type: '', participationScope: 'OPEN', status: 1, startDate: '', endDate: '',
     regStartDate: '', regEndDate: '', location: '',
     organizer: '', contactPhone: '', description: ''
   })
@@ -342,16 +529,13 @@ function handleAdd() {
 function handleEdit(row: any) {
   editingId.value = row.id
   dialogTitle.value = '编辑赛事'
-  Object.assign(formData, row)
+  Object.assign(formData, { participationScope: 'OPEN' }, row)
   dialogVisible.value = true
 }
 
-function eventDetailLink(id: number, sportItemId?: number) {
-  return { name: 'EventDetail', params: { id }, query: { itemName: searchedProject.value || undefined, sportItemId } }
-}
 
-function handleView(row: { id: number }) {
-  router.push(eventDetailLink(row.id))
+function eventDetailLink(id: number, sportItemId?: number, itemName = searchedProject.value) {
+  return shortcut({ name: 'EventDetail', params: { id }, query: { itemName: itemName || undefined, sportItemId } })
 }
 
 async function handleSubmit() {
@@ -368,7 +552,7 @@ async function handleSubmit() {
         ElMessage.success('创建成功')
       }
       dialogVisible.value = false
-      loadData()
+      void loadData()
     } finally {
       submitLoading.value = false
     }
@@ -406,6 +590,118 @@ async function handleDelete(row: any) {
 </script>
 
 <style scoped>
+.event-filter-select {
+  width: 130px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.popular-section {
+  margin-bottom: 20px;
+}
+
+.popular-grid,
+.event-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+}
+
+.event-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+}
+
+.popular-project,
+.event-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--el-border-radius-base);
+  overflow-wrap: anywhere;
+}
+
+.popular-project {
+  color: var(--el-text-color-primary);
+  text-decoration: none;
+  background: var(--el-color-primary-light-9);
+}
+
+.popular-project:hover,
+.popular-project:focus-visible {
+  border-color: var(--el-color-primary);
+}
+
+.event-card-header,
+.popular-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+.event-name {
+  color: var(--el-color-primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.event-name:hover,
+.event-name:focus-visible {
+  text-decoration: underline;
+}
+
+.event-subtitle,
+.popular-meta,
+.event-empty,
+.matched-projects > span {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.event-empty {
+  margin: 0;
+}
+
+.student-event-results {
+  min-height: 80px;
+}
+
+.event-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.event-facts > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+
+.event-facts dt {
+  color: var(--el-text-color-secondary);
+}
+
+.event-facts dd {
+  margin: 0;
+}
+
+.matched-projects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: baseline;
+}
+
 .project-links {
   display: flex;
   flex-wrap: wrap;
@@ -417,6 +713,48 @@ async function handleDelete(row: any) {
 }
 
 .project-link:hover {
+  text-decoration: underline;
+}
+
+.event-status-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.event-status-filters button {
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--management-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.event-status-filters button:hover,
+.event-status-filters button:focus-visible {
+  border-color: var(--management-border);
+  color: var(--management-accent);
+}
+
+.event-status-filters button[aria-pressed='true'] {
+  border-color: #cfe1fb;
+  background: #eaf3ff;
+  color: var(--management-accent);
+  font-weight: 600;
+}
+
+.event-row-actions {
+  gap: 5px 10px;
+}
+
+.event-row-actions .project-link {
+  text-decoration: none;
+}
+
+.event-row-actions .project-link:hover,
+.event-row-actions .project-link:focus-visible {
   text-decoration: underline;
 }
 </style>

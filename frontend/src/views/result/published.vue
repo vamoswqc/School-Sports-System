@@ -1,8 +1,8 @@
 <template>
   <section v-loading="loadingCatalog" aria-label="公示成绩">
     <div v-if="linkedProject" class="board-toolbar">
-      <el-button v-if="scheduleOrigin" @click="router.back()">{{ scheduleOrigin }}</el-button>
-      <el-button @click="backToOverview">返回公示概览</el-button>
+      <el-button v-if="scheduleOrigin && !returnLabel" @click="router.back()">{{ scheduleOrigin }}</el-button>
+      <el-button v-if="returnLabel !== '返回公示成绩'" @click="backToOverview">返回公示概览</el-button>
       <el-button :loading="loadingCatalog" @click="refreshCatalog">刷新</el-button>
     </div>
 
@@ -70,8 +70,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { get } from '@/utils/request'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
 import LeaderboardTable, { type LeaderboardRow } from './LeaderboardTable.vue'
 
 interface PublishedProject {
@@ -95,20 +96,22 @@ interface PersonalPlacement {
 
 const route = useRoute()
 const router = useRouter()
+const { shortcut, returnLabel, remember, restore } = useStudentShortcuts()
 const previousPath = router.options.history.state.back
 const previousPage = typeof previousPath === 'string' ? router.resolve(previousPath).name : undefined
 const scheduleOrigin = previousPage === 'Schedules' ? '返回赛程' : previousPage === 'EventDetail' ? '返回赛事' : ''
 const linkedEvent = Number(route.query.eventId) || undefined
 const linkedProject = Number(route.query.sportItemId) || undefined
-const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')
-const eventId = ref(linkedEvent)
+const saved = restore<{ keyword: string; eventId: number | null; shown: number }>('publishedOverview')
+const keyword = ref(saved?.keyword ?? (typeof route.query.q === 'string' ? route.query.q : ''))
+const eventId = ref(saved ? saved.eventId ?? undefined : linkedEvent)
 const catalog = ref<PublishedProject[]>([])
 const personal = ref<PersonalPlacement[]>([])
 const rows = ref<LeaderboardRow[]>([])
 const total = ref(0)
 const pageSize = 20
-const shown = ref(pageSize)
-const current = ref(1)
+const shown = ref(saved?.shown ?? pageSize)
+const current = ref(restore<{ current: number }>('publishedBoardView')?.current ?? 1)
 const loadingRows = ref(false)
 const loadingCatalog = ref(false)
 const loadFailed = ref(false)
@@ -152,7 +155,7 @@ async function refreshCatalog() {
       return
     }
     catalog.value = catalogResponse.value.data
-    if (linkedProject) await loadResults(1)
+    if (linkedProject) await loadResults(current.value)
   } finally {
     loadingCatalog.value = false
   }
@@ -187,14 +190,25 @@ async function loadResults(page: number) {
 }
 
 function projectLink(project: PublishedProject) {
-  return { name: 'StudentResults', query: {
+  return shortcut({ name: 'StudentResults', query: {
     tab: 'published', eventId: project.eventId, sportItemId: project.sportItemId,
     q: keyword.value.trim() || undefined, fromEventId: eventId.value
-  } }
+  } })
 }
 
+function rememberPublishedView() {
+  if (linkedProject) {
+    remember('publishedBoardView', { current: current.value })
+  } else {
+    remember('publishedOverview', { keyword: keyword.value, eventId: eventId.value ?? null, shown: shown.value })
+  }
+}
+
+onBeforeRouteLeave(rememberPublishedView)
+onBeforeRouteUpdate(rememberPublishedView)
+
 function backToOverview() {
-  void router.push({ name: 'StudentResults', query: {
+  void router.replace({ name: 'StudentResults', query: {
     tab: 'published', q: keyword.value.trim() || undefined, eventId: route.query.fromEventId
   } })
 }

@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/matches")
 @RequiredArgsConstructor
+@PreAuthorize("hasRole('ADMIN')")
 public class SportMatchController {
 
     private final SportMatchService sportMatchService;
@@ -31,7 +32,6 @@ public class SportMatchController {
 
     @Operation(summary = "分页查询对阵")
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<IPage<SportMatchVO>> pageMatches(
             @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "10") Integer size,
@@ -43,33 +43,29 @@ public class SportMatchController {
 
     @Operation(summary = "获取对阵详情")
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<SportMatch> getById(@PathVariable Long id) {
         SportMatch match = sportMatchService.getById(id);
         if (match == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
-        eventAccess.requireVisible(match.getEventId());
+        eventAccess.requireCompetitionOperator(eventAccess.requireVisible(match.getEventId()));
         return Result.success(match);
     }
 
     @Operation(summary = "新增对阵")
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<Long> create(@Valid @RequestBody SportMatch match) {
         sportMatchService.saveMatch(match);
         return Result.success(match.getId());
     }
 
     @PostMapping("/generate")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<Integer> generate(@RequestParam Long scheduleId) {
         return Result.success(sportMatchService.generateMatches(scheduleId));
     }
 
     @Operation(summary = "修改对阵")
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody SportMatch match) {
         match.setId(id);
         sportMatchService.updateMatch(match);
@@ -78,7 +74,6 @@ public class SportMatchController {
 
     @Operation(summary = "删除对阵")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
     public Result<Void> delete(@PathVariable Long id) {
         sportMatchService.deleteMatch(id);
         return Result.success();

@@ -73,6 +73,7 @@ public class LoginVO {
      * 学院
      */
     private String college;
+    private boolean collegeResponsible;
 
     /**
      * 学院（前端旧字段别名）

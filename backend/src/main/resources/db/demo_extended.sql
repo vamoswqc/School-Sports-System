@@ -413,4 +413,9 @@ LEFT JOIN schedule s ON s.id=r.schedule_id
 WHERE r.is_deleted=0 AND r.published=1 AND r.result_status='NORMAL' AND r.ranking=1 AND e.status=4
   AND (r.sport_item_id IN (@it_swim,@it_relay) OR (e.event_name='2023年秋季运动会' AND i.item_name='男子100米'))
   AND NOT EXISTS (SELECT 1 FROM school_record rec WHERE rec.result_id=r.id);
+INSERT IGNORE INTO college(name) SELECT DISTINCT TRIM(department) FROM sys_user
+WHERE college_id IS NULL AND department IS NOT NULL AND TRIM(department) <> '';
+UPDATE sys_user u JOIN college c ON c.name=TRIM(u.department) SET u.college_id=c.id WHERE u.college_id IS NULL;
+UPDATE registration r JOIN sys_user u ON u.id=r.user_id JOIN event e ON e.id=r.event_id
+SET r.college_id=u.college_id, r.college=u.department WHERE r.college_id IS NULL AND e.participation_scope='OPEN';
 COMMIT;

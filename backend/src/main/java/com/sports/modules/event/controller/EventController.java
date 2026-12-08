@@ -34,6 +34,13 @@ public class EventController {
         return Result.success(PageResult.of(eventService.pageEvents(queryDTO)));
     }
 
+    @Operation(summary = "获取近期热门项目")
+    @GetMapping("/popular-projects")
+    @PreAuthorize("hasRole('STUDENT')")
+    public Result<List<EventVO.PopularProject>> getPopularProjects() {
+        return Result.success(eventService.getPopularProjects());
+    }
+
     @Operation(summary = "获取赛事详情")
     @GetMapping("/{id}")
     public Result<EventVO> getEventDetail(@PathVariable Long id) {

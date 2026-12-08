@@ -97,6 +97,10 @@
           </el-select>
           <el-button v-if="!editingId" link type="primary" :disabled="!formData.scheduleId" :loading="submitLoading"
             @click="generateMatches">自动抽签</el-button>
+          <el-button v-if="!editingId && formData.sportItemId && !scheduleOptions.length" link type="primary"
+            @click="router.push({ name: 'Schedules', query: { eventId: formData.eventId, sportItemId: formData.sportItemId } })">
+            去安排赛程
+          </el-button>
         </el-form-item>
         <el-form-item label="选手1" prop="player1Id">
           <el-select v-model="formData.player1Id" placeholder="请选择" filterable>
@@ -130,9 +134,13 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { useRoute, useRouter } from 'vue-router'
+import type { ProjectRegistrationSummary } from '@/types/registration'
 import { get, post, put, del } from '@/utils/request'
 
 const userStore = useUserStore()
+const route = useRoute()
+const router = useRouter()
 const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
@@ -142,8 +150,8 @@ const queryItemOptions = ref<any[]>([])
 const queryParams = reactive({
   current: 1,
   size: 10,
-  eventId: null as number | null,
-  sportItemId: null as number | null,
+  eventId: readId(route.query.eventId),
+  sportItemId: readId(route.query.eventId) ? readId(route.query.sportItemId) : null,
   status: null as number | null
 })
 
@@ -183,14 +191,21 @@ const rules: FormRules = {
 }
 
 onMounted(() => {
-  loadEventOptions()
-  loadData()
+  void loadEventOptions()
+  void loadItems(queryParams.eventId, queryItemOptions)
+  void loadData()
 })
+
+function readId(value: unknown) {
+  const id = typeof value === 'string' ? Number(value) : NaN
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
 
 async function loadEventOptions() {
   const res = await get('/events', { size: 100 })
   if (res.code === 200) {
-    eventOptions.value = res.data.records || []
+    eventOptions.value = (res.data.records || []).filter((event: { participationScope?: string }) =>
+      !userStore.isTeacher || event.participationScope !== 'COLLEGE')
   }
 }
 
@@ -244,19 +259,24 @@ function resetQuery() {
   loadData()
 }
 
-function handleAdd() {
+async function handleAdd() {
   editingId.value = null
   dialogTitle.value = '新增对阵'
   originalScheduleId.value = null
   scheduleOptions.value = []
   Object.assign(formData, {
-    eventId: null, sportItemId: null, scheduleId: null, roundName: '小组赛', roundNo: 1,
+    eventId: queryParams.eventId, sportItemId: queryParams.sportItemId, scheduleId: null, roundName: '小组赛', roundNo: 1,
     groupNo: '', player1Id: null, player2Id: null,
     score1: null, score2: null, matchTime: '', location: '', remark: ''
   })
   formItemOptions.value = []
   playerOptions.value = []
   dialogVisible.value = true
+  await Promise.all([
+    loadItems(formData.eventId, formItemOptions),
+    loadPlayers(formData.eventId, formData.sportItemId),
+    loadSchedules(formData.eventId, formData.sportItemId)
+  ])
 }
 
 async function handleEdit(row: any) {
@@ -292,15 +312,34 @@ async function loadSchedules(eventId: number | null, sportItemId: number | null)
     scheduleOptions.value = []
     return
   }
-  const res = await get('/schedules', { eventId, size: 500 })
-  scheduleOptions.value = res.data.records.filter((row: any) => row.sportItemId === sportItemId && row.status !== 4)
+  const res = await get('/schedules', { eventId, sportItemId, size: 100 })
+  scheduleOptions.value = res.data.records.filter((row: any) => row.status !== 4)
 }
 
 async function generateMatches() {
   if (!formData.scheduleId || submitLoading.value) return
-  await ElMessageBox.confirm('根据已通过的报名或上一轮胜者生成对阵，确定抽签吗？', '提示', { type: 'warning' })
   submitLoading.value = true
   try {
+    const schedule = scheduleOptions.value.find(row => row.id === formData.scheduleId)
+    let explanation = '按上一轮胜者生成对阵，确定抽签吗？'
+    if (!schedule?.roundNo || schedule.roundNo === 1) {
+      const { data: roster } = await get<ProjectRegistrationSummary>('/registrations/project-summary', {
+        eventId: formData.eventId, sportItemId: formData.sportItemId
+      })
+      if (roster.pending) {
+        ElMessage.warning(`该项目还有 ${roster.pending} 条报名待审核`)
+        return
+      }
+      if (roster.approved < 2 || roster.approved % 2 !== 0) {
+        ElMessage.warning('自动抽签需要至少两人或两队，且数量为偶数。')
+        return
+      }
+      const unit = roster.team ? '队' : '人'
+      const details = roster.colleges.map(college => `${college.college} ${college.approved}${unit}`).join('、')
+      explanation = `已通过 ${roster.approved}${unit}（${details}）。确认按这份名单生成首轮对阵吗？`
+    }
+    const confirmed = await ElMessageBox.confirm(explanation, '确认抽签', { type: 'warning' }).then(() => true, () => false)
+    if (!confirmed) return
     const res = await post<number>('/matches/generate', null, { params: { scheduleId: formData.scheduleId } })
     ElMessage.success('已生成 ' + res.data + ' 场对阵')
     dialogVisible.value = false

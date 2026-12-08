@@ -6,6 +6,7 @@ import com.sports.common.exception.BusinessException;
 import com.sports.common.result.ResultCode;
 import com.sports.modules.event.entity.Event;
 import com.sports.modules.event.mapper.EventMapper;
+import com.sports.modules.system.service.CollegeDirectory;
 import com.sports.security.util.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -22,28 +23,64 @@ public class EventAccess {
     public static final int ONGOING = 3;
     public static final int ENDED = 4;
     public static final int CANCELLED = 5;
+    public static final String OPEN = "OPEN";
+    public static final String COLLEGE = "COLLEGE";
 
     private final EventMapper eventMapper;
+    private final CollegeDirectory colleges;
 
     public void restrict(LambdaQueryWrapper<Event> query) {
         if (SecurityUtils.isTeacher()) {
-            String department = SecurityUtils.getLoginUser().getDepartment();
-            if (StringUtils.hasText(department)) {
-                query.eq(Event::getOrganizer, department);
+            if (isCurrentCollegeResponsible()) {
+                query.and(visible -> visible.nested(this::restrictToOwnOpenEvents)
+                        .or(published -> published.in(Event::getStatus, REGISTRATION, ONGOING, ENDED)));
             } else {
-                query.eq(Event::getId, -1L);
+                restrictToOwnOpenEvents(query);
             }
         } else if (SecurityUtils.isStudent()) {
             query.in(Event::getStatus, REGISTRATION, ONGOING, ENDED);
         }
     }
 
+    private void restrictToOwnOpenEvents(LambdaQueryWrapper<Event> query) {
+        String department = SecurityUtils.getLoginUser().getDepartment();
+        if (StringUtils.hasText(department)) {
+            query.eq(Event::getParticipationScope, OPEN).eq(Event::getOrganizer, department);
+        } else {
+            query.eq(Event::getId, -1L);
+        }
+    }
+
+    private boolean ownsOpenEvent(Event event) {
+        String department = SecurityUtils.getLoginUser().getDepartment();
+        return OPEN.equals(event.getParticipationScope()) && StringUtils.hasText(department)
+                && Objects.equals(department, event.getOrganizer());
+    }
+
+    private boolean isCurrentCollegeResponsible() {
+        return colleges.isResponsibleTeacher(SecurityUtils.getUserId(), SecurityUtils.getLoginUser().getCollegeId(), false);
+    }
+
     public <T> void restrict(LambdaQueryWrapper<T> query, SFunction<T, Long> eventId) {
+        restrict(query, eventId, false);
+    }
+
+    public <T> void restrictCompetition(LambdaQueryWrapper<T> query, SFunction<T, Long> eventId) {
+        restrict(query, eventId, true);
+    }
+
+    public void restrictCompetition(LambdaQueryWrapper<Event> query) {
+        if (SecurityUtils.isTeacher()) restrictToOwnOpenEvents(query);
+        else restrict(query);
+    }
+
+    private <T> void restrict(LambdaQueryWrapper<T> query, SFunction<T, Long> eventId, boolean competitionManagement) {
         if (SecurityUtils.isAdmin()) {
             return;
         }
         LambdaQueryWrapper<Event> events = new LambdaQueryWrapper<Event>().select(Event::getId);
-        restrict(events);
+        if (competitionManagement) restrictCompetition(events);
+        else restrict(events);
         List<Long> visible = eventMapper.selectList(events).stream().map(Event::getId).toList();
         if (visible.isEmpty()) {
             query.eq(eventId, -1L);
@@ -57,10 +94,9 @@ public class EventAccess {
             throw new BusinessException(ResultCode.EVENT_NOT_FOUND);
         }
         if (SecurityUtils.isTeacher()) {
-            String department = SecurityUtils.getLoginUser().getDepartment();
-            if (!StringUtils.hasText(department) || !Objects.equals(department, event.getOrganizer())) {
-                throw new BusinessException(ResultCode.FORBIDDEN);
-            }
+            boolean visible = ownsOpenEvent(event) || (List.of(REGISTRATION, ONGOING, ENDED).contains(event.getStatus())
+                    && isCurrentCollegeResponsible());
+            if (!visible) throw new BusinessException(ResultCode.FORBIDDEN);
         } else if (SecurityUtils.isStudent()
                 && !List.of(REGISTRATION, ONGOING, ENDED).contains(event.getStatus())) {
             throw new BusinessException(ResultCode.FORBIDDEN);
@@ -71,6 +107,18 @@ public class EventAccess {
         Event event = eventMapper.selectById(eventId);
         requireVisible(event);
         return event;
+    }
+
+    public String collegeEnrollmentFilter(String eventAlias, String collegeParameter) {
+        return "(" + eventAlias + ".participation_scope = 'OPEN' OR EXISTS (SELECT 1 "
+                + CollegeDirectory.ACTIVE_RESPONSIBLE + " AND academy.id = " + collegeParameter + "))";
+    }
+
+    public void requireCompetitionOperator(Event event) {
+        requireVisible(event);
+        if (SecurityUtils.isTeacher() && !ownsOpenEvent(event)) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        }
     }
 
     // Keep registration and dependent writes ordered against state changes.

@@ -38,6 +38,8 @@ public interface SysUserService extends IService<SysUser> {
      */
     Long createUser(UserDTO userDTO);
 
+    Long createCollegeResponsibleTeacher(Long collegeId, UserDTO userDTO);
+
     /**
      * 更新用户
      *

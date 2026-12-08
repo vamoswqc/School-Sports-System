@@ -336,7 +336,8 @@ onMounted(() => {
 async function loadEventOptions() {
   const res = await get('/events', { size: 100 })
   if (res.code === 200) {
-    eventOptions.value = res.data.records || []
+    eventOptions.value = (res.data.records || []).filter((event: { participationScope?: string; organizer?: string }) =>
+      !userStore.isTeacher || (event.participationScope !== 'COLLEGE' && event.organizer === userStore.userInfo?.college))
   }
 }
 

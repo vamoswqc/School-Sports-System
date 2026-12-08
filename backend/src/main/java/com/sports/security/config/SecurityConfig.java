@@ -70,6 +70,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 白名单放行
                         .requestMatchers(WHITE_LIST).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/colleges").permitAll()
                         // OPTIONS 请求放行
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // 管理员接口

@@ -77,7 +77,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
                 .eq(userId != null, CompetitionResult::getUserId, userId)
                 .eq(published != null, CompetitionResult::getPublished, published)
                 .orderByAsc(CompetitionResult::getRanking).orderByAsc(CompetitionResult::getId);
-        eventAccess.restrict(wrapper, CompetitionResult::getEventId);
+        eventAccess.restrictCompetition(wrapper, CompetitionResult::getEventId);
 
         return this.page(page, wrapper);
     }
@@ -103,7 +103,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     @Transactional(readOnly = true)
     public PublishedResultVO.Preview previewPublication(int current, int size, Long eventId, Long sportItemId) {
-        eventAccess.requireVisible(eventId);
+        eventAccess.requireCompetitionOperator(eventAccess.requireVisible(eventId));
         requireProject(eventId, sportItemId);
         IPage<PublishedResultVO> leaderboard =
                 baseMapper.pageLeaderboard(new Page<>(current, size), eventId, sportItemId, null, true);
@@ -114,7 +114,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
 
     @Override
     public List<CompetitionResult> getRankingByEventAndItem(Long eventId, Long sportItemId) {
-        eventAccess.requireVisible(eventId);
+        eventAccess.requireCompetitionOperator(eventAccess.requireVisible(eventId));
         LambdaQueryWrapper<CompetitionResult> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(CompetitionResult::getEventId, eventId)
                 .eq(CompetitionResult::getSportItemId, sportItemId)
@@ -271,7 +271,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
 
     private void lockScoreEvent(Long eventId) {
         Event event = eventAccess.lock(eventId);
-        eventAccess.requireVisible(event);
+        eventAccess.requireCompetitionOperator(event);
         if (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED) {
             throw new BusinessException("赛事开始后才能录入或调整成绩");
         }

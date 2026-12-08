@@ -16,6 +16,7 @@ import org.springframework.util.StringUtils;
 import com.sports.modules.event.service.EventService;
 import com.sports.modules.registration.entity.Registration;
 import com.sports.modules.registration.service.RegistrationService;
+import com.sports.modules.system.service.CollegeDirectory;
 import com.sports.modules.result.entity.CompetitionResult;
 import com.sports.modules.result.service.CompetitionResultService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -48,6 +49,7 @@ public class StatisticsController {
     private final EventService eventService;
     private final com.sports.modules.registration.service.RegistrationRoster roster;
     private final EventAccess eventAccess;
+    private final CollegeDirectory colleges;
     private final SportItemService sportItemService;
     private final SysUserService sysUserService;
     private final RegistrationService registrationService;
@@ -105,7 +107,7 @@ public class StatisticsController {
     @GetMapping("/score-distribution")
     @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<List<Map<String, Object>>> getScoreDistribution(@RequestParam Long eventId) {
-        eventAccess.requireVisible(eventId);
+        eventAccess.requireCompetitionOperator(eventAccess.requireVisible(eventId));
         // 获取该赛事的所有成绩
         LambdaQueryWrapper<CompetitionResult> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(CompetitionResult::getEventId, eventId)
@@ -247,15 +249,19 @@ public class StatisticsController {
     public Result<Map<String, Object>> getDashboardStats() {
         Map<String, Object> data = new HashMap<>();
 
-        var events = eventQuery(new EventQueryDTO());
+        var events = new LambdaQueryWrapper<Event>();
+        eventAccess.restrict(events);
         data.put("totalEvents", eventService.count(events));
         data.put("ongoingEvents", eventService.count(events.eq(Event::getStatus, EventAccess.ONGOING)));
 
         var registrations = new LambdaQueryWrapper<Registration>();
-        if (SecurityUtils.isStudent()) {
-            registrations.eq(Registration::getUserId, SecurityUtils.getUserId());
-        } else {
+        if (!SecurityUtils.isStudent()) {
             eventAccess.restrict(registrations, Registration::getEventId);
+            if (SecurityUtils.isTeacher()) {
+                Long collegeId = SecurityUtils.getLoginUser().getCollegeId();
+                boolean responsible = colleges.isResponsibleTeacher(SecurityUtils.getUserId(), collegeId, false);
+                registrations.eq(Registration::getCollegeId, responsible ? collegeId : -1L);
+            }
         }
         if (SecurityUtils.isStudent()) {
             var mine = registrationService.getMyRegistrations();
@@ -270,7 +276,7 @@ public class StatisticsController {
             data.put("totalResults", competitionResultService.getMyResults(SecurityUtils.getUserId()).size());
         } else {
             var results = new LambdaQueryWrapper<CompetitionResult>();
-            eventAccess.restrict(results, CompetitionResult::getEventId);
+            eventAccess.restrictCompetition(results, CompetitionResult::getEventId);
             data.put("totalResults", competitionResultService.count(results));
         }
 
@@ -298,7 +304,7 @@ public class StatisticsController {
         validateRange(range);
         var query = new LambdaQueryWrapper<Event>().ge(range.getStartFrom() != null, Event::getStartDate, range.getStartFrom())
                 .le(range.getStartTo() != null, Event::getStartDate, range.getStartTo());
-        eventAccess.restrict(query);
+        eventAccess.restrictCompetition(query);
         return query;
     }
 

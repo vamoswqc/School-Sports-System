@@ -97,9 +97,8 @@
 
 ## 导入与迁移
 
-数据库结构已经包含002迁移时，只需在所选演示库执行 backend/src/main/resources/db/demo_extended.sql。
-从上一版工作流代码升级，先在备份后执行 docs/04-DB/migrations/002-demo-sports.sql 一次，再更新后端。
-从原仓库版本升级，应先执行001迁移，再执行002。
+数据库结构已经包含 006 迁移时，可在所选演示库执行 `backend/src/main/resources/db/demo_extended.sql`。展示学院报名审核前，先在「用户管理 → 学院与负责人」指定该学院的负责人。
+已有库按 README 的顺序补齐尚未执行的迁移，再更新后端。
 全新库可用 docs/04-DB/schema.sql、backend/src/main/resources/db/data.sql、backend/src/main/resources/db/demo_extended.sql 顺序初始化。
 注意 schema.sql 和 data.sql 会重建或清空原相关表；扩展模拟数据使用独立的追加脚本，已验证重复执行不增加记录。
 模拟日期按首次导入日计算。重复导入保留已存在的记录和人工修改，并按有效报名明细重新计算模拟项目的名额。
