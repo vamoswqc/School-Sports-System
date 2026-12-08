@@ -14,6 +14,7 @@ services:
       - ./docs/04-DB/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./backend/src/main/resources/db/data.sql:/docker-entrypoint-initdb.d/02-data.sql:ro
       - ./backend/src/main/resources/db/demo_extended.sql:/docker-entrypoint-initdb.d/03-demo.sql:ro
+      - ./backend/src/main/resources/db/demo_full.sql:/docker-entrypoint-initdb.d/04-full-demo.sql:ro
     healthcheck:
       # 用 TCP 探活，避免初始化阶段的临时实例(仅 socket)被误判为 healthy
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD}"]
