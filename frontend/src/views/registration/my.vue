@@ -80,13 +80,15 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { get, post } from '@/utils/request'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
 
 const router = useRouter()
 const userStore = useUserStore()
+const { shortcut, remember, restore } = useStudentShortcuts()
 
 const loading = ref(false)
 interface Registration {
@@ -116,9 +118,11 @@ const statusOptions = [
   { value: 'REJECTED', label: '已拒绝' },
   { value: 'CANCELLED', label: '已取消' }
 ] as const
-const eventId = ref<number>()
-const status = ref<typeof statusOptions[number]['value']>('')
-const queryParams = reactive({ current: 1, size: 10 })
+type RegistrationStatus = typeof statusOptions[number]['value']
+const saved = restore<{ eventId: number | null; status: RegistrationStatus; current: number; size: number }>('registrationView')
+const eventId = ref<number | undefined>(saved?.eventId ?? undefined)
+const status = ref<RegistrationStatus>(saved?.status ?? '')
+const queryParams = reactive({ current: saved?.current ?? 1, size: saved?.size ?? 10 })
 const eventOptions = computed(() => Array.from(
   new Map(records.value.map(row => [row.eventId, row.eventName || '赛事 #' + row.eventId])),
   ([id, name]) => ({ id, name })
@@ -183,8 +187,17 @@ function getStatusType(status: string) {
   return map[status as keyof typeof map] || 'info'
 }
 
+onBeforeRouteLeave(() => {
+  remember('registrationView', {
+    eventId: eventId.value ?? null,
+    status: status.value,
+    current: queryParams.current,
+    size: queryParams.size
+  })
+})
+
 function handleViewEvent(row: Registration) {
-  router.push(`/events/${row.eventId}`)
+  void router.push(shortcut({ name: 'EventDetail', params: { id: row.eventId } }))
 }
 
 async function handleCancel(row: Registration) {

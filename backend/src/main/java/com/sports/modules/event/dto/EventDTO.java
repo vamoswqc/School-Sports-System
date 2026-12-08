@@ -37,6 +37,9 @@ public class EventDTO {
     @Pattern(regexp = "TRACK_FIELD|BALL|SWIMMING|OTHER", message = "请选择有效的赛事类型")
     private String type;
 
+    @Pattern(regexp = "OPEN|COLLEGE", message = "请选择有效的参赛范围")
+    private String participationScope;
+
     /**
      * 开始日期
      */

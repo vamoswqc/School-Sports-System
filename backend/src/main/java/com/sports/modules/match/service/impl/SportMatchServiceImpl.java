@@ -14,6 +14,7 @@ import com.sports.modules.registration.mapper.RegistrationMapper;
 import com.sports.modules.schedule.entity.Schedule;
 import com.sports.modules.schedule.mapper.ScheduleMapper;
 import java.util.ArrayList;
+import java.time.LocalDate;
 import java.util.Collections;
 import com.sports.modules.match.entity.SportMatch;
 import com.sports.modules.match.mapper.SportMatchMapper;
@@ -62,7 +63,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
                 .eq(status != null, SportMatch::getStatus, status)
                 .orderByAsc(SportMatch::getMatchTime)
                 .orderByAsc(SportMatch::getId);
-        eventAccess.restrict(wrapper, SportMatch::getEventId);
+        eventAccess.restrictCompetition(wrapper, SportMatch::getEventId);
         IPage<SportMatch> matchPage = this.page(page, wrapper);
 
         List<SportMatchVO> voList = convertToVOList(matchPage.getRecords());
@@ -74,9 +75,11 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveMatch(SportMatch match) {
-        eventAccess.lockActive(match.getEventId());
+        Event event = eventAccess.lockActive(match.getEventId());
+        eventAccess.requireCompetitionOperator(event);
         match.setId(null);
         validate(match, null);
+        requireRosterReady(event, match.getSportItemId(), match.getRoundNo());
         fillWinner(match);
         this.save(match);
     }
@@ -127,7 +130,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         if (old == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
-        eventAccess.lockActive(old.getEventId());
+        eventAccess.requireCompetitionOperator(eventAccess.lockActive(old.getEventId()));
         SportMatch match = this.getOne(new LambdaQueryWrapper<SportMatch>()
                 .eq(SportMatch::getId, id).last("FOR UPDATE"));
         if (match == null || Integer.valueOf(4).equals(match.getStatus())) {
@@ -203,13 +206,15 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
     @Transactional(rollbackFor = Exception.class)
     public int generateMatches(Long scheduleId) {
         Schedule initial = requireSchedule(scheduleId);
-        eventAccess.lockActive(initial.getEventId());
+        Event event = eventAccess.lockActive(initial.getEventId());
+        eventAccess.requireCompetitionOperator(event);
         Schedule schedule = requireSchedule(scheduleId);
         SportItem item = sportItemService.getById(schedule.getSportItemId());
         if (item == null || (!"BALL".equals(item.getType()) && !"WIN_LOSS".equals(item.getScoreType())) || schedule.getStatus() != 1
                 || this.count(new LambdaQueryWrapper<SportMatch>().eq(SportMatch::getScheduleId, scheduleId)) > 0) {
             throw new BusinessException("只能对尚无对阵的未开始对抗项目赛程抽签");
         }
+        requireRosterReady(event, schedule.getSportItemId(), schedule.getRoundNo());
         List<Long> players = new ArrayList<>(approvedPlayers(schedule.getEventId(), schedule.getSportItemId()));
         if (schedule.getRoundNo() != null && schedule.getRoundNo() > 1) {
             List<SportMatch> previous = this.list(new LambdaQueryWrapper<SportMatch>()
@@ -241,6 +246,18 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         }
         this.saveBatch(matches);
         return matches.size();
+    }
+
+    private void requireRosterReady(Event event, Long itemId, Integer roundNo) {
+        if (roundNo != null && roundNo > 1) return;
+        if (event.getRegEndDate() != null && !LocalDate.now().isAfter(event.getRegEndDate())) {
+            throw new BusinessException("报名截止后才能编排首轮对阵");
+        }
+        if (registrationMapper.selectCount(new LambdaQueryWrapper<Registration>()
+                .eq(Registration::getEventId, event.getId()).eq(Registration::getSportItemId, itemId)
+                .eq(Registration::getStatus, 1)) > 0) {
+            throw new BusinessException("请先处理该项目全部待审核报名");
+        }
     }
 
     /**

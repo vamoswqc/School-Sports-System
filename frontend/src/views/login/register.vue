@@ -27,8 +27,10 @@
         <el-form-item label="学号" prop="studentNo">
           <el-input v-model="registerForm.studentNo" placeholder="请输入学号" />
         </el-form-item>
-        <el-form-item label="学院" prop="college">
-          <el-input v-model="registerForm.college" placeholder="请输入学院" />
+        <el-form-item label="学院" prop="collegeId">
+          <el-select v-model="registerForm.collegeId" clearable filterable placeholder="请选择学院" style="width: 100%">
+            <el-option v-for="college in colleges" :key="college.id" :label="college.name" :value="college.id" />
+          </el-select>
         </el-form-item>
         <el-form-item label="班级" prop="className">
           <el-input v-model="registerForm.className" placeholder="请输入班级" />
@@ -52,16 +54,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, FormInstance, FormRules } from 'element-plus'
+import { get } from '@/utils/request'
 
 const router = useRouter()
 const userStore = useUserStore()
 
 const formRef = ref<FormInstance>()
 const loading = ref(false)
+const colleges = ref<{ id: number; name: string }[]>([])
+onMounted(async () => {
+  try {
+    colleges.value = (await get<{ id: number; name: string }[]>('/colleges')).data
+  } catch {
+    // 请求错误由全局提示处理
+  }
+})
 
 const registerForm = reactive({
   username: '',
@@ -69,7 +80,7 @@ const registerForm = reactive({
   confirmPassword: '',
   realName: '',
   studentNo: '',
-  college: '',
+  collegeId: undefined as number | undefined,
   className: '',
   phone: '',
   gender: 'M'

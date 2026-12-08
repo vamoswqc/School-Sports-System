@@ -18,6 +18,14 @@ USE `sports_events`;
 -- ============================================================
 
 -- 1.1 用户表 (sys_user)
+DROP TABLE IF EXISTS college;
+CREATE TABLE college (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    responsible_teacher_id BIGINT DEFAULT NULL,
+    UNIQUE KEY uk_college_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DROP TABLE IF EXISTS `sys_user`;
 CREATE TABLE `sys_user` (
     `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '用户ID',
@@ -31,6 +39,7 @@ CREATE TABLE `sys_user` (
     `role` VARCHAR(20) NOT NULL DEFAULT 'STUDENT' COMMENT '角色: ADMIN-管理员 TEACHER-教师 STUDENT-学生',
     `student_no` VARCHAR(50) DEFAULT NULL COMMENT '学号(学生角色)',
     `department` VARCHAR(100) DEFAULT NULL COMMENT '院系',
+    `college_id` BIGINT DEFAULT NULL,
     `class_name` VARCHAR(50) DEFAULT NULL COMMENT '班级',
     `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态: 0-禁用 1-正常',
     `auth_version` INT NOT NULL DEFAULT 0 COMMENT '认证版本',
@@ -42,6 +51,7 @@ CREATE TABLE `sys_user` (
     UNIQUE KEY `uk_student_no` (`student_no`),
     KEY `idx_role` (`role`),
     KEY `idx_department` (`department`),
+    KEY `idx_user_college` (`college_id`),
     KEY `idx_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户表';
 
@@ -88,6 +98,7 @@ CREATE TABLE `event` (
     `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '赛事ID',
     `event_name` VARCHAR(100) NOT NULL COMMENT '赛事名称',
     `event_type` VARCHAR(50) NOT NULL COMMENT '赛事类型(字典: event_type)',
+    `participation_scope` VARCHAR(12) NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN-校园公开赛 COLLEGE-学院代表赛',
     `description` TEXT DEFAULT NULL COMMENT '赛事描述',
     `cover_image` VARCHAR(255) DEFAULT NULL COMMENT '封面图片',
     `start_date` DATE NOT NULL COMMENT '开始日期',
@@ -110,6 +121,21 @@ CREATE TABLE `event` (
     KEY `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='赛事表';
 
+DROP TABLE IF EXISTS event_college_coach;
+CREATE TABLE event_college_coach (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    event_id BIGINT NOT NULL,
+    college VARCHAR(100) NOT NULL,
+    college_id BIGINT DEFAULT NULL,
+    teacher_id BIGINT NOT NULL,
+    create_by BIGINT DEFAULT NULL,
+    is_deleted TINYINT NOT NULL DEFAULT 0,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_event_college_id (event_id, college_id),
+    KEY idx_teacher_event (teacher_id, event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 2.2 比赛项目表 (sport_item)
 DROP TABLE IF EXISTS `sport_item`;
 CREATE TABLE `sport_item` (
@@ -122,6 +148,7 @@ CREATE TABLE `sport_item` (
     `min_team_size` INT NOT NULL DEFAULT 1,
     `max_team_size` INT NOT NULL DEFAULT 1,
     `max_participants` INT DEFAULT 0 COMMENT '最大参赛人数(0表示不限)',
+    `max_per_college` INT NOT NULL DEFAULT 0,
     `current_participants` INT NOT NULL DEFAULT 0 COMMENT '当前报名人数',
     `result_type` VARCHAR(20) DEFAULT 'SCORE' COMMENT '成绩类型: TIME-时间 DISTANCE-距离 SCORE-分数',
     `result_unit` VARCHAR(20) DEFAULT NULL COMMENT '成绩单位(秒/米/分)',
@@ -146,6 +173,8 @@ CREATE TABLE `sport_item` (
 -- 3.1 报名表 (registration)
 DROP TABLE IF EXISTS `registration`;
 CREATE TABLE `registration` (
+    `college` VARCHAR(100) DEFAULT NULL COMMENT '学院代表赛报名时的学院',
+    `college_id` BIGINT DEFAULT NULL,
     `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '报名ID',
     `event_id` BIGINT NOT NULL COMMENT '赛事ID',
     `sport_item_id` BIGINT NOT NULL COMMENT '项目ID',
@@ -161,6 +190,7 @@ CREATE TABLE `registration` (
     `update_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_user_item` (`user_id`, `sport_item_id`, `is_deleted`),
+    KEY idx_registration_college_quota (sport_item_id, college_id, status, is_deleted),
     KEY `idx_event_id` (`event_id`),
     KEY `idx_sport_item_id` (`sport_item_id`),
     KEY `idx_user_id` (`user_id`),
@@ -429,5 +459,9 @@ INSERT INTO `sport_item` (`event_id`, `item_name`, `item_type`, `gender_limit`, 
 (1, '男子铅球', 'FIELD', 1, 30, 'DISTANCE', '米', 'DESC', 5);
 
 -- ============================================================
+INSERT IGNORE INTO college(name) SELECT DISTINCT TRIM(department) FROM sys_user
+WHERE department IS NOT NULL AND TRIM(department) <> '';
+UPDATE sys_user u JOIN college c ON c.name=TRIM(u.department) SET u.college_id=c.id;
+
 -- END OF SCRIPT
 -- ============================================================

@@ -16,9 +16,9 @@
         active-text-color="#409eff"
       >
         <template v-for="route in menuRoutes" :key="route.path">
-          <el-menu-item v-if="!route.meta?.hidden" :index="route.path" :route="{ path: '/' + route.path }">
+          <el-menu-item v-if="!route.meta?.hidden" :index="route.path" :route="menuTarget(route)">
             <el-icon><component :is="route.meta?.icon" /></el-icon>
-            <template #title>{{ userStore.isStudent ? route.meta?.studentTitle || route.meta?.title : route.meta?.title }}</template>
+            <template #title>{{ displayTitle(route.meta) }}</template>
           </el-menu-item>
         </template>
       </el-menu>
@@ -34,10 +34,17 @@
           </el-icon>
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item v-if="userStore.isStudent && currentRoute.name === 'EventDetail'" :to="{ name: 'Events' }">
+              赛事浏览
+            </el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentRoute.path !== '/dashboard' && currentRoute.meta?.title">
-              {{ userStore.isStudent ? currentRoute.meta.studentTitle || currentRoute.meta.title : currentRoute.meta.title }}
+              {{ displayTitle(currentRoute.meta) }}
             </el-breadcrumb-item>
           </el-breadcrumb>
+          <el-button v-if="returnLabel" :icon="ArrowLeft" size="small" class="shortcut-return"
+            @click="returnToSource">{{ returnLabel }}</el-button>
+          <el-button v-else-if="showHomeReturn" :icon="ArrowLeft" size="small" class="shortcut-return"
+            @click="router.replace({ name: 'Dashboard' })">返回首页</el-button>
         </div>
         <div class="header-right">
           <el-dropdown @command="handleCommand">
@@ -75,17 +82,27 @@
 import { ref, computed } from 'vue'
 import logo from '@/assets/logo.svg'
 import { useRoute, useRouter } from 'vue-router'
+import type { RouteMeta, RouteRecordRaw } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessageBox } from 'element-plus'
+import { ArrowLeft } from '@element-plus/icons-vue'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const { shortcut, returnLabel, returnToSource } = useStudentShortcuts()
 
 const isCollapse = ref(false)
 
 const activeMenu = computed(() => String(route.meta.activeMenu || route.path.slice(1)))
 const currentRoute = computed(() => route)
+function displayTitle(meta?: RouteMeta) {
+  if (!userStore.isAdmin && meta?.viewerTitle) return meta.viewerTitle
+  return (userStore.isStudent && meta?.studentTitle) || meta?.title
+}
+const showHomeReturn = computed(() => userStore.isStudent && route.name !== 'Dashboard' && route.name !== 'EventDetail'
+  && !(route.name === 'StudentResults' && route.query.tab === 'published' && route.query.sportItemId))
 
 // 根据角色过滤菜单
 const menuRoutes = computed(() => {
@@ -94,6 +111,7 @@ const menuRoutes = computed(() => {
 
   return routes.filter(r => {
     if (r.meta?.hidden) return false
+    if (r.meta?.collegeReview && userStore.isTeacher && !userStore.isCollegeResponsible) return false
     const roles = r.meta?.roles as string[] | undefined
     if (!roles || roles.length === 0) return true
     return userRole && roles.includes(userRole)
@@ -104,13 +122,19 @@ function toggleCollapse() {
   isCollapse.value = !isCollapse.value
 }
 
+function menuTarget(item: RouteRecordRaw) {
+  if (!item.name || item.name === 'Dashboard' || item.path === activeMenu.value) return { path: '/' + item.path }
+  return shortcut({ name: item.name })
+}
+
 function handleCommand(command: string) {
   switch (command) {
     case 'profile':
-      router.push('/profile')
+      router.push(route.name === 'Profile' ? { name: 'Profile' } : shortcut({ name: 'Profile' }))
       break
     case 'password':
-      router.push({ path: '/profile', query: { tab: 'password' } })
+      if (route.name === 'Profile') router.replace({ name: 'Profile', query: { tab: 'password' } })
+      else router.push(shortcut({ name: 'Profile', query: { tab: 'password' } }))
       break
     case 'logout':
       ElMessageBox.confirm('确定要退出登录吗？', '提示', {
@@ -173,6 +197,10 @@ function handleCommand(command: string) {
   .header-left {
     display: flex;
     align-items: center;
+
+    .shortcut-return {
+      margin-left: 12px;
+    }
 
     .collapse-btn {
       font-size: 20px;

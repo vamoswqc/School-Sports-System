@@ -12,6 +12,7 @@ export interface RegisterDTO {
   realName: string
   studentNo?: string
   college?: string
+  collegeId?: number
   className?: string
   phone?: string
   email?: string
@@ -29,6 +30,7 @@ export interface LoginVO {
   role: string
   roleName: string
   avatar?: string
+  collegeResponsible?: boolean
   studentNo?: string
   college?: string
   className?: string

@@ -19,8 +19,7 @@ public class UserDTO {
     /**
      * 用户名
      */
-    @NotBlank(message = "用户名不能为空")
-    @Size(min = 4, max = 20, message = "用户名长度为4-20个字符")
+    @Size(min = 4, max = 20, message = "登录账号长度为4-20个字符")
     private String username;
 
     /**
@@ -54,6 +53,7 @@ public class UserDTO {
      */
     @Size(max = 100, message = "学院名称最多100个字符")
     private String college;
+    private Long collegeId;
 
     /**
      * 班级

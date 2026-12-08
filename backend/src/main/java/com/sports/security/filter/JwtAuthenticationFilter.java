@@ -56,6 +56,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     loginUser.setRole(role);
                     loginUser.setStatus(user.getStatus());
                     loginUser.setDepartment(user.getCollege());
+                    loginUser.setCollegeId(user.getCollegeId());
                     UsernamePasswordAuthenticationToken authentication =
                             new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
                     authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

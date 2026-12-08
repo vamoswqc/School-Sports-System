@@ -1,9 +1,15 @@
 <template>
   <div class="page-container">
     <el-card shadow="never">
+      <template v-if="fromSchedule" #header>
+        <div class="management-heading">
+          <strong>{{ eventNameOf(preselectedEvent ?? 0) }} · 项目维护</strong>
+          <el-button @click="backToSchedules">返回赛程安排</el-button>
+        </div>
+      </template>
       <!-- 搜索表单 -->
       <el-form :inline="true" class="search-form">
-        <el-form-item label="赛事">
+        <el-form-item v-if="!fromSchedule" label="赛事">
           <el-select v-model="queryParams.eventId" placeholder="请选择" clearable filterable>
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
@@ -77,7 +83,7 @@
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
         <el-form-item label="所属赛事" prop="eventId">
-          <el-select v-model="formData.eventId" placeholder="请选择" filterable>
+          <el-select v-model="formData.eventId" placeholder="请选择" filterable :disabled="fromSchedule">
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
@@ -132,6 +138,10 @@
           <el-input-number v-model="formData.maxParticipants" :min="0" :max="1000" />
           <span class="ml-10">0 表示不限</span>
         </el-form-item>
+        <el-form-item v-if="collegeEvent" label="每学院上限" prop="maxPerCollege">
+          <el-input-number v-model="formData.maxPerCollege" :min="0" :max="formData.maxParticipants || 1000" />
+          <span class="ml-10">{{ formData.participationMode === 'TEAM' ? '队' : '人' }}，0 表示不限</span>
+        </el-form-item>
         <el-form-item label="比赛规则" prop="rules">
           <el-input v-model="formData.rules" type="textarea" :rows="3" placeholder="请输入比赛规则" />
         </el-form-item>
@@ -145,12 +155,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
 
 const userStore = useUserStore()
+const route = useRoute()
+const router = useRouter()
+const preselectedEvent = typeof route.query.eventId === 'string' ? Number(route.query.eventId) : null
+const fromSchedule = userStore.isAdmin && route.query.fromSchedule === '1' && Number.isSafeInteger(preselectedEvent) && (preselectedEvent ?? 0) > 0
 const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
@@ -159,7 +174,7 @@ const eventOptions = ref<any[]>([])
 const queryParams = reactive({
   current: 1,
   size: 10,
-  eventId: null as number | null,
+  eventId: preselectedEvent && Number.isSafeInteger(preselectedEvent) && preselectedEvent > 0 ? preselectedEvent : null,
   name: ''
 })
 
@@ -175,6 +190,7 @@ const formData = reactive({
   type: 'TRACK',
   genderLimit: 0,
   maxParticipants: 100,
+  maxPerCollege: 0,
   participationMode: 'INDIVIDUAL',
   minTeamSize: 2,
   maxTeamSize: 2,
@@ -183,6 +199,7 @@ const formData = reactive({
   scoreUnit: '分',
   sortRule: 'DESC'
 })
+const collegeEvent = computed(() => eventOptions.value.find(event => event.id === formData.eventId)?.participationScope === 'COLLEGE')
 
 const rules: FormRules = {
   eventId: [{ required: true, message: '请选择所属赛事', trigger: 'change' }],
@@ -190,15 +207,32 @@ const rules: FormRules = {
   type: [{ required: true, message: '请选择项目类型', trigger: 'change' }]
 }
 
-onMounted(() => {
-  loadEventOptions()
-  loadData()
+onMounted(async () => {
+  void loadData()
+  await loadEventOptions()
+  const event = eventOptions.value.find(event => event.id === preselectedEvent)
+  if (fromSchedule && route.query.create === '1' && [1, 2].includes(event?.status)) handleAdd()
 })
+
+function backToSchedules() {
+  const back = router.options.history.state.back
+  if (typeof back === 'string') {
+    const previous = router.resolve(back)
+    if (previous.name === 'Schedules' && previous.query.eventId === String(preselectedEvent)) {
+      router.back()
+      return
+    }
+  }
+  void router.push({ name: 'Schedules', query: { eventId: preselectedEvent } })
+}
 
 async function loadEventOptions() {
   const res = await get('/events', { size: 100 })
   if (res.code === 200) {
     eventOptions.value = res.data.records || []
+    if (queryParams.eventId && !eventOptions.value.some(event => event.id === queryParams.eventId)) {
+      eventOptions.value.push((await get(`/events/${queryParams.eventId}`)).data)
+    }
   }
 }
 
@@ -244,7 +278,7 @@ async function loadData() {
 }
 
 function resetQuery() {
-  queryParams.eventId = null
+  queryParams.eventId = fromSchedule ? preselectedEvent : null
   queryParams.name = ''
   queryParams.current = 1
   loadData()
@@ -254,8 +288,8 @@ function handleAdd() {
   editingId.value = null
   dialogTitle.value = '新增项目'
   Object.assign(formData, {
-    eventId: null, name: '', type: 'TRACK',
-    genderLimit: 0, maxParticipants: 100, rules: '',
+    eventId: queryParams.eventId, name: '', type: 'TRACK',
+    genderLimit: 0, maxParticipants: 100, maxPerCollege: 0, rules: '',
     participationMode: 'INDIVIDUAL', minTeamSize: 2, maxTeamSize: 2,
     scoreType: 'SCORE', scoreUnit: '分', sortRule: 'DESC'
   })
@@ -290,10 +324,10 @@ async function handleSubmit() {
     submitLoading.value = true
     try {
       if (editingId.value) {
-        await put(`/sport-items/${editingId.value}`, formData)
+        await put(`/sport-items/${editingId.value}`, { ...formData, maxPerCollege: collegeEvent.value ? formData.maxPerCollege : 0 })
         ElMessage.success('更新成功')
       } else {
-        await post('/sport-items', formData)
+        await post('/sport-items', { ...formData, maxPerCollege: collegeEvent.value ? formData.maxPerCollege : 0 })
         ElMessage.success('创建成功')
       }
       dialogVisible.value = false

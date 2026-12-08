@@ -46,6 +46,8 @@ public class Event extends BaseEntity {
     @TableField("event_type")
     private String type;
 
+    private String participationScope;
+
     /**
      * 开始日期
      */

@@ -44,6 +44,7 @@ public class UserQueryDTO {
      * 学院
      */
     private String college;
+    private Long collegeId;
 
     /**
      * 状态

@@ -72,13 +72,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElCard, ElMessage, ElMessageBox } from 'element-plus'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
 import { useUserStore } from '@/stores/user'
 import { get, put } from '@/utils/request'
 
 const props = defineProps<{ manage?: boolean }>()
 const router = useRouter()
 const userStore = useUserStore()
+const { shortcut, remember, restore } = useStudentShortcuts()
 
 interface RecordRow {
   resultId: number
@@ -103,9 +105,10 @@ const states: Record<string, string> = {
   PENDING: '待核定', NEEDS_REVIEW: '待复核', APPROVED: '已核定', REJECTED: '已退回'
 }
 const groups: Record<number, string> = { 0: '不限组', 1: '男子', 2: '女子' }
-const kind = ref('')
+const saved = restore<{ kind: string; gender: number | null }>('schoolRecordView')
+const kind = ref(saved?.kind ?? '')
 const status = ref('')
-const gender = ref<number>()
+const gender = ref<number | undefined>(saved?.gender ?? undefined)
 const rows = ref<RecordRow[]>([])
 const loading = ref(false)
 const failed = ref(false)
@@ -135,8 +138,15 @@ async function loadRecords() {
 }
 
 function openBoard(row: RecordRow) {
-  void router.push({ name: 'StudentResults', query: { tab: 'published', eventId: row.eventId, sportItemId: row.sportItemId } })
+  void router.push(shortcut({ name: 'StudentResults', query: { tab: 'published', eventId: row.eventId, sportItemId: row.sportItemId } }))
 }
+
+function rememberFilters() {
+  remember('schoolRecordView', { kind: kind.value, gender: gender.value ?? null })
+}
+
+onBeforeRouteLeave(rememberFilters)
+onBeforeRouteUpdate(rememberFilters)
 
 async function review(row: RecordRow, approved: boolean) {
   if (reviewing.value) return

@@ -92,6 +92,12 @@ public class RegistrationController {
 
     public record BatchReview(List<Long> ids, String status, String reason) {}
 
+    @GetMapping("/project-summary")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<RegistrationVO.ProjectSummary> summarizeProject(@RequestParam Long eventId, @RequestParam Long sportItemId) {
+        return Result.success(registrationService.summarizeProject(eventId, sportItemId));
+    }
+
     @PostMapping("/batch-review")
     @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public Result<Void> reviewBatch(@RequestBody BatchReview request) {

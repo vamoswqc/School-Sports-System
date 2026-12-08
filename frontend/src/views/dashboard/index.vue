@@ -76,19 +76,20 @@
             <span>快捷入口</span>
           </template>
           <div class="entry-list">
-            <div class="entry-item" @click="router.push('/events')">
+            <div class="entry-item" @click="router.push(shortcut({ name: 'Events' }))">
               <el-icon><Trophy /></el-icon>
               <span>{{ userStore.isStudent ? '赛事浏览' : '赛事管理' }}</span>
             </div>
-            <div class="entry-item" @click="router.push(userStore.isStudent ? '/my-registrations' : '/registrations')">
+            <div v-if="!userStore.isTeacher || userStore.isCollegeResponsible" class="entry-item"
+              @click="router.push(shortcut({ name: userStore.isStudent ? 'MyRegistrations' : 'Registrations' }))">
               <el-icon><Document /></el-icon>
               <span>{{ userStore.isStudent ? '我的报名' : '报名管理' }}</span>
             </div>
-            <div class="entry-item" @click="router.push('/schedules')">
+            <div class="entry-item" @click="router.push(shortcut({ name: 'Schedules' }))">
               <el-icon><Calendar /></el-icon>
-              <span>赛程安排</span>
+              <span>{{ userStore.isAdmin ? '赛程安排' : '赛程查看' }}</span>
             </div>
-            <div class="entry-item" @click="router.push(userStore.isStudent ? '/result-query' : '/results')">
+            <div class="entry-item" @click="router.push(shortcut({ name: userStore.isStudent ? 'StudentResults' : 'Results' }))">
               <el-icon><Medal /></el-icon>
               <span>{{ userStore.isStudent ? '成绩查询' : '成绩管理' }}</span>
             </div>
@@ -109,9 +110,11 @@ import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { get } from '@/utils/request'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
 
 const router = useRouter()
 const userStore = useUserStore()
+const { shortcut } = useStudentShortcuts()
 
 const stats = ref({
   totalEvents: 0,

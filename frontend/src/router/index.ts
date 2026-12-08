@@ -51,7 +51,7 @@ const routes: RouteRecordRaw[] = [
         path: 'registrations',
         name: 'Registrations',
         component: () => import('@/views/registration/list.vue'),
-        meta: { title: '报名管理', icon: 'Document', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '报名管理', icon: 'Document', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'], collegeReview: true }
       },
       {
         path: 'my-registrations',
@@ -64,14 +64,14 @@ const routes: RouteRecordRaw[] = [
         path: 'schedules',
         name: 'Schedules',
         component: () => import('@/views/schedule/list.vue'),
-        meta: { title: '赛程安排', icon: 'Calendar' }
+        meta: { title: '赛程安排', viewerTitle: '赛程查看', icon: 'Calendar' }
       },
       // 对阵管理（球类项目）
       {
         path: 'matches',
         name: 'Matches',
         component: () => import('@/views/match/list.vue'),
-        meta: { title: '对阵管理', icon: 'Flag', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '对阵管理', icon: 'Flag', roles: ['ADMIN', 'EVENT_ADMIN'] }
       },
       // 成绩管理
       {
@@ -166,7 +166,7 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  if (!userStore.userInfo) {
+  if (!userStore.userInfo || (userStore.isTeacher && to.meta.collegeReview)) {
     try {
       await userStore.fetchUserInfo()
     } catch {
@@ -175,7 +175,15 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
-  if (userStore.isStudent && to.meta.studentTitle) {
+  if (to.meta.collegeReview && userStore.isTeacher && !userStore.isCollegeResponsible) {
+    ElMessage.warning('请由管理员将账号设为学院负责人')
+    next({ path: '/dashboard' })
+    return
+  }
+
+  if (!userStore.isAdmin && to.meta.viewerTitle) {
+    document.title = to.meta.viewerTitle + ' - 校园体育赛事管理系统'
+  } else if (userStore.isStudent && to.meta.studentTitle) {
     document.title = to.meta.studentTitle + ' - 校园体育赛事管理系统'
   }
 

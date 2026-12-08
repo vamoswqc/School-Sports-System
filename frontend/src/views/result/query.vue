@@ -23,14 +23,16 @@ import { useRoute, useRouter } from 'vue-router'
 import MyResults from './my.vue'
 import PublishedResults from './published.vue'
 import SchoolRecords from './SchoolRecords.vue'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
 
 const route = useRoute()
 const router = useRouter()
+const { shortcut } = useStudentShortcuts()
 const tab = computed(() => route.query.tab === 'published' || route.query.tab === 'records' ? route.query.tab : 'mine')
 
 function changeTab(value: string | number) {
   if (value !== tab.value) {
-    void router.replace({ name: 'StudentResults', query: value === 'mine' ? {} : { tab: value } })
+    void router.push(shortcut({ name: 'StudentResults', query: value === 'mine' ? {} : { tab: value } }))
   }
 }
 </script>

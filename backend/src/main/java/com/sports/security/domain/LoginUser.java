@@ -53,6 +53,7 @@ public class LoginUser implements UserDetails {
     private Integer status;
 
     private String department;
+    private Long collegeId;
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {

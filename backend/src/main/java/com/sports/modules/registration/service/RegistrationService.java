@@ -15,6 +15,8 @@ import java.util.List;
  */
 public interface RegistrationService extends IService<Registration> {
 
+    RegistrationVO.ProjectSummary summarizeProject(Long eventId, Long sportItemId);
+
     /**
      * 学生报名
      */

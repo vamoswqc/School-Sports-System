@@ -139,12 +139,15 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import NewsBody from './NewsBody.vue'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
 
 const userStore = useUserStore()
+const { remember, restore } = useStudentShortcuts()
 
 const isAdmin = computed(() => userStore.isAdmin)
 
@@ -153,13 +156,15 @@ const tableData = ref<any[]>([])
 const total = ref(0)
 const eventOptions = ref<any[]>([])
 
-const queryParams = reactive({
+const defaultQuery = {
   current: 1,
   size: 10,
   title: '',
   type: '',
   status: null as number | null
-})
+}
+const queryParams = reactive({ ...defaultQuery, ...restore<typeof defaultQuery>('newsView') })
+onBeforeRouteLeave(() => remember('newsView', { ...queryParams }))
 
 const dialogVisible = ref(false)
 const dialogTitle = ref('')

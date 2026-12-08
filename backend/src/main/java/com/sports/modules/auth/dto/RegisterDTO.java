@@ -52,6 +52,7 @@ public class RegisterDTO {
      */
     @Size(max = 100, message = "学院名称最多100个字符")
     private String college;
+    private Long collegeId;
 
     /**
      * 班级

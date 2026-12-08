@@ -17,6 +17,9 @@ public class EventVO {
 
     public record ProjectMatch(Long id, String name) {}
 
+    public record PopularProject(Long eventId, String eventName, Long sportItemId, String name,
+                                 LocalDate regEndDate, String participationMode, int currentParticipants) {}
+
     /**
      * 赛事ID
      */
@@ -36,6 +39,10 @@ public class EventVO {
      * 赛事类型
      */
     private String type;
+
+    private String participationScope;
+
+    private Boolean collegeRegistrationEligible;
 
     /**
      * 赛事类型名称

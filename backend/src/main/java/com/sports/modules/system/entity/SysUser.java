@@ -61,6 +61,7 @@ public class SysUser extends BaseEntity {
      */
     @TableField("department")
     private String college;
+    private Long collegeId;
 
     /**
      * 班级

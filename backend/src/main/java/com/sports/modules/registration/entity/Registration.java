@@ -47,6 +47,9 @@ public class Registration extends BaseEntity {
     @TableField("user_id")
     private Long userId;
 
+    private String college;
+    private Long collegeId;
+
     private String teamName;
 
     /**

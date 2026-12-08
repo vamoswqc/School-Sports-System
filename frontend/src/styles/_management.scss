@@ -1,0 +1,226 @@
+.management-page {
+  --management-ink: #182c46;
+  --management-muted: #506680;
+  --management-accent: #215dab;
+  --management-border: #dce5f0;
+  --management-soft: #f5f8fc;
+  --management-radius: 12px;
+  min-width: 0;
+}
+
+.management-page .management-panel {
+  border: 1px solid var(--management-border);
+  border-radius: var(--management-radius);
+}
+
+.management-page .management-panel > .el-card__header {
+  padding: 20px 22px;
+  border-bottom-color: var(--management-border);
+  background: linear-gradient(110deg, #eff6ff, #fff 78%);
+}
+
+.management-page .management-panel > .el-card__body {
+  padding: 20px 22px;
+}
+
+.management-heading,
+.management-title,
+.management-actions,
+.management-results-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.management-heading,
+.management-results-bar {
+  justify-content: space-between;
+}
+
+.management-heading h1,
+.management-heading h2 {
+  margin: 0;
+  color: var(--management-ink);
+  font-size: 23px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.management-heading h2 {
+  font-size: 17px;
+}
+
+.management-title {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.management-title-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #d6e7ff;
+  border-radius: 12px;
+  color: var(--management-accent);
+  background: #e6f0ff;
+}
+
+.management-heading-note,
+.management-meta {
+  color: var(--management-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.management-heading-note {
+  margin: 4px 0 0;
+}
+
+.management-page .management-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.management-page .management-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid var(--management-border);
+  border-radius: 10px;
+  background: var(--management-soft);
+}
+
+.management-page .management-filters .el-form-item {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+
+.management-page .management-filters .el-form-item__label {
+  padding: 0 0 6px;
+  height: auto;
+  margin-bottom: 0;
+  color: var(--management-ink);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.management-page .management-filters :is(.el-select, .el-date-editor) {
+  width: 100%;
+}
+
+.management-page .management-filters .management-date-range {
+  grid-column: span 2;
+}
+
+.management-results-bar {
+  min-height: 36px;
+  margin: 0 0 8px;
+  color: var(--management-ink);
+  font-size: 14px;
+}
+
+.management-page .management-table {
+  --el-table-header-bg-color: #f1f5fb;
+  --el-table-header-text-color: var(--management-muted);
+  --el-table-row-hover-bg-color: #f4f8fe;
+  --el-table-border-color: var(--management-border);
+  border: 1px solid var(--management-border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.management-page .management-table .el-table__cell {
+  padding: 10px 0;
+}
+
+.management-page .management-row-title {
+  color: var(--management-ink);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.management-page a.management-row-title:hover,
+.management-page a.management-row-title:focus-visible {
+  color: var(--management-accent);
+  text-decoration: underline;
+}
+
+.management-page .management-status {
+  --el-tag-bg-color: #f0f4fa;
+  --el-tag-border-color: #d7e1ed;
+  --el-tag-text-color: #455d77;
+  flex: none;
+  justify-self: end;
+  font-weight: 500;
+}
+
+.management-page .management-status.el-tag--primary {
+  --el-tag-bg-color: #eaf3ff;
+  --el-tag-border-color: #cfe1fb;
+  --el-tag-text-color: #215dab;
+}
+
+.management-page .management-status.el-tag--success {
+  --el-tag-bg-color: #eaf7f1;
+  --el-tag-border-color: #c9e8da;
+  --el-tag-text-color: #227254;
+}
+
+.management-page .management-status.el-tag--warning {
+  --el-tag-bg-color: #fff5df;
+  --el-tag-border-color: #f3dfac;
+  --el-tag-text-color: #855612;
+}
+
+.management-page .management-status.el-tag--danger {
+  --el-tag-bg-color: #fdefef;
+  --el-tag-border-color: #f2cdcd;
+  --el-tag-text-color: #a43e40;
+}
+
+.management-page .management-pagination {
+  flex-wrap: wrap;
+  height: auto;
+  gap: 6px 0;
+}
+
+.management-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+}
+
+.management-editor :is(.el-date-editor, .el-select) {
+  width: 100%;
+}
+
+.management-editor-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 760px) {
+  .management-page {
+    padding: 12px;
+  }
+
+  .management-page .management-panel > :is(.el-card__header, .el-card__body) {
+    padding: 14px;
+  }
+
+  .management-page .management-filters .management-date-range {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 480px) {
+  .management-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

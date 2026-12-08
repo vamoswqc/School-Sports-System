@@ -13,6 +13,11 @@ import java.time.LocalDateTime;
 @Data
 public class RegistrationVO {
 
+    public record CollegeCount(String college, int pending, int approved) {}
+
+    public record ProjectSummary(java.time.LocalDate deadline, int maxPerCollege, boolean team,
+                                 int pending, int approved, java.util.List<CollegeCount> colleges) {}
+
     private Long id;
     private Long eventId;
 

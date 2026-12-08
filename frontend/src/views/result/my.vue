@@ -76,6 +76,7 @@
 
       <!-- 分页 -->
       <el-pagination
+        v-if="total > 0"
         class="mt-20"
         v-model:current-page="queryParams.current"
         v-model:page-size="queryParams.size"
@@ -104,10 +105,12 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { get } from '@/utils/request'
+import { useStudentShortcuts } from '@/router/studentShortcuts'
 
 const router = useRouter()
+const { shortcut, remember, restore } = useStudentShortcuts()
 const statusNames: Record<string, string> = { NORMAL: '正常', DNS: '未出赛', DNF: '未完成', DSQ: '取消资格' }
 
 interface PersonalResult {
@@ -132,8 +135,11 @@ const loading = ref(false)
 const records = ref<PersonalResult[]>([])
 const details = ref<PersonalResult | null>(null)
 const failed = ref(false)
-const filters = reactive({ eventId: undefined as number | undefined, sportItemId: undefined as number | undefined })
-const appliedFilters = ref({ ...filters })
+type ResultFilters = { eventId?: number; sportItemId?: number }
+const saved = restore<{ filters: ResultFilters; appliedFilters: ResultFilters; current: number; size: number; detailsId: number | null }>('personalResultView')
+let detailsToRestore = saved?.detailsId
+const filters = reactive<ResultFilters>({ ...saved?.filters })
+const appliedFilters = ref<ResultFilters>({ ...saved?.appliedFilters })
 const eventOptions = computed(() => Array.from(
   new Map(records.value.map(row => [row.eventId, row.eventName])),
   ([id, name]) => ({ id, name })
@@ -145,8 +151,8 @@ const projectOptions = computed(() => Array.from(
 ))
 
 const queryParams = reactive({
-  current: 1,
-  size: 10
+  current: saved?.current ?? 1,
+  size: saved?.size ?? 10
 })
 const filtered = computed(() => records.value.filter(row =>
   (!appliedFilters.value.eventId || row.eventId === appliedFilters.value.eventId) &&
@@ -180,6 +186,10 @@ async function loadData() {
   try {
     const res = await get<PersonalResult[]>('/results/my')
     records.value = res.data || []
+    if (detailsToRestore != null) {
+      details.value = records.value.find(row => row.id === detailsToRestore) ?? null
+      detailsToRestore = null
+    }
     failed.value = false
     queryParams.current = Math.min(queryParams.current, Math.max(1, Math.ceil(total.value / queryParams.size)))
   } catch {
@@ -217,11 +227,24 @@ function scoreLabel(row: PersonalResult) {
 }
 
 function viewLeaderboard(row: PersonalResult) {
-  router.push({ name: 'StudentResults', query: { tab: 'published', eventId: row.eventId, sportItemId: row.sportItemId } })
+  void router.push(shortcut({ name: 'StudentResults', query: { tab: 'published', eventId: row.eventId, sportItemId: row.sportItemId } }))
 }
 
 function handleViewEvent(row: PersonalResult) {
-  router.push(`/events/${row.eventId}`)
+  void router.push(shortcut({ name: 'EventDetail', params: { id: row.eventId } }))
+}
+
+onBeforeRouteLeave(rememberResultView)
+onBeforeRouteUpdate(rememberResultView)
+
+function rememberResultView() {
+  remember('personalResultView', {
+    filters: { ...filters },
+    appliedFilters: { ...appliedFilters.value },
+    current: queryParams.current,
+    size: queryParams.size,
+    detailsId: details.value?.id ?? null
+  })
 }
 </script>
 

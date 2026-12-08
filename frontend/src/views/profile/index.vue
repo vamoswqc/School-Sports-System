@@ -43,7 +43,7 @@
               <el-input v-model="formData.email" placeholder="请输入邮箱" />
             </el-form-item>
             <el-form-item label="院系" prop="department">
-              <el-input v-model="formData.department" :disabled="userStore.isTeacher" placeholder="请输入院系" />
+              <el-input v-model="formData.department" disabled placeholder="由管理员维护" />
             </el-form-item>
             <el-form-item label="性别" prop="gender">
               <el-radio-group v-model="formData.gender">
