@@ -39,7 +39,7 @@
               指定学院负责人
             </el-button>
             <el-button v-else type="primary" @click="handleAdd()">
-              <el-icon><Plus /></el-icon>{{ queryParams.role === 'TEACHER' ? '新增老师账号' : '新增用户' }}
+              <el-icon><Plus /></el-icon>{{ queryParams.role === 'TEACHER' ? '新增教练账号' : '新增用户' }}
             </el-button>
           </div>
 
@@ -218,16 +218,16 @@
         <el-form-item v-if="responsibleCollege.responsibleTeacher" label="当前负责">
           {{ responsibleCollege.responsibleTeacher.realName }}
         </el-form-item>
-        <el-form-item label="老师账号">
-          <el-select v-model="selectedTeacherId" filterable placeholder="按姓名或工号选择老师"
-            :disabled="responsibleSaving" no-data-text="本学院暂无可选老师账号">
+        <el-form-item label="教练账号">
+          <el-select v-model="selectedTeacherId" filterable placeholder="按姓名或工号选择教练"
+            :disabled="responsibleSaving" no-data-text="本学院暂无可选教练账号">
             <el-option v-for="teacher in eligibleTeachers" :key="teacher.id"
               :label="teacher.workNumber ? teacher.realName + ' · ' + teacher.workNumber : teacher.realName" :value="teacher.id" />
           </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="responsibleSaving" @click="startResponsibleAccount">新建老师账号</el-button>
+        <el-button :disabled="responsibleSaving" @click="startResponsibleAccount">新建教练账号</el-button>
         <el-button type="primary" :disabled="eligibleTeachersLoading || !selectedTeacherId" :loading="responsibleSaving"
           @click="assignResponsibleTeacher">确认指定</el-button>
       </template>
@@ -288,7 +288,7 @@ const roleLabels: Record<string, string> = {
   ADMIN: '超级管理员',
   EVENT_ADMIN: '赛事管理员',
   COLLEGE_RESPONSIBLE: '学院负责人',
-  TEACHER: '普通老师',
+  TEACHER: '教练',
   STUDENT: '学生'
 }
 
@@ -538,7 +538,7 @@ function handleAdd(college?: ManagedCollege) {
   createForCollege.value = college ?? null
   teacherWorkNumberLocked.value = false
   const teacher = !!college || queryParams.role === 'TEACHER'
-  dialogTitle.value = college ? '新建学院负责人账号' : teacher ? '新增老师账号' : '新增用户'
+  dialogTitle.value = college ? '新建学院负责人账号' : teacher ? '新增教练账号' : '新增用户'
   Object.assign(formData, {
     username: '', password: '', realName: '', role: teacher ? 'TEACHER' : 'STUDENT',
     studentNo: '', collegeId: college?.id ?? queryParams.collegeId, className: '', phone: '', email: '', gender: 'M'
@@ -550,7 +550,7 @@ function handleEdit(row: EditableAccount, fromCollege = false) {
   createForCollege.value = null
   editingCollegeAccount.value = fromCollege || isAssignedTeacher(row)
   editingId.value = row.id
-  dialogTitle.value = editingCollegeAccount.value ? '编辑学院负责人账号' : row.role === 'TEACHER' ? '编辑老师账号' : '编辑用户'
+  dialogTitle.value = editingCollegeAccount.value ? '编辑学院负责人账号' : row.role === 'TEACHER' ? '编辑教练账号' : '编辑用户'
   teacherWorkNumberLocked.value = row.role === 'TEACHER' && !!row.studentNo && row.studentNo === row.username
   Object.assign(formData, {
     username: row.username, password: '', realName: row.realName, role: row.role,
@@ -563,7 +563,7 @@ function handleEdit(row: EditableAccount, fromCollege = false) {
 async function handleSubmit() {
   if (!formRef.value || submitLoading.value) return
   if (formData.role === 'TEACHER' && !formData.collegeId) {
-    ElMessage.warning('请选择老师所属学院')
+    ElMessage.warning('请选择教练所属学院')
     return
   }
   if (!editingId.value && formData.role === 'TEACHER' && (formData.studentNo ?? '').trim().length < 4) {
@@ -581,7 +581,7 @@ async function handleSubmit() {
       const teacher = formData.role === 'TEACHER'
       const path = college ? `/colleges/${college.id}/responsible-teacher` : '/users'
       await post(path, { ...formData, username: teacher ? undefined : formData.username, college: undefined })
-      ElMessage.success(college ? '老师账号已创建并设为学院负责人' : teacher ? '老师账号已创建，可使用工号登录' : '创建成功')
+      ElMessage.success(college ? '教练账号已创建并设为学院负责人' : teacher ? '教练账号已创建，可使用工号登录' : '创建成功')
     }
     dialogVisible.value = false
     await Promise.all([loadData(), activeTab.value === 'colleges' ? loadManagedColleges() : undefined])

@@ -150,12 +150,13 @@
               <div class="agenda-content">
                 <strong>{{ row.sportItemName || '运动项目' }}<template v-if="row.scheduleName"> · {{ row.scheduleName }}</template></strong>
                 <div class="agenda-meta">
-                  <RouterLink v-if="userStore.isTeacher && row.eventName" class="schedule-event-link" :to="eventLink(row.eventId)">
+                  <RouterLink v-if="userStore.isCoach && row.eventName" class="schedule-event-link" :to="eventLink(row.eventId)">
                     {{ row.eventName }}
                   </RouterLink>
                   <el-button v-else-if="!userStore.isAdmin && row.eventName && applied.eventId !== row.eventId" type="primary" link
                     @click="filterAgendaEvent(row.eventId)">{{ row.eventName }}</el-button>
                   <span v-else-if="!userStore.isAdmin">{{ row.eventName || '赛事' }}</span>
+                  <span v-if="row.responsibleCoachName">项目负责人：{{ row.responsibleCoachName }}</span>
                   <span v-if="row.roundNo">第 {{ row.roundNo }} 轮</span>
                   <span v-if="row.groupNo">{{ row.groupNo }}</span>
                 </div>
@@ -203,6 +204,9 @@
         </el-table-column>
         <el-table-column prop="location" label="场地" min-width="110" show-overflow-tooltip>
           <template #default="{ row }">{{ row.location || '场地待定' }}</template>
+        </el-table-column>
+        <el-table-column prop="responsibleCoachName" label="项目负责人" min-width="125">
+          <template #default="{ row }">{{ row.responsibleCoachName || '未指派' }}</template>
         </el-table-column>
         <el-table-column v-if="userStore.isAdmin" label="操作" width="162">
           <template #default="{ row }">
@@ -266,6 +270,14 @@
         <el-form-item label="场地" prop="location">
           <el-input v-model="formData.location" maxlength="200" placeholder="请输入比赛场地" />
         </el-form-item>
+        <el-form-item label="项目负责人" prop="responsibleCoachId" class="management-editor-wide">
+          <el-select v-model="formData.responsibleCoachId" filterable clearable placeholder="选择负责该项目的教练"
+            aria-label="项目负责人" no-data-text="暂无可用教练，请先在用户管理中创建教练账号">
+            <el-option v-for="coach in coachOptions" :key="coach.id" :value="coach.id"
+              :label="`${coach.name}（${coach.username}）${coach.college ? ' · ' + coach.college : ''}`" />
+          </el-select>
+          <p class="management-meta">同一项目的所有场次共用负责人；一名教练可负责多个项目，清空后取消成绩录入权限。</p>
+        </el-form-item>
         <el-form-item label="备注" prop="remark" class="management-editor-wide">
           <el-input v-model="formData.remark" type="textarea" :rows="2" placeholder="请输入备注" />
         </el-form-item>
@@ -307,6 +319,8 @@ type ScheduleRow = {
   id: number
   eventId: number
   sportItemId: number
+  responsibleCoachId?: number | null
+  responsibleCoachName?: string
   projectActive: boolean
   matchRequired: boolean
   matchesPublished: boolean
@@ -432,12 +446,14 @@ const dialogVisible = ref(false)
 const submitLoading = ref(false)
 const formRef = ref<FormInstance>()
 const editingSchedule = ref<ScheduleRow>()
+const coachOptions = ref<{ id: number; name: string; username: string; college?: string }[]>([])
 const dialogTitle = computed(() => editingSchedule.value ? '编辑赛程' : '新增赛程')
 
 const formData = reactive({
   eventId: null as number | null,
   sportItemId: null as number | null,
   scheduleName: '',
+  responsibleCoachId: null as number | null,
   roundNo: 1,
   groupNo: '',
   matchDate: '',
@@ -775,7 +791,13 @@ function getStatusName(status: number) {
   return map[status] || '未知'
 }
 
-function handleAdd() {
+async function loadProjectCoach(itemId: number) {
+  const [coaches, project] = await Promise.all([get('/schedules/coaches'), get(`/sport-items/${itemId}`)])
+  coachOptions.value = coaches.data || []
+  formData.responsibleCoachId = project.data?.responsibleCoachId ?? null
+}
+
+async function handleAdd() {
   const event = planningEvent.value
   const project = selectedPlanningProject.value
   if (!canPlanEvent.value || !event || project?.status !== 1) return
@@ -786,10 +808,11 @@ function handleAdd() {
     eventId: event.id, sportItemId: project.id, scheduleName: '', roundNo: 1,
     groupNo: '', matchDate: day ?? onlyDate ?? '', startTime: '', endTime: '', location: '', remark: ''
   })
+  await loadProjectCoach(formData.sportItemId!)
   dialogVisible.value = true
 }
 
-function handleEdit(row: ScheduleRow) {
+async function handleEdit(row: ScheduleRow) {
   editingSchedule.value = row
   Object.assign(formData, {
     eventId: row.eventId,
@@ -803,6 +826,7 @@ function handleEdit(row: ScheduleRow) {
     location: row.location ?? '',
     remark: row.remark ?? ''
   })
+  await loadProjectCoach(formData.sportItemId!)
   dialogVisible.value = true
 }
 

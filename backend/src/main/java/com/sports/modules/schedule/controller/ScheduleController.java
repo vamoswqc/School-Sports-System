@@ -30,6 +30,13 @@ public class ScheduleController {
 
     private final ScheduleService scheduleService;
     private final SportMatchService matches;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
+
+    @GetMapping("/coaches")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Result<List<com.sports.modules.sportitem.service.ProjectCoachAccess.Coach>> coaches() {
+        return Result.success(projectCoaches.coaches());
+    }
 
     @Operation(summary = "分页查询赛程")
     @GetMapping

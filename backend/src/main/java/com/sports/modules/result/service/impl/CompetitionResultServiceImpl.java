@@ -65,6 +65,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     private final ObjectMapper objectMapper;
     private final SportItemService sportItemService;
     private final SysUserService sysUserService;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     @Override
     public IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId,
@@ -77,7 +78,8 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
                 .eq(userId != null, CompetitionResult::getUserId, userId)
                 .eq(published != null, CompetitionResult::getPublished, published)
                 .orderByAsc(CompetitionResult::getRanking).orderByAsc(CompetitionResult::getId);
-        eventAccess.restrictCompetition(wrapper, CompetitionResult::getEventId);
+        eventAccess.restrict(wrapper, CompetitionResult::getEventId);
+        projectCoaches.restrict(wrapper, CompetitionResult::getSportItemId);
 
         return this.page(page, wrapper);
     }
@@ -103,7 +105,8 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     @Transactional(readOnly = true)
     public PublishedResultVO.Preview previewPublication(int current, int size, Long eventId, Long sportItemId) {
-        eventAccess.requireCompetitionOperator(eventAccess.requireVisible(eventId));
+        eventAccess.requireVisible(eventId);
+        projectCoaches.requireAssigned(sportItemId);
         requireProject(eventId, sportItemId);
         IPage<PublishedResultVO> leaderboard =
                 baseMapper.pageLeaderboard(new Page<>(current, size), eventId, sportItemId, null, true);
@@ -114,7 +117,8 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
 
     @Override
     public List<CompetitionResult> getRankingByEventAndItem(Long eventId, Long sportItemId) {
-        eventAccess.requireCompetitionOperator(eventAccess.requireVisible(eventId));
+        eventAccess.requireVisible(eventId);
+        projectCoaches.requireAssigned(sportItemId);
         LambdaQueryWrapper<CompetitionResult> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(CompetitionResult::getEventId, eventId)
                 .eq(CompetitionResult::getSportItemId, sportItemId)
@@ -261,6 +265,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         lockScoreEvent(existing.getEventId());
+        projectCoaches.requireAssigned(existing.getSportItemId());
         CompetitionResult current = this.getOne(new LambdaQueryWrapper<CompetitionResult>()
                 .eq(CompetitionResult::getId, id).last("FOR UPDATE"));
         if (current == null) {
@@ -271,7 +276,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
 
     private void lockScoreEvent(Long eventId) {
         Event event = eventAccess.lock(eventId);
-        eventAccess.requireCompetitionOperator(event);
+        eventAccess.requireVisible(event);
         if (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED) {
             throw new BusinessException("赛事开始后才能录入或调整成绩");
         }
@@ -280,6 +285,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     private void validateResult(CompetitionResult result, Long oldId) {
         lockScoreEvent(result.getEventId());
         SportItem item = requireProject(result.getEventId(), result.getSportItemId());
+        projectCoaches.requireAssigned(item.getId());
         Registration registration = registrationMapper.selectOne(new LambdaQueryWrapper<Registration>()
                 .eq(Registration::getEventId, result.getEventId())
                 .eq(Registration::getSportItemId, result.getSportItemId())
@@ -359,6 +365,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     public void changeProjectPublication(Long eventId, Long sportItemId, boolean published) {
         lockScoreEvent(eventId);
         requireProject(eventId, sportItemId);
+        projectCoaches.requireAssigned(sportItemId);
         CompetitionResult result = getOne(projectResults(eventId, sportItemId)
                 .orderByAsc(CompetitionResult::getId).last("LIMIT 1"));
         if (result == null) {
@@ -414,6 +421,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
                 .orderByAsc(CompetitionResult::getRanking)
                 .orderByAsc(CompetitionResult::getId);
         eventAccess.restrict(wrapper, CompetitionResult::getEventId);
+        projectCoaches.restrict(wrapper, CompetitionResult::getSportItemId);
         return convertToVOList(this.list(wrapper));
     }
 

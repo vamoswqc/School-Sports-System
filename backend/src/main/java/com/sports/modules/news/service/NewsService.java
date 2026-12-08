@@ -12,6 +12,8 @@ import com.sports.modules.news.vo.NewsVO;
  */
 public interface NewsService extends IService<News> {
 
+    Long saveNews(Long id, News input, boolean publish);
+
     /**
      * 分页查询新闻（带VO转换）
      */

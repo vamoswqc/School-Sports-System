@@ -92,6 +92,9 @@ public class Schedule extends BaseEntity {
      */
     private String referee;
 
+    @TableField(exist = false)
+    private Long responsibleCoachId;
+
     /**
      * 状态（1-未开始 2-进行中 3-已结束）
      */

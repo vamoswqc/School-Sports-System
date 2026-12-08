@@ -60,7 +60,7 @@ public class SecurityUtils {
     }
 
     /**
-     * 判断是否为教师
+     * 判断是否为教练
      */
     public static boolean isTeacher() {
         return "TEACHER".equals(getRole());

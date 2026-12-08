@@ -114,7 +114,7 @@ const menuRoutes = computed(() => {
 
   return routes.filter(r => {
     if (r.meta?.hidden) return false
-    if (r.meta?.collegeReview && userStore.isTeacher && !userStore.isCollegeResponsible) return false
+    if (r.meta?.collegeReview && userStore.isCoach && !userStore.isCollegeResponsible) return false
     const roles = r.meta?.roles as string[] | undefined
     if (!roles || roles.length === 0) return true
     return userRole && roles.includes(userRole)

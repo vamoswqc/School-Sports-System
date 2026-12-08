@@ -92,7 +92,7 @@ public class CollegeDirectory {
                 WHERE c.id=? AND u.role='TEACHER' AND u.status=1 AND u.is_deleted=0
                 """, teacherId, collegeId);
         if (updated == 0 && !isResponsibleTeacher(teacherId, collegeId, false)) {
-            throw new BusinessException("请选择该学院已启用的老师账号");
+            throw new BusinessException("请选择该学院已启用的教练账号");
         }
     }
 

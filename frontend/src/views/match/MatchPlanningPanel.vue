@@ -148,7 +148,7 @@ function changePage(value: number) {
 }
 
 function planningNote(row: RoundRow) {
-  if (row.state === 'PUBLISHED') return '老师和学生可查看'
+  if (row.state === 'PUBLISHED') return '教练和学生可查看'
   if (row.roundNo > 1) return '使用上一轮的晋级名单'
   if (!row.registrationClosed) return '报名尚未截止'
   if (row.pending) return '还有 ' + row.pending + ' 条报名待审核'

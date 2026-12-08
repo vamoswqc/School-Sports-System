@@ -57,6 +57,7 @@ public class SchoolRecordService {
     private final EventAccess eventAccess;
     private final CompetitionResultMapper resultMapper;
     private final SportItemService sportItems;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     public record RecordRow(long resultId, String recordKind, LocalDate achievedOn, String status, boolean demo,
                             long eventId, String eventName, long sportItemId, String itemName, int genderLimit,
@@ -82,8 +83,8 @@ public class SchoolRecordService {
                     sc.update_time DESC, sc.result_id DESC
                 """;
         if (SecurityUtils.isTeacher()) {
-            return jdbc.query(RECORD_ROWS + " WHERE e.organizer = ? " + order, ROW_MAPPER,
-                    SecurityUtils.getLoginUser().getDepartment());
+            return jdbc.query(RECORD_ROWS + " WHERE i.responsible_coach_id = ? " + order, ROW_MAPPER,
+                    SecurityUtils.getUserId());
         }
         return jdbc.query(RECORD_ROWS + order, ROW_MAPPER);
     }
@@ -135,7 +136,10 @@ public class SchoolRecordService {
         List<Long> ids = jdbc.queryForList("SELECT event_id FROM result WHERE id = ?", Long.class, resultId);
         if (ids.isEmpty()) throw new BusinessException(ResultCode.NOT_FOUND);
         Event event = eventAccess.lock(ids.get(0));
-        eventAccess.requireCompetitionOperator(event);
+        eventAccess.requireVisible(event);
+        CompetitionResult source = resultMapper.selectById(resultId);
+        if (source == null) throw new BusinessException(ResultCode.NOT_FOUND);
+        projectCoaches.requireAssigned(source.getSportItemId());
         return event;
     }
 

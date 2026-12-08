@@ -80,7 +80,7 @@
               <el-icon><Trophy /></el-icon>
               <span>{{ userStore.isStudent ? '赛事浏览' : '赛事管理' }}</span>
             </div>
-            <div v-if="!userStore.isTeacher || userStore.isCollegeResponsible" class="entry-item"
+            <div v-if="!userStore.isCoach || userStore.isCollegeResponsible" class="entry-item"
               @click="router.push(shortcut({ name: userStore.isStudent ? 'MyRegistrations' : 'Registrations' }))">
               <el-icon><Document /></el-icon>
               <span>{{ userStore.isStudent ? '我的报名' : '报名管理' }}</span>

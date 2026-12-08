@@ -28,9 +28,21 @@ public class EventAccess {
 
     private final EventMapper eventMapper;
     private final CollegeDirectory colleges;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     public void restrict(LambdaQueryWrapper<Event> query) {
         if (SecurityUtils.isTeacher()) {
+            List<Long> assigned = projectCoaches.assignedEventIds();
+            if (!assigned.isEmpty()) {
+                query.and(visible -> visible.nested(owned -> {
+                    if (isCurrentCollegeResponsible()) {
+                        owned.nested(this::restrictToOwnOpenEvents).or(published -> published.in(Event::getStatus, REGISTRATION, ONGOING, ENDED));
+                    } else {
+                        restrictToOwnOpenEvents(owned);
+                    }
+                }).or(project -> project.in(Event::getId, assigned).in(Event::getStatus, REGISTRATION, ONGOING, ENDED)));
+                return;
+            }
             if (isCurrentCollegeResponsible()) {
                 query.and(visible -> visible.nested(this::restrictToOwnOpenEvents)
                         .or(published -> published.in(Event::getStatus, REGISTRATION, ONGOING, ENDED)));
@@ -70,8 +82,11 @@ public class EventAccess {
     }
 
     public void restrictCompetition(LambdaQueryWrapper<Event> query) {
-        if (SecurityUtils.isTeacher()) restrictToOwnOpenEvents(query);
-        else restrict(query);
+        if (SecurityUtils.isTeacher()) {
+            List<Long> assigned = projectCoaches.assignedEventIds();
+            if (assigned.isEmpty()) query.eq(Event::getId, -1L);
+            else query.in(Event::getId, assigned).in(Event::getStatus, REGISTRATION, ONGOING, ENDED);
+        } else restrict(query);
     }
 
     private <T> void restrict(LambdaQueryWrapper<T> query, SFunction<T, Long> eventId, boolean competitionManagement) {
@@ -95,7 +110,7 @@ public class EventAccess {
         }
         if (SecurityUtils.isTeacher()) {
             boolean visible = ownsOpenEvent(event) || (List.of(REGISTRATION, ONGOING, ENDED).contains(event.getStatus())
-                    && isCurrentCollegeResponsible());
+                    && (isCurrentCollegeResponsible() || projectCoaches.assignedEventIds().contains(event.getId())));
             if (!visible) throw new BusinessException(ResultCode.FORBIDDEN);
         } else if (SecurityUtils.isStudent()
                 && !List.of(REGISTRATION, ONGOING, ENDED).contains(event.getStatus())) {
@@ -116,7 +131,7 @@ public class EventAccess {
 
     public void requireCompetitionOperator(Event event) {
         requireVisible(event);
-        if (SecurityUtils.isTeacher() && !ownsOpenEvent(event)) {
+        if (SecurityUtils.isTeacher() && !projectCoaches.assignedEventIds().contains(event.getId())) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
     }

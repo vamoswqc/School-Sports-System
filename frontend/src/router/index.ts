@@ -166,7 +166,7 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  if (!userStore.userInfo || (userStore.isTeacher && to.meta.collegeReview)) {
+  if (!userStore.userInfo || (userStore.isCoach && to.meta.collegeReview)) {
     try {
       await userStore.fetchUserInfo()
     } catch {
@@ -175,7 +175,7 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
-  if (to.meta.collegeReview && userStore.isTeacher && !userStore.isCollegeResponsible) {
+  if (to.meta.collegeReview && userStore.isCoach && !userStore.isCollegeResponsible) {
     ElMessage.warning('请由管理员将账号设为学院负责人')
     next({ path: '/dashboard' })
     return

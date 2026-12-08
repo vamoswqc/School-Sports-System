@@ -149,6 +149,8 @@ CREATE TABLE `sport_item` (
     `max_team_size` INT NOT NULL DEFAULT 1,
     `max_participants` INT DEFAULT 0 COMMENT '最大参赛人数(0表示不限)',
     `max_per_college` INT NOT NULL DEFAULT 0,
+    `responsible_coach_id` BIGINT DEFAULT NULL COMMENT '项目负责人（教练账号）',
+    KEY `idx_item_responsible_coach` (`responsible_coach_id`, `event_id`, `is_deleted`),
     `current_participants` INT NOT NULL DEFAULT 0 COMMENT '当前报名人数',
     `result_type` VARCHAR(20) DEFAULT 'SCORE' COMMENT '成绩类型: TIME-时间 DISTANCE-距离 SCORE-分数',
     `requires_match` TINYINT DEFAULT NULL COMMENT '是否需要对阵，NULL沿用项目分类与计分方式',

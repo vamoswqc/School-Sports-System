@@ -176,7 +176,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
         if ("TEACHER".equals(user.getRole()) && Objects.equals(user.getStudentNo(), user.getUsername())
                 && userDTO.getStudentNo() != null && !user.getStudentNo().equals(userDTO.getStudentNo())) {
-            throw new BusinessException("该老师的工号用于登录，无法单独修改工号");
+            throw new BusinessException("该教练的工号用于登录，无法单独修改工号");
         }
         BeanUtils.copyProperties(userDTO, user, "password", "gender", "college", "collegeId", "username");
         if (StringUtils.hasText(userDTO.getUsername())) user.setUsername(userDTO.getUsername());
@@ -242,7 +242,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             user.setCollege(college.name());
         }
         if ("TEACHER".equals(user.getRole()) && user.getCollegeId() == null) {
-            throw new BusinessException("创建或编辑老师账号时请选择所属学院");
+            throw new BusinessException("创建或编辑教练账号时请选择所属学院");
         }
     }
 
@@ -299,7 +299,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         return switch (role) {
             case "ADMIN" -> "超级管理员";
             case "EVENT_ADMIN" -> "赛事管理员";
-            case "TEACHER" -> "老师";
+            case "TEACHER" -> "教练";
             case "STUDENT" -> "学生";
             default -> role;
         };

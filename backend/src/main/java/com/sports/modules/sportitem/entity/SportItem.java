@@ -85,6 +85,9 @@ public class SportItem extends BaseEntity {
     @TableField("result_type")
     private String scoreType;
 
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Long responsibleCoachId;
+
     private Boolean requiresMatch;
 
     public boolean needsMatch() {

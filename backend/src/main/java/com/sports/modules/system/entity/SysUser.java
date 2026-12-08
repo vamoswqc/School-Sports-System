@@ -46,7 +46,7 @@ public class SysUser extends BaseEntity {
     private String realName;
 
     /**
-     * 角色（ADMIN-管理员 TEACHER-教师 STUDENT-学生）
+     * 角色（ADMIN-管理员 TEACHER-教练 STUDENT-学生）
      */
     private String role;
 

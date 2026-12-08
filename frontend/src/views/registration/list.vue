@@ -1,7 +1,7 @@
 <template>
   <div class="page-container">
     <el-card shadow="never">
-      <template v-if="userStore.isTeacher" #header>
+      <template v-if="userStore.isCoach" #header>
         <span>{{ userStore.userInfo?.college ? `${userStore.userInfo.college} · 报名审核` : '本学院报名审核' }}</span>
         <el-tag class="ml-10" size="small" effect="plain">学院负责人</el-tag>
       </template>
@@ -47,7 +47,7 @@
       <div v-if="projectSummary" class="mb-10">
         <strong>待审核 {{ projectSummary.pending }}{{ summaryUnit }}，已通过 {{ projectSummary.approved }}{{ summaryUnit }}</strong>
         <span v-if="projectSummary.maxPerCollege" class="ml-10">
-          {{ userStore.isTeacher ? '本院剩余 ' + Math.max(0, projectSummary.maxPerCollege - projectSummary.pending - projectSummary.approved) : '每学院上限 ' + projectSummary.maxPerCollege }}{{ summaryUnit }}
+          {{ userStore.isCoach ? '本院剩余 ' + Math.max(0, projectSummary.maxPerCollege - projectSummary.pending - projectSummary.approved) : '每学院上限 ' + projectSummary.maxPerCollege }}{{ summaryUnit }}
         </span>
         <div v-if="userStore.isAdmin && projectSummary.colleges.length" class="mt-10">
           <el-tag v-for="college in projectSummary.colleges" :key="college.college" class="mr-10 mb-10" effect="plain">

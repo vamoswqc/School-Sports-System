@@ -40,6 +40,8 @@ public class News extends BaseEntity {
      * 公告类型
      */
     @TableField("news_type")
+    @jakarta.validation.constraints.NotBlank(message = "请选择资讯类型")
+    @jakarta.validation.constraints.Pattern(regexp = "ANNOUNCEMENT|NEWS|NOTICE", message = "资讯类型无效")
     private String type;
 
     /**

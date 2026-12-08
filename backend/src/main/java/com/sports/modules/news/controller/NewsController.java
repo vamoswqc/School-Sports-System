@@ -36,7 +36,11 @@ public class NewsController {
             @RequestParam(required = false) String title,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) Integer status) {
-        return Result.success(newsService.pageNewsVO(current, size, title, type, SecurityUtils.isAdmin() ? status : 1));
+        // A null status means all statuses for administrators; avoid unboxing it to an int.
+        if (!SecurityUtils.isAdmin()) {
+            status = 1;
+        }
+        return Result.success(newsService.pageNewsVO(current, size, title, type, status));
     }
 
     @Operation(summary = "获取新闻详情")
@@ -45,7 +49,7 @@ public class NewsController {
         News news = newsService.getById(id);
         if (news == null || (!SecurityUtils.isAdmin()
                 && (!Integer.valueOf(1).equals(news.getStatus()) || news.getPublishTime() == null
-                || news.getPublishTime().isAfter(java.time.LocalDateTime.now())))) {
+                || news.getPublishTime().isAfter(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).withNano(0))))) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         // 增加浏览次数
@@ -56,31 +60,17 @@ public class NewsController {
     @Operation(summary = "创建新闻")
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public Result<Long> create(@Valid @RequestBody News news) {
-        news.setId(null);
-        news.setStatus(0);
-        news.setViewCount(0);
-        news.setCreateBy(SecurityUtils.getUserId());
-        if (news.getIsTop() == null) {
-            news.setIsTop(0);
-        }
-        newsService.save(news);
-        return Result.success(news.getId());
+    public Result<Long> create(@Valid @RequestBody News news,
+                               @RequestParam(defaultValue = "false") boolean publish) {
+        return Result.success(newsService.saveNews(null, news, publish));
     }
 
     @Operation(summary = "更新新闻")
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public Result<Void> update(@PathVariable Long id, @Valid @RequestBody News news) {
-        News existing = newsService.getById(id);
-        if (existing == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND);
-        }
-        news.setId(id);
-        news.setStatus(null);
-        news.setViewCount(null);
-        news.setCreateBy(null);
-        newsService.updateById(news);
+    public Result<Void> update(@PathVariable Long id, @Valid @RequestBody News news,
+                               @RequestParam(defaultValue = "false") boolean publish) {
+        newsService.saveNews(id, news, publish);
         return Result.success();
     }
 

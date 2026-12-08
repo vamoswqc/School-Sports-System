@@ -54,6 +54,7 @@ public class StatisticsController {
     private final SysUserService sysUserService;
     private final RegistrationService registrationService;
     private final CompetitionResultService competitionResultService;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     @Operation(summary = "获取概览统计数据")
     @GetMapping("/overview")
@@ -67,8 +68,9 @@ public class StatisticsController {
         data.put("totalParticipants", registrations.stream().filter(r -> r.getStatus() == 2)
                 .flatMap(row -> roster.participantIds(row).stream()).distinct().count());
         data.put("totalRegistrations", registrations.size());
-        data.put("totalResults", competitionResultService.count(withEvents(new LambdaQueryWrapper<CompetitionResult>(),
-                CompetitionResult::getEventId, eventIds)));
+        var scoreQuery = withEvents(new LambdaQueryWrapper<CompetitionResult>(), CompetitionResult::getEventId, eventIds);
+        projectCoaches.restrict(scoreQuery, CompetitionResult::getSportItemId);
+        data.put("totalResults", competitionResultService.count(scoreQuery));
 
         return Result.success(data);
     }
@@ -113,6 +115,7 @@ public class StatisticsController {
         wrapper.eq(CompetitionResult::getEventId, eventId)
                 .isNotNull(CompetitionResult::getRanking)
                 .orderByAsc(CompetitionResult::getRanking);
+        projectCoaches.restrict(wrapper, CompetitionResult::getSportItemId);
         List<CompetitionResult> results = competitionResultService.list(wrapper);
 
         // 按名次范围分组统计
@@ -277,6 +280,7 @@ public class StatisticsController {
         } else {
             var results = new LambdaQueryWrapper<CompetitionResult>();
             eventAccess.restrictCompetition(results, CompetitionResult::getEventId);
+            projectCoaches.restrict(results, CompetitionResult::getSportItemId);
             data.put("totalResults", competitionResultService.count(results));
         }
 

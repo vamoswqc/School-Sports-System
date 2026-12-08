@@ -75,7 +75,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // 管理员接口
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        // 教师接口
+                        // 教练接口
                         .requestMatchers("/api/teacher/**").hasAnyRole("ADMIN", "TEACHER")
                         // 其他请求需要认证
                         .anyRequest().authenticated())

@@ -38,6 +38,19 @@ import java.util.stream.Collectors;
 public class CompetitionResultController {
 
     private final CompetitionResultService competitionResultService;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
+
+    @GetMapping("/entry-projects")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<List<com.sports.modules.sportitem.service.ProjectCoachAccess.Project>> entryProjects() {
+        return Result.success(projectCoaches.projects());
+    }
+
+    @GetMapping("/entry-participants")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public Result<List<com.sports.modules.sportitem.service.ProjectCoachAccess.Participant>> entryParticipants(@RequestParam Long sportItemId) {
+        return Result.success(projectCoaches.participants(sportItemId));
+    }
 
     @Operation(summary = "分页查询成绩")
     @GetMapping

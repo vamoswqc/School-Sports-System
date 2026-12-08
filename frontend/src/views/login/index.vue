@@ -49,7 +49,7 @@
       <div class="demo-accounts">
         <p>演示账号：</p>
         <el-tag @click="fillDemo('admin', '123456')">管理员: admin</el-tag>
-        <el-tag type="success" @click="fillDemo('teacher1', '123456')">老师: teacher1</el-tag>
+        <el-tag type="success" @click="fillDemo('teacher1', '123456')">教练: teacher1</el-tag>
         <el-tag type="warning" @click="fillDemo('student1', '123456')">学生: student1</el-tag>
       </div>
     </div>

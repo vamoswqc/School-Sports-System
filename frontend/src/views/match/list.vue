@@ -295,7 +295,7 @@ async function loadEventOptions() {
   const res = await get('/events', { size: 100 })
   if (res.code === 200) {
     eventOptions.value = (res.data.records || []).filter((event: { participationScope?: string }) =>
-      !userStore.isTeacher || event.participationScope !== 'COLLEGE')
+      !userStore.isCoach || event.participationScope !== 'COLLEGE')
   }
 }
 

@@ -13,7 +13,7 @@
             <el-option label="通知" value="NOTICE" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item v-if="isAdmin" label="状态">
           <el-select v-model="queryParams.status" placeholder="请选择" clearable>
             <el-option label="草稿" :value="0" />
             <el-option label="已发布" :value="1" />
@@ -29,7 +29,7 @@
       <!-- 操作按钮 -->
       <div class="mb-10" v-if="isAdmin">
         <el-button type="primary" @click="handleAdd">
-          <el-icon><Plus /></el-icon>发布资讯
+          <el-icon><Plus /></el-icon>新增新闻公告
         </el-button>
       </div>
 
@@ -57,7 +57,7 @@
         <el-table-column label="操作" width="200" fixed="right" v-if="isAdmin">
           <template #default="{ row }">
             <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="row.status === 0" type="success" link @click="handlePublish(row)">发布</el-button>
+            <el-button v-if="row.status !== 1" type="success" link @click="handlePublish(row)">发布</el-button>
             <el-button v-if="row.status === 1" type="warning" link @click="handleOffline(row)">下架</el-button>
             <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
           </template>
@@ -78,10 +78,10 @@
     </el-card>
 
     <!-- 新增/编辑弹窗 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="800px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="min(800px, calc(100vw - 24px))" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="80px">
         <el-form-item label="标题" prop="title">
-          <el-input v-model="formData.title" placeholder="请输入标题" />
+          <el-input v-model="formData.title" maxlength="200" show-word-limit placeholder="请输入新闻或公告标题" />
         </el-form-item>
         <el-form-item label="类型" prop="type">
           <el-select v-model="formData.type" placeholder="请选择">
@@ -110,7 +110,7 @@
         </el-form-item>
         <el-form-item label="发布时间" prop="publishTime">
           <el-date-picker v-model="formData.publishTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
-            placeholder="留空则发布后立即显示" :clearable="false" />
+            placeholder="留空则立即发布，可选择未来时间" />
         </el-form-item>
         <el-form-item label="置顶" prop="isTop">
           <el-switch v-model="formData.isTop" :active-value="1" :inactive-value="0" />
@@ -118,12 +118,13 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitLoading" @click="handleSubmit">确定</el-button>
+        <el-button :loading="submitLoading" @click="handleSubmit(false)">{{ editingStatus === 1 ? '保存修改' : '保存草稿' }}</el-button>
+        <el-button v-if="editingStatus !== 1" type="primary" :loading="submitLoading" @click="handleSubmit(true)">保存并发布</el-button>
       </template>
     </el-dialog>
 
     <!-- 详情弹窗 -->
-    <el-dialog v-model="detailDialogVisible" :title="currentNews.title" width="800px">
+    <el-dialog v-model="detailDialogVisible" :title="currentNews.title" width="min(800px, calc(100vw - 24px))">
       <div class="news-detail">
         <div class="news-meta">
           <span v-if="currentNews.authorName">作者：{{ currentNews.authorName }}</span>
@@ -171,6 +172,7 @@ const dialogTitle = ref('')
 const submitLoading = ref(false)
 const formRef = ref<FormInstance>()
 const editingId = ref<number | null>(null)
+const editingStatus = ref(0)
 
 const formData = reactive({
   title: '',
@@ -263,7 +265,8 @@ function getStatusType(status: number): any {
 
 function handleAdd() {
   editingId.value = null
-  dialogTitle.value = '新增资讯'
+  dialogTitle.value = '新增新闻公告'
+  editingStatus.value = 0
   showPreview.value = false
   Object.assign(formData, {
     title: '', type: '', eventId: null, content: '', isTop: 0, publishTime: ''
@@ -271,11 +274,15 @@ function handleAdd() {
   dialogVisible.value = true
 }
 
-function handleEdit(row: any) {
+async function handleEdit(row: any) {
+  const res = await get(`/news/${row.id}`)
+  editingStatus.value = res.data.status
   editingId.value = row.id
-  dialogTitle.value = '编辑资讯'
+  dialogTitle.value = '编辑新闻公告'
   showPreview.value = false
-  Object.assign(formData, row)
+  const news = res.data
+  Object.assign(formData, { title: news.title, type: news.type, eventId: news.eventId ?? null,
+    content: news.content, isTop: news.isTop ?? 0, publishTime: news.publishTime ?? '' })
   dialogVisible.value = true
 }
 
@@ -287,18 +294,18 @@ async function handleView(row: any) {
   }
 }
 
-async function handleSubmit() {
+async function handleSubmit(publish: boolean) {
   if (!formRef.value || submitLoading.value) return
   await formRef.value.validate(async (valid: boolean) => {
     if (!valid) return
     submitLoading.value = true
     try {
       if (editingId.value) {
-        await put('/news/' + editingId.value, { ...formData, publishTime: formData.publishTime || null })
-        ElMessage.success('更新成功')
+        await put('/news/' + editingId.value + '?publish=' + publish, { ...formData, publishTime: formData.publishTime || null })
+        ElMessage.success(publish ? '已保存并发布' : '修改已保存')
       } else {
-        await post('/news', { ...formData, publishTime: formData.publishTime || null })
-        ElMessage.success('创建成功')
+        await post('/news?publish=' + publish, { ...formData, publishTime: formData.publishTime || null })
+        ElMessage.success(publish ? '已保存并发布' : '草稿已保存')
       }
       dialogVisible.value = false
       loadData()

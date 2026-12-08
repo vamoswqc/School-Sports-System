@@ -37,6 +37,45 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
     private final EventService eventService;
     private final SysUserService sysUserService;
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long saveNews(Long id, News input, boolean publish) {
+        if (!TYPE_NAMES.containsKey(java.util.Objects.toString(input.getType(), ""))) {
+            throw new BusinessException("请选择新闻、公告或通知");
+        }
+        if (input.getEventId() != null && eventService.getById(input.getEventId()) == null) {
+            throw new BusinessException("关联赛事不存在");
+        }
+        News news = id == null ? new News() : getOne(new LambdaQueryWrapper<News>()
+                .eq(News::getId, id).last("FOR UPDATE"));
+        if (news == null) throw new BusinessException(ResultCode.NOT_FOUND);
+        news.setTitle(input.getTitle().trim());
+        news.setType(input.getType());
+        news.setContent(input.getContent());
+        news.setEventId(input.getEventId());
+        news.setIsTop(Integer.valueOf(1).equals(input.getIsTop()) ? 1 : 0);
+        news.setPublishTime(input.getPublishTime());
+        if (id == null) {
+            news.setStatus(STATUS_DRAFT);
+            news.setViewCount(0);
+            news.setCreateBy(SecurityUtils.getUserId());
+        }
+        if (publish || Integer.valueOf(STATUS_PUBLISHED).equals(news.getStatus())) {
+            if (news.getPublishTime() == null) news.setPublishTime(publicationNow());
+        }
+        if (publish) news.setStatus(STATUS_PUBLISHED);
+        if (id == null) {
+            save(news);
+        } else {
+            update(new LambdaUpdateWrapper<News>().eq(News::getId, id)
+                    .set(News::getTitle, news.getTitle()).set(News::getType, news.getType())
+                    .set(News::getContent, news.getContent()).set(News::getEventId, news.getEventId())
+                    .set(News::getIsTop, news.getIsTop()).set(News::getPublishTime, news.getPublishTime())
+                    .set(News::getStatus, news.getStatus()));
+        }
+        return news.getId();
+    }
+
     // 状态常量: 0-草稿 1-已发布 2-已下架
     private static final Integer STATUS_DRAFT = 0;
     private static final Integer STATUS_PUBLISHED = 1;
@@ -104,7 +143,7 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
                 .orderByDesc(News::getCreateTime);
 
         if (!SecurityUtils.isAdmin()) {
-            wrapper.le(News::getPublishTime, LocalDateTime.now());
+            wrapper.le(News::getPublishTime, publicationNow());
         }
         wrapper.orderByDesc(News::getId);
         return this.page(page, wrapper);
@@ -118,8 +157,8 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         news.setStatus(STATUS_PUBLISHED);
-        if (news.getPublishTime() == null || news.getPublishTime().isBefore(LocalDateTime.now())) {
-            news.setPublishTime(LocalDateTime.now());
+        if (news.getPublishTime() == null || news.getPublishTime().isBefore(publicationNow())) {
+            news.setPublishTime(publicationNow());
         }
         this.updateById(news);
     }
@@ -140,5 +179,10 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
     public void incrementViewCount(Long id) {
         this.update(new LambdaUpdateWrapper<News>().eq(News::getId, id)
                 .setSql("view_count=COALESCE(view_count,0)+1"));
+    }
+
+    private LocalDateTime publicationNow() {
+        // DATETIME stores whole seconds. Avoid rounding an immediate publication into the future.
+        return LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).withNano(0);
     }
 }

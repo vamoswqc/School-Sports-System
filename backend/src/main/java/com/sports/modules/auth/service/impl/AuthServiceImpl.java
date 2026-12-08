@@ -192,7 +192,7 @@ public class AuthServiceImpl implements AuthService {
         return switch (role) {
             case "ADMIN" -> "超级管理员";
             case "EVENT_ADMIN" -> "赛事管理员";
-            case "TEACHER" -> "老师";
+            case "TEACHER" -> "教练";
             case "STUDENT" -> "学生";
             default -> role;
         };

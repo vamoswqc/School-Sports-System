@@ -41,6 +41,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
     private final EventAccess eventAccess;
     private final JdbcTemplate jdbcTemplate;
     private final SportItemService sportItemService;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     // 状态常量: 1-未开始 2-进行中 3-已结束
     private static final Integer STATUS_PENDING = 1;
@@ -69,6 +70,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
             }
         }
         eventAccess.restrict(wrapper, Schedule::getEventId);
+        projectCoaches.restrict(wrapper, Schedule::getSportItemId);
         if (!SecurityUtils.isAdmin()) {
             wrapper.apply("(schedule.matches_published=1 OR schedule.status IN (2,3) OR NOT EXISTS "
                     + "(SELECT 1 FROM sport_item p WHERE p.id=schedule.sport_item_id AND p.is_deleted=0 AND "
@@ -84,11 +86,13 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         Schedule schedule = getById(id);
         if (schedule == null) throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
         eventAccess.requireVisible(schedule.getEventId());
+        if (SecurityUtils.isTeacher()) projectCoaches.requireAssigned(schedule.getSportItemId());
         SportItem item = sportItemService.getById(schedule.getSportItemId());
         if (!SecurityUtils.isAdmin() && item != null && item.needsMatch()
                 && !Boolean.TRUE.equals(schedule.getMatchesPublished()) && !java.util.List.of(2, 3).contains(schedule.getStatus())) {
             throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
         }
+        if (item != null) schedule.setResponsibleCoachId(item.getResponsibleCoachId());
         return schedule;
     }
 
@@ -112,6 +116,8 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
                 vo.setSportItemName(sportItem.getName());
                 vo.setProjectActive(Integer.valueOf(1).equals(sportItem.getStatus()));
                 vo.setMatchRequired(sportItem.needsMatch());
+                vo.setResponsibleCoachId(sportItem.getResponsibleCoachId());
+                vo.setResponsibleCoachName(projectCoaches.coachName(sportItem.getResponsibleCoachId()));
             }
         }
 
@@ -128,6 +134,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         schedule.setMatchesPublished(false);
         SportItem item = validate(schedule, event);
         if (item.needsMatch()) requireUnpublishedRound(schedule);
+        projectCoaches.assign(item.getId(), schedule.getResponsibleCoachId());
         this.save(schedule);
     }
 
@@ -155,6 +162,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         schedule.setMatchesPublished(existing.getMatchesPublished());
         SportItem item = validate(schedule, eventAccess.lock(existing.getEventId()));
         if (item.needsMatch() && changingRound) requireUnpublishedRound(schedule);
+        projectCoaches.assign(item.getId(), schedule.getResponsibleCoachId());
         this.updateById(schedule);
         if (hasMatches) {
             jdbcTemplate.update("UPDATE sport_match SET match_time=?, location=?, round_name=? WHERE schedule_id=? AND is_deleted=0",

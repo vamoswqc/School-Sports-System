@@ -1,5 +1,7 @@
 <template>
   <div class="page-container">
+    <el-alert v-if="userStore.isCoach" type="info" :closable="false" class="mb-10" show-icon
+      :title="entryProjects.length ? '仅显示你负责项目的成绩，可录入、编辑和导入；由管理员统一公示。' : '尚未指派项目，请联系管理员在新增或编辑赛程中设置项目负责人。'" />
     <el-card shadow="never">
       <!-- 搜索表单 -->
       <el-form :inline="true" class="search-form" @submit.prevent="search">
@@ -30,13 +32,13 @@
 
       <!-- 操作按钮 -->
       <div class="mb-10">
-        <el-button type="primary" @click="handleAdd">
+        <el-button type="primary" :disabled="!entryProjects.length" @click="handleAdd">
           <el-icon><Plus /></el-icon>录入成绩
         </el-button>
         <el-button type="success" @click="handleExport">
           <el-icon><Download /></el-icon>导出成绩
         </el-button>
-        <el-button type="warning" @click="handleImport">
+        <el-button type="warning" :disabled="!entryProjects.length" @click="handleImport">
           <el-icon><Upload /></el-icon>导入成绩
         </el-button>
         <el-button v-if="userStore.isAdmin" :disabled="!queryParams.eventId || !queryParams.sportItemId"
@@ -243,6 +245,7 @@ const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
 const eventOptions = ref<any[]>([])
+const entryProjects = ref<any[]>([])
 const sportItemOptions = ref<any[]>([])
 const loadingProjects = ref(false)
 
@@ -341,10 +344,12 @@ onMounted(() => {
 })
 
 async function loadEventOptions() {
-  const res = await get('/events', { size: 100 })
+  const res = await get('/results/entry-projects')
   if (res.code === 200) {
-    eventOptions.value = (res.data.records || []).filter((event: { participationScope?: string; organizer?: string }) =>
-      !userStore.isTeacher || (event.participationScope !== 'COLLEGE' && event.organizer === userStore.userInfo?.college))
+    entryProjects.value = res.data || []
+    eventOptions.value = Array.from(new Map(entryProjects.value.map(project => [project.eventId, {
+      id: project.eventId, name: project.eventName, status: project.eventStatus, endDate: project.endDate
+    }])).values())
   }
 }
 
@@ -368,19 +373,9 @@ async function loadData() {
 }
 
 async function changeQueryEvent() {
-  const eventId = queryParams.eventId
   queryParams.sportItemId = null
-  sportItemOptions.value = []
-  loadingProjects.value = !!eventId
-  if (!eventId) return
-  try {
-    const res = await get(`/sport-items/event/${eventId}`, { includeInactive: true })
-    if (eventId === queryParams.eventId) sportItemOptions.value = res.data || []
-  } catch {
-    // 错误由全局请求提示处理
-  } finally {
-    if (eventId === queryParams.eventId) loadingProjects.value = false
-  }
+  await loadEventOptions()
+  sportItemOptions.value = entryProjects.value.filter(project => project.eventId === queryParams.eventId)
 }
 
 function search() {
@@ -395,7 +390,9 @@ function resetQuery() {
   search()
 }
 
-function handleAdd() {
+async function handleAdd() {
+  await loadEventOptions()
+  if (!entryProjects.value.length) return
   editingId.value = null
   dialogTitle.value = '录入成绩'
   Object.assign(formData, {
@@ -426,14 +423,8 @@ async function onEventChange(eventId: number) {
   formData.sportItemId = null
   formData.userId = null
   participantOptions.value = []
-  if (eventId) {
-    const res = await get('/sport-items', { eventId, size: 100 })
-    if (res.code === 200) {
-      formSportItemOptions.value = res.data.records || []
-    }
-  } else {
-    formSportItemOptions.value = []
-  }
+  await loadEventOptions()
+  formSportItemOptions.value = entryProjects.value.filter(project => project.eventId === eventId)
 }
 
 async function onSportItemChange(sportItemId: number) {
@@ -447,9 +438,9 @@ async function onSportItemChange(sportItemId: number) {
   }
   if (sportItemId) {
     // 获取该项目已通过审核的报名人员
-    const res = await get('/registrations', { sportItemId, status: 'APPROVED', size: 100 })
+    const res = await get('/results/entry-participants', { sportItemId })
     if (res.code === 200) {
-      participantOptions.value = res.data.records || []
+      participantOptions.value = res.data || []
     }
   } else {
     participantOptions.value = []

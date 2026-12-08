@@ -86,6 +86,9 @@ public class ScheduleVO {
      */
     private String referee;
 
+    private Long responsibleCoachId;
+    private String responsibleCoachName;
+
     /**
      * 状态
      */
