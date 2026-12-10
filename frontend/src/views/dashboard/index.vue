@@ -1,313 +1,162 @@
 <template>
-  <div class="dashboard-container">
-    <!-- 统计卡片 -->
-    <el-row :gutter="20" class="stat-cards">
-      <el-col :span="6">
-        <el-card shadow="hover" class="stat-card">
-          <div class="stat-icon" style="background-color: #409eff">
-            <el-icon><Trophy /></el-icon>
-          </div>
-          <div class="stat-info">
-            <div class="stat-value">{{ stats.totalEvents }}</div>
-            <div class="stat-label">赛事总数</div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card shadow="hover" class="stat-card">
-          <div class="stat-icon" style="background-color: #67c23a">
-            <el-icon><VideoPlay /></el-icon>
-          </div>
-          <div class="stat-info">
-            <div class="stat-value">{{ stats.ongoingEvents }}</div>
-            <div class="stat-label">进行中赛事</div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card shadow="hover" class="stat-card">
-          <div class="stat-icon" style="background-color: #e6a23c">
-            <el-icon><Document /></el-icon>
-          </div>
-          <div class="stat-info">
-            <div class="stat-value">{{ stats.totalRegistrations }}</div>
-            <div class="stat-label">{{ userStore.isStudent ? '我的报名' : '报名总数' }}</div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card shadow="hover" class="stat-card">
-          <div class="stat-icon" style="background-color: #f56c6c">
-            <el-icon><Clock /></el-icon>
-          </div>
-          <div class="stat-info">
-            <div class="stat-value">{{ stats.pendingRegistrations }}</div>
-            <div class="stat-label">待审核报名</div>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
+  <div class="analytics-page">
+    <header class="analytics-hero">
+      <div class="analytics-hero-title">
+        <span class="analytics-hero-icon" aria-hidden="true"><el-icon :size="22"><DataLine /></el-icon></span>
+        <h1>赛事总览</h1>
+      </div>
+      <time class="analytics-hero-date">
+        <el-icon aria-hidden="true"><Calendar /></el-icon>{{ overviewDate }}
+      </time>
+    </header>
 
-    <!-- 图表区域 -->
-    <el-row :gutter="20" class="chart-row">
-      <el-col v-if="!userStore.isStudent" :span="12">
-        <el-card shadow="hover">
-          <template #header>
-            <span>赛事报名人数 Top10</span>
-          </template>
-          <div ref="registrationChartRef" class="chart-container"></div>
-        </el-card>
-      </el-col>
-      <el-col :span="12">
-        <el-card shadow="hover">
-          <template #header>
-            <span>赛事状态分布</span>
-          </template>
-          <div ref="statusChartRef" class="chart-container"></div>
-        </el-card>
-      </el-col>
-    </el-row>
+    <AnalyticsMetrics :metrics="metrics" :busy="!stats && !overviewFailed" />
+    <el-alert v-if="overviewFailed" title="总览指标加载失败" type="warning" :closable="false" show-icon />
 
-    <!-- 快捷入口 -->
-    <el-row :gutter="20" class="quick-entry">
-      <el-col :span="24">
-        <el-card shadow="hover">
-          <template #header>
-            <span>快捷入口</span>
-          </template>
-          <div class="entry-list">
-            <div class="entry-item" @click="router.push(shortcut({ name: 'Events' }))">
-              <el-icon><Trophy /></el-icon>
-              <span>{{ userStore.isStudent ? '赛事浏览' : '赛事管理' }}</span>
-            </div>
-            <div v-if="!userStore.isCoach || userStore.isCollegeResponsible" class="entry-item"
-              @click="router.push(shortcut({ name: userStore.isStudent ? 'MyRegistrations' : 'Registrations' }))">
-              <el-icon><Document /></el-icon>
-              <span>{{ userStore.isStudent ? '我的报名' : '报名管理' }}</span>
-            </div>
-            <div class="entry-item" @click="router.push(shortcut({ name: 'Schedules' }))">
-              <el-icon><Calendar /></el-icon>
-              <span>{{ userStore.isAdmin ? '赛程安排' : '赛程查看' }}</span>
-            </div>
-            <div class="entry-item" @click="router.push(shortcut({ name: userStore.isStudent ? 'StudentResults' : 'Results' }))">
-              <el-icon><Medal /></el-icon>
-              <span>{{ userStore.isStudent ? '成绩查询' : '成绩管理' }}</span>
-            </div>
-            <div v-if="!userStore.isStudent" class="entry-item" @click="router.push('/statistics')">
-              <el-icon><DataAnalysis /></el-icon>
-              <span>统计分析</span>
-            </div>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
+    <div class="analytics-grid analytics-grid-priority" :class="{ 'analytics-dashboard-viewer': userStore.isStudent }">
+      <section v-if="!userStore.isStudent" class="analytics-panel" aria-labelledby="dashboard-ranking">
+        <header class="analytics-panel-header">
+          <h2 id="dashboard-ranking">赛事报名 Top 10</h2>
+          <span class="analytics-panel-note">报名记录 · 条</span>
+        </header>
+        <AnalyticsRanking :rows="ranking" :busy="rankingBusy" :empty-text="rankingFailed ? '赛事报名榜加载失败' : undefined" />
+      </section>
+
+      <section class="analytics-panel" aria-labelledby="dashboard-status">
+        <header class="analytics-panel-header"><h2 id="dashboard-status">赛事状态分布</h2></header>
+        <AnalyticsDistribution :rows="statusRows" :busy="statusBusy" total-label="赛事"
+          :empty-text="statusFailed ? '赛事状态加载失败' : '暂无赛事状态数据'" />
+      </section>
+    </div>
+
+    <section class="analytics-panel quick-entry" aria-labelledby="dashboard-shortcuts">
+      <header class="analytics-panel-header"><h2 id="dashboard-shortcuts">快捷入口</h2></header>
+      <nav class="analytics-shortcuts" aria-label="快捷入口">
+        <RouterLink v-for="entry in shortcuts" :key="entry.label" :to="entry.to" class="analytics-shortcut">
+          <span class="analytics-shortcut-icon" aria-hidden="true">
+            <el-icon :size="17"><component :is="entry.icon" /></el-icon>
+          </span>
+          <span>{{ entry.label }}</span>
+          <el-icon class="analytics-shortcut-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+        </RouterLink>
+      </nav>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
+import { ArrowRight, Calendar, Clock, DataAnalysis, DataLine, Document, Medal, Trophy, VideoPlay } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
-import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
 import { get } from '@/utils/request'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
+import AnalyticsDistribution from '@/components/analytics/AnalyticsDistribution.vue'
+import AnalyticsMetrics from '@/components/analytics/AnalyticsMetrics.vue'
+import AnalyticsRanking from '@/components/analytics/AnalyticsRanking.vue'
 
-const router = useRouter()
+type DashboardStats = {
+  totalEvents: number
+  ongoingEvents: number
+  totalRegistrations: number
+  pendingRegistrations: number
+}
+type RegistrationRanking = { eventId: number; eventName: string; count: number }
+type EventStatus = { status: number; statusName: string; count: number }
+
 const userStore = useUserStore()
 const { shortcut } = useStudentShortcuts()
+const stats = ref<DashboardStats>()
+const overviewFailed = ref(false)
+const ranking = ref<RegistrationRanking[]>([])
+const rankingBusy = ref(!userStore.isStudent)
+const rankingFailed = ref(false)
+const statusRows = ref<{ name: string; value: number; color?: string }[]>([])
+const statusBusy = ref(true)
+const statusFailed = ref(false)
+const overviewDate = new Intl.DateTimeFormat('zh-CN', {
+  month: 'long', day: 'numeric', weekday: 'long', timeZone: 'Asia/Shanghai'
+}).format(new Date())
 
-const stats = ref({
-  totalEvents: 0,
-  ongoingEvents: 0,
-  totalRegistrations: 0,
-  pendingRegistrations: 0,
-  totalResults: 0
-})
-
-const registrationChartRef = ref<HTMLElement>()
-const statusChartRef = ref<HTMLElement>()
-let registrationChart: echarts.ECharts | null = null
-let statusChart: echarts.ECharts | null = null
-
-onMounted(async () => {
-  await loadStats()
-  await loadCharts()
-  window.addEventListener('resize', handleResize)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('resize', handleResize)
-  registrationChart?.dispose()
-  statusChart?.dispose()
-})
-
-function handleResize() {
-  registrationChart?.resize()
-  statusChart?.resize()
+const statusColors: Record<number, string> = {
+  1: '#768aa4',
+  2: '#3b68d8',
+  3: '#13a08f',
+  4: '#8462d2',
+  5: '#df657e'
 }
+
+const metrics = computed(() => [
+  { label: '赛事总数', value: stats.value?.totalEvents, unit: '场', tone: 'blue' as const, icon: Trophy },
+  { label: '进行中赛事', value: stats.value?.ongoingEvents, unit: '场', tone: 'teal' as const, icon: VideoPlay },
+  { label: userStore.isStudent ? '我的报名' : '报名总数', value: stats.value?.totalRegistrations, unit: '条', tone: 'violet' as const, icon: Document },
+  { label: '待审核报名', value: stats.value?.pendingRegistrations, unit: '条', tone: 'amber' as const, icon: Clock }
+])
+
+const shortcuts = computed(() => {
+  const entries: { label: string; icon: typeof Trophy; to: RouteLocationRaw }[] = [
+    { label: userStore.isStudent ? '赛事浏览' : '赛事管理', icon: Trophy, to: shortcut({ name: 'Events' }) }
+  ]
+  if (!userStore.isCoach || userStore.isCollegeResponsible) {
+    entries.push({
+      label: userStore.isStudent ? '我的报名' : '报名管理', icon: Document,
+      to: shortcut({ name: userStore.isStudent ? 'MyRegistrations' : 'Registrations' })
+    })
+  }
+  entries.push(
+    { label: userStore.isAdmin ? '赛程安排' : '赛程查看', icon: Calendar, to: shortcut({ name: 'Schedules' }) },
+    {
+      label: userStore.isStudent ? '成绩查询' : '成绩管理', icon: Medal,
+      to: shortcut({ name: userStore.isStudent ? 'StudentResults' : 'Results' })
+    }
+  )
+  if (!userStore.isStudent) entries.push({ label: '统计分析', icon: DataAnalysis, to: '/statistics' })
+  return entries
+})
+
+onMounted(() => {
+  void loadStats()
+  if (!userStore.isStudent) void loadRanking()
+  void loadStatus()
+})
 
 async function loadStats() {
   try {
-    const res = await get('/statistics/dashboard')
-    if (res.code === 200) {
-      stats.value = res.data
-    }
-  } catch (error) {
-    console.error('加载统计数据失败', error)
+    stats.value = (await get<DashboardStats>('/statistics/dashboard')).data
+  } catch {
+    overviewFailed.value = true
   }
 }
 
-async function loadCharts() {
-  // 报名人数 Top10 图表
-  if (!userStore.isStudent && registrationChartRef.value) {
-    registrationChart = echarts.init(registrationChartRef.value)
-    try {
-      const res = await get('/statistics/registration-top')
-      if (res.code === 200) {
-        const data = res.data || []
-        registrationChart.setOption({
-          tooltip: { trigger: 'axis' },
-          xAxis: {
-            type: 'category',
-            data: data.map((item: any) => item.eventName),
-            axisLabel: {
-              rotate: 30,
-              interval: 0
-            }
-          },
-          yAxis: { type: 'value' },
-          series: [{
-            type: 'bar',
-            data: data.map((item: any) => item.count),
-            itemStyle: {
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: '#409eff' },
-                { offset: 1, color: '#67c23a' }
-              ])
-            }
-          }]
-        })
-      }
-    } catch (error) {
-      console.error('加载报名统计失败', error)
-    }
+async function loadRanking() {
+  try {
+    ranking.value = (await get<RegistrationRanking[]>('/statistics/registration-top')).data || []
+  } catch {
+    rankingFailed.value = true
+  } finally {
+    rankingBusy.value = false
   }
+}
 
-  // 赛事状态分布图表
-  if (statusChartRef.value) {
-    statusChart = echarts.init(statusChartRef.value)
-    try {
-      const res = await get('/statistics/event-status')
-      if (res.code === 200) {
-        const data = res.data || []
-        statusChart.setOption({
-          tooltip: { trigger: 'item' },
-          legend: { bottom: 0 },
-          series: [{
-            type: 'pie',
-            radius: ['40%', '70%'],
-            data: data.map((item: any) => ({
-              name: item.statusName,
-              value: item.count
-            })),
-            emphasis: {
-              itemStyle: {
-                shadowBlur: 10,
-                shadowOffsetX: 0,
-                shadowColor: 'rgba(0, 0, 0, 0.5)'
-              }
-            }
-          }]
-        })
-      }
-    } catch (error) {
-      console.error('加载状态统计失败', error)
-    }
+async function loadStatus() {
+  try {
+    const { data } = await get<EventStatus[]>('/statistics/event-status')
+    statusRows.value = (data || []).map(row => ({ name: row.statusName, value: row.count, color: statusColors[row.status] }))
+  } catch {
+    statusFailed.value = true
+  } finally {
+    statusBusy.value = false
   }
 }
 </script>
 
-<style lang="scss" scoped>
-.dashboard-container {
-  .stat-cards {
-    margin-bottom: 20px;
-  }
+<style scoped>
+.analytics-dashboard-viewer {
+  grid-template-columns: minmax(0, 1fr);
+}
 
-  .stat-card {
-    :deep(.el-card__body) {
-      display: flex;
-      align-items: center;
-      padding: 20px;
-    }
-
-    .stat-icon {
-      width: 60px;
-      height: 60px;
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-right: 20px;
-
-      .el-icon {
-        font-size: 28px;
-        color: #fff;
-      }
-    }
-
-    .stat-info {
-      .stat-value {
-        font-size: 28px;
-        font-weight: bold;
-        color: #333;
-      }
-
-      .stat-label {
-        font-size: 14px;
-        color: #999;
-        margin-top: 5px;
-      }
-    }
-  }
-
-  .chart-row {
-    margin-bottom: 20px;
-  }
-
-  .chart-container {
-    height: 300px;
-  }
-
-  .quick-entry {
-    .entry-list {
-      display: flex;
-      justify-content: space-around;
-    }
-
-    .entry-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 20px 40px;
-      cursor: pointer;
-      border-radius: 8px;
-      transition: all 0.3s;
-
-      &:hover {
-        background-color: #f5f7fa;
-      }
-
-      .el-icon {
-        font-size: 32px;
-        color: #409eff;
-        margin-bottom: 10px;
-      }
-
-      span {
-        font-size: 14px;
-        color: #666;
-      }
-    }
-  }
+.analytics-dashboard-viewer .analytics-distribution {
+  max-width: 620px;
+  margin-inline: auto;
 }
 </style>

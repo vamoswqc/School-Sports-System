@@ -7,6 +7,10 @@ export {}
 
 declare module 'vue' {
   export interface GlobalComponents {
+    AnalyticsChart: typeof import('./components/analytics/AnalyticsChart.vue')['default']
+    AnalyticsDistribution: typeof import('./components/analytics/AnalyticsDistribution.vue')['default']
+    AnalyticsMetrics: typeof import('./components/analytics/AnalyticsMetrics.vue')['default']
+    AnalyticsRanking: typeof import('./components/analytics/AnalyticsRanking.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElAside: typeof import('element-plus/es')['ElAside']
     ElAvatar: typeof import('element-plus/es')['ElAvatar']
