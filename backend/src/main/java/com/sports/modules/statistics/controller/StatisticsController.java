@@ -58,7 +58,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取概览统计数据")
     @GetMapping("/overview")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public Result<Map<String, Object>> getOverview(EventQueryDTO range) {
         Map<String, Object> data = new HashMap<>();
 
@@ -77,7 +77,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取赛事报名人数Top10")
     @GetMapping("/registration-top")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public Result<List<Map<String, Object>>> getRegistrationTop(EventQueryDTO range) {
         // 获取所有赛事
         List<Event> events = eventService.list(eventQuery(range));
@@ -107,7 +107,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取成绩分布统计")
     @GetMapping("/score-distribution")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public Result<List<Map<String, Object>>> getScoreDistribution(@RequestParam Long eventId) {
         eventAccess.requireCompetitionOperator(eventAccess.requireVisible(eventId));
         // 获取该赛事的所有成绩
@@ -139,7 +139,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取月度趋势统计")
     @GetMapping("/monthly-trend")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public Result<List<Map<String, Object>>> getMonthlyTrend(EventQueryDTO range) {
         List<Map<String, Object>> result = new ArrayList<>();
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM");
@@ -184,7 +184,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取赛事类型分布统计")
     @GetMapping("/type-distribution")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public Result<List<Map<String, Object>>> getTypeDistribution(EventQueryDTO range) {
         List<Event> events = eventService.list(eventQuery(range));
 
@@ -263,7 +263,12 @@ public class StatisticsController {
             if (SecurityUtils.isTeacher()) {
                 Long collegeId = SecurityUtils.getLoginUser().getCollegeId();
                 boolean responsible = colleges.isResponsibleTeacher(SecurityUtils.getUserId(), collegeId, false);
-                registrations.eq(Registration::getCollegeId, responsible ? collegeId : -1L);
+                if (responsible) {
+                    registrations.eq(Registration::getCollegeId, collegeId)
+                            .inSql(Registration::getEventId, "SELECT id FROM event WHERE is_deleted=0 AND participation_scope='COLLEGE'");
+                } else {
+                    registrations.eq(Registration::getCollegeId, -1L);
+                }
             }
         }
         if (SecurityUtils.isStudent()) {
@@ -288,7 +293,7 @@ public class StatisticsController {
     }
 
     @GetMapping("/participation")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public Result<Map<String, Map<String, Long>>> participation(EventQueryDTO range) {
         List<Long> ids = eventService.list(eventQuery(range)).stream().map(Event::getId).toList();
         var items = sportItemService.list(withEvents(new LambdaQueryWrapper<SportItem>(), SportItem::getEventId, ids));

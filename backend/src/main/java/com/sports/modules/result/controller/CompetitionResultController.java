@@ -41,20 +41,20 @@ public class CompetitionResultController {
     private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     @GetMapping("/entry-projects")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<List<com.sports.modules.sportitem.service.ProjectCoachAccess.Project>> entryProjects() {
         return Result.success(projectCoaches.projects());
     }
 
     @GetMapping("/entry-participants")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<List<com.sports.modules.sportitem.service.ProjectCoachAccess.Participant>> entryParticipants(@RequestParam Long sportItemId) {
         return Result.success(projectCoaches.participants(sportItemId));
     }
 
     @Operation(summary = "分页查询成绩")
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<PageResult<CompetitionResultVO>> pageResults(
             @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "10") Integer size,
@@ -68,7 +68,7 @@ public class CompetitionResultController {
 
     @Operation(summary = "获取成绩排名")
     @GetMapping("/ranking")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<List<CompetitionResult>> getRanking(@RequestParam Long eventId, @RequestParam Long sportItemId) {
         return Result.success(competitionResultService.getRankingByEventAndItem(eventId, sportItemId));
     }
@@ -99,7 +99,7 @@ public class CompetitionResultController {
 
     @Operation(summary = "录入成绩")
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> saveResult(@Valid @RequestBody CompetitionResult result) {
         competitionResultService.saveResult(result);
         return Result.success();
@@ -107,7 +107,7 @@ public class CompetitionResultController {
 
     @Operation(summary = "批量录入成绩")
     @PostMapping("/batch")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> batchSaveResults(@RequestBody List<CompetitionResult> results) {
         competitionResultService.batchSaveResults(results);
         return Result.success();
@@ -115,7 +115,7 @@ public class CompetitionResultController {
 
     @Operation(summary = "更新成绩")
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> updateResult(@PathVariable Long id, @Valid @RequestBody CompetitionResult result) {
         result.setId(id);
         competitionResultService.updateResult(result);
@@ -124,21 +124,21 @@ public class CompetitionResultController {
 
     @Operation(summary = "删除成绩")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> deleteResult(@PathVariable Long id) {
         competitionResultService.deleteResult(id);
         return Result.success();
     }
 
     @PutMapping("/{id}/publication")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> changePublication(@PathVariable Long id, @RequestParam boolean published) {
         competitionResultService.changePublication(id, published);
         return Result.success();
     }
 
     @GetMapping("/publication")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<PublishedResultVO.Preview> previewPublication(@RequestParam Long eventId,
             @RequestParam Long sportItemId, @RequestParam(defaultValue = "1") int current,
             @RequestParam(defaultValue = "20") int size) {
@@ -146,7 +146,7 @@ public class CompetitionResultController {
     }
 
     @PutMapping("/publication")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> changeProjectPublication(@RequestParam Long eventId, @RequestParam Long sportItemId,
                                                    @RequestParam boolean published) {
         competitionResultService.changeProjectPublication(eventId, sportItemId, published);
@@ -161,7 +161,7 @@ public class CompetitionResultController {
 
     @Operation(summary = "导出成绩Excel")
     @GetMapping("/export")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public void exportResults(@RequestParam(required = false) Long eventId,
                               HttpServletResponse response) throws IOException {
         List<ResultExportRow> rows = competitionResultService.listResultsVO(eventId).stream()
@@ -193,7 +193,7 @@ public class CompetitionResultController {
 
     @Operation(summary = "下载成绩导入模板")
     @GetMapping("/template")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasRole('TEACHER')")
     public void downloadTemplate(HttpServletResponse response) throws IOException {
         String fileName = URLEncoder.encode("成绩导入模板.xlsx", StandardCharsets.UTF_8).replaceAll("\\+", "%20");
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -206,7 +206,7 @@ public class CompetitionResultController {
 
     @Operation(summary = "导入成绩Excel")
     @PostMapping("/import")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Map<String, Object>> importResults(@RequestParam("file") MultipartFile file,
                                                      @RequestParam("eventId") Long eventId) {
         return Result.success("导入完成", competitionResultService.importResults(eventId, file));

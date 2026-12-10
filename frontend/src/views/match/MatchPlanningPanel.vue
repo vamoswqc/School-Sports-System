@@ -35,14 +35,15 @@
       <el-table-column label="操作" width="186">
         <template #default="{ row }">
           <div class="management-actions">
-            <RouterLink v-if="row.state === 'NO_SCHEDULE'" class="planning-link"
+            <RouterLink v-if="userStore.isCoach && row.state === 'NO_SCHEDULE'" class="planning-link"
               :to="{ name: 'Schedules', query: { eventId: row.eventId, sportItemId: row.sportItemId } }">去排赛程</RouterLink>
+            <span v-else-if="row.state === 'NO_SCHEDULE'" class="management-meta">待项目裁判排程</span>
             <el-button v-else-if="!roundNo" type="primary" link @click="$emit('openRound', row)">
-              {{ row.state === 'NEEDS_MATCHES' ? '编排对阵' : '查看对阵' }}
+              {{ userStore.isCoach && row.state === 'NEEDS_MATCHES' ? '编排对阵' : '查看对阵' }}
             </el-button>
-            <el-button v-if="row.state === 'READY'" type="primary" link :loading="saving"
+            <el-button v-if="userStore.isCoach && row.state === 'READY'" type="primary" link :loading="saving"
               @click="changePublication(row, true)">发布本轮</el-button>
-            <el-button v-if="row.state === 'PUBLISHED' && !row.started" link :loading="saving"
+            <el-button v-if="userStore.isCoach && row.state === 'PUBLISHED' && !row.started" link :loading="saving"
               @click="changePublication(row, false)">撤回本轮</el-button>
           </div>
         </template>
@@ -61,7 +62,10 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useUserStore } from '@/stores/user'
 import { get, put } from '@/utils/request'
+
+const userStore = useUserStore()
 
 type RoundState = 'NO_SCHEDULE' | 'NEEDS_MATCHES' | 'READY' | 'PUBLISHED'
 type RoundRow = {

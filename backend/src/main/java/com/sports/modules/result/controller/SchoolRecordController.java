@@ -20,26 +20,26 @@ public class SchoolRecordController {
     public record Submission(@NotNull Long resultId, @NotNull LocalDate achievedOn) {}
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'EVENT_ADMIN', 'SUPER_ADMIN')")
     public Result<List<SchoolRecordService.RecordRow>> list() {
         return Result.success(service.publishedRecords());
     }
 
     @GetMapping("/manage")
-    @PreAuthorize("hasAnyRole('TEACHER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('TEACHER', 'EVENT_ADMIN')")
     public Result<List<SchoolRecordService.RecordRow>> manage() {
         return Result.success(service.managementRecords());
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('TEACHER', 'ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> submit(@RequestBody @Valid Submission request) {
         service.submit(request.resultId(), request.achievedOn());
         return Result.success();
     }
 
     @PutMapping("/{resultId}/review")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> review(@PathVariable Long resultId, @RequestParam boolean approved) {
         service.review(resultId, approved);
         return Result.success();

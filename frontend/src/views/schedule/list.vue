@@ -1,7 +1,7 @@
 <template>
   <div class="page-container" :class="{ 'management-page': !userStore.isStudent }">
-    <ScheduleEventPicker v-if="userStore.isAdmin && !applied.eventId" />
-    <el-card v-if="userStore.isAdmin && applied.eventId" shadow="never" class="management-panel planning-panel" v-loading="planningLoading">
+    <ScheduleEventPicker v-if="usesWorkspace && !applied.eventId" />
+    <el-card v-if="usesWorkspace && applied.eventId" shadow="never" class="management-panel planning-panel" v-loading="planningLoading">
       <template #header>
         <div class="management-heading">
           <div class="management-title">
@@ -36,7 +36,8 @@
             赛事项目安排
           </el-button>
         </div>
-        <el-empty v-if="!planningProjects.length && !planningLoading" :image-size="65" description="本赛事暂无运动项目">
+        <el-empty v-if="!planningProjects.length && !planningLoading" :image-size="65"
+          :description="userStore.isCoach ? '本赛事暂无指派给你负责的项目' : '本赛事暂无运动项目'">
           <el-button v-if="canMaintainProjects" type="primary" @click="openEventProjects(true)">新增项目</el-button>
         </el-empty>
         <div v-else-if="planningProjects.length">
@@ -58,25 +59,25 @@
       </template>
     </el-card>
 
-    <el-card v-if="!userStore.isAdmin || planningEvent" shadow="never" :class="{ 'management-panel': !userStore.isStudent }">
+    <el-card v-if="!usesWorkspace || planningEvent" shadow="never" :class="{ 'management-panel': !userStore.isStudent }">
       <template #header>
         <span v-if="userStore.isStudent">赛程查看</span>
         <div v-else class="management-heading">
-          <h2 v-if="userStore.isAdmin">{{ selectedPlanningProject ? selectedPlanningProject.name + ' · 场次安排' : '赛事场次' }}</h2>
+          <h2 v-if="usesWorkspace">{{ selectedPlanningProject ? selectedPlanningProject.name + (canEditSchedules ? ' · 场次安排' : ' · 场次进度') : '赛事场次' }}</h2>
           <div v-else class="management-title">
             <span class="management-title-icon"><el-icon :size="21"><Calendar /></el-icon></span>
             <h1>赛程查看</h1>
           </div>
           <div class="management-actions">
-            <el-button v-if="!userStore.isAdmin && eventReturnLabel" @click="router.back()">
+            <el-button v-if="!usesWorkspace && eventReturnLabel" @click="router.back()">
               <el-icon><ArrowLeft /></el-icon>{{ eventReturnLabel }}
             </el-button>
-            <el-radio-group v-if="userStore.isAdmin" :model-value="applied.view"
+            <el-radio-group v-if="usesWorkspace" :model-value="applied.view"
               @update:model-value="changeView" aria-label="赛程查看方式">
               <el-radio-button value="agenda">日程</el-radio-button>
               <el-radio-button value="table">表格</el-radio-button>
             </el-radio-group>
-            <el-button v-if="userStore.isAdmin && canPlanEvent" type="primary" :disabled="!selectedActiveProject" @click="handleAdd">
+            <el-button v-if="canPlanEvent" type="primary" :disabled="!selectedActiveProject" @click="handleAdd">
               <el-icon><Plus /></el-icon>新增赛程
             </el-button>
           </div>
@@ -106,13 +107,13 @@
       </div>
       <el-form :inline="userStore.isStudent" :label-position="userStore.isStudent ? 'right' : 'top'"
         :class="userStore.isStudent ? 'search-form' : 'management-filters'" @submit.prevent="search">
-        <el-form-item v-if="!userStore.isAdmin" label="赛事">
+        <el-form-item v-if="!usesWorkspace" label="赛事">
           <el-select v-model="queryParams.eventId" class="event-filter" placeholder="全部赛事" clearable filterable
             @change="changeFilterEvent">
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!userStore.isAdmin" label="运动项目">
+        <el-form-item v-if="!usesWorkspace" label="运动项目">
           <el-select v-model="queryParams.sportItemId" class="item-filter" clearable filterable
             :disabled="!queryParams.eventId" :placeholder="queryParams.eventId ? '全部项目' : '请先选择赛事'">
             <el-option v-for="item in filterProjectOptions" :key="item.id" :label="item.name" :value="item.id" />
@@ -150,13 +151,13 @@
               <div class="agenda-content">
                 <strong>{{ row.sportItemName || '运动项目' }}<template v-if="row.scheduleName"> · {{ row.scheduleName }}</template></strong>
                 <div class="agenda-meta">
-                  <RouterLink v-if="userStore.isCoach && row.eventName" class="schedule-event-link" :to="eventLink(row.eventId)">
+                  <RouterLink v-if="!usesWorkspace && userStore.isCoach && row.eventName" class="schedule-event-link" :to="eventLink(row.eventId)">
                     {{ row.eventName }}
                   </RouterLink>
-                  <el-button v-else-if="!userStore.isAdmin && row.eventName && applied.eventId !== row.eventId" type="primary" link
+                  <el-button v-else-if="!usesWorkspace && row.eventName && applied.eventId !== row.eventId" type="primary" link
                     @click="filterAgendaEvent(row.eventId)">{{ row.eventName }}</el-button>
-                  <span v-else-if="!userStore.isAdmin">{{ row.eventName || '赛事' }}</span>
-                  <span v-if="row.responsibleCoachName">项目负责人：{{ row.responsibleCoachName }}</span>
+                  <span v-else-if="!usesWorkspace">{{ row.eventName || '赛事' }}</span>
+                  <span v-if="row.responsibleCoachName">项目裁判：{{ row.responsibleCoachName }}</span>
                   <span v-if="row.roundNo">第 {{ row.roundNo }} 轮</span>
                   <span v-if="row.groupNo">{{ row.groupNo }}</span>
                 </div>
@@ -168,13 +169,13 @@
                 :round="!userStore.isStudent" :disable-transitions="!userStore.isStudent">{{ getStatusName(row.status) }}</el-tag>
               <StudentScheduleAction v-if="userStore.isStudent" class="agenda-action"
                 :schedule="row" :publication="publicationFor(row)" />
-              <div v-if="!userStore.isAdmin && row.matchesPublished && row.status !== 4" class="agenda-action">
+              <div v-if="!usesWorkspace && row.matchesPublished && row.status !== 4" class="agenda-action">
                 <PublishedMatchList :schedule-id="row.id" :title="matchDialogTitle(row)" />
               </div>
-              <div v-if="userStore.isAdmin && row.matchRequired && row.status !== 4" class="agenda-action">
+              <div v-if="usesWorkspace && row.matchRequired && row.status !== 4" class="agenda-action">
                 <RouterLink class="schedule-event-link" :to="matchLink(row)">{{ matchActionText(row) }}</RouterLink>
               </div>
-              <ScheduleManagementActions v-if="canPlanEvent" class="agenda-action" :status="row.status"
+              <ScheduleManagementActions v-if="canPlanEvent && isOwnProject(row.sportItemId)" class="agenda-action" :status="row.status"
                 :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
                 @edit="handleEdit(row)" @start="handleStart(row)" @complete="handleComplete(row)" @remove="handleDelete(row)" />
             </li>
@@ -205,17 +206,18 @@
         <el-table-column prop="location" label="场地" min-width="110" show-overflow-tooltip>
           <template #default="{ row }">{{ row.location || '场地待定' }}</template>
         </el-table-column>
-        <el-table-column prop="responsibleCoachName" label="项目负责人" min-width="125">
+        <el-table-column prop="responsibleCoachName" label="项目裁判" min-width="125">
           <template #default="{ row }">{{ row.responsibleCoachName || '未指派' }}</template>
         </el-table-column>
-        <el-table-column v-if="userStore.isAdmin" label="操作" width="162">
+        <el-table-column v-if="usesWorkspace" label="操作" width="168">
           <template #default="{ row }">
             <RouterLink v-if="row.matchRequired && row.status !== 4" class="schedule-event-link" :to="matchLink(row)">
               {{ matchActionText(row) }}
             </RouterLink>
-            <ScheduleManagementActions v-if="canPlanEvent" :status="row.status" :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
+            <ScheduleManagementActions v-if="canPlanEvent && isOwnProject(row.sportItemId)" :status="row.status" :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
               @edit="handleEdit(row)" @start="handleStart(row)"
               @complete="handleComplete(row)" @remove="handleDelete(row)" />
+            <span v-else-if="userStore.isEventOrganizer && !row.matchRequired" class="management-meta">由项目裁判执裁</span>
           </template>
         </el-table-column>
         <template #empty>
@@ -239,8 +241,8 @@
       />
     </el-card>
 
-    <!-- 新增/编辑弹窗 -->
-    <el-dialog v-if="userStore.isAdmin" v-model="dialogVisible" :title="dialogTitle" width="min(600px, calc(100vw - 24px))" destroy-on-close>
+    <!-- 新增/编辑弹窗（仅项目裁判） -->
+    <el-dialog v-if="canEditSchedules" v-model="dialogVisible" :title="dialogTitle" width="min(600px, calc(100vw - 24px))" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" class="management-editor" label-position="top">
         <el-form-item label="所属赛事" prop="eventId">
           <span class="schedule-reference">{{ planningEvent?.name || editingSchedule?.eventName || '—' }}</span>
@@ -270,13 +272,8 @@
         <el-form-item label="场地" prop="location">
           <el-input v-model="formData.location" maxlength="200" placeholder="请输入比赛场地" />
         </el-form-item>
-        <el-form-item label="项目负责人" prop="responsibleCoachId" class="management-editor-wide">
-          <el-select v-model="formData.responsibleCoachId" filterable clearable placeholder="选择负责该项目的教练"
-            aria-label="项目负责人" no-data-text="暂无可用教练，请先在用户管理中创建教练账号">
-            <el-option v-for="coach in coachOptions" :key="coach.id" :value="coach.id"
-              :label="`${coach.name}（${coach.username}）${coach.college ? ' · ' + coach.college : ''}`" />
-          </el-select>
-          <p class="management-meta">同一项目的所有场次共用负责人；一名教练可负责多个项目，清空后取消成绩录入权限。</p>
+        <el-form-item label="项目裁判" class="management-editor-wide">
+          <span class="schedule-reference">{{ userStore.userInfo?.realName || '本人' }}（由赛事组织者在项目安排中指派）</span>
         </el-form-item>
         <el-form-item label="备注" prop="remark" class="management-editor-wide">
           <el-input v-model="formData.remark" type="textarea" :rows="2" placeholder="请输入备注" />
@@ -314,7 +311,7 @@ const publicationFor = useProjectPublication()
 type View = 'agenda' | 'table'
 type DateRange = [string, string]
 type ScheduleOption = { id: number; name: string }
-type PlanningProject = ScheduleOption & { status: number; participationMode?: string }
+type PlanningProject = ScheduleOption & { status: number; participationMode?: string; responsibleCoachId?: number | null }
 type ScheduleRow = {
   id: number
   eventId: number
@@ -347,8 +344,10 @@ type ScheduleQuery = {
   view: View
 }
 
-const defaultView: View = userStore.isAdmin ? 'table' : 'agenda'
-const defaultSize = userStore.isAdmin ? 10 : 20
+const canEditSchedules = computed(() => userStore.isCoach && userStore.isProjectResponsible)
+const usesWorkspace = computed(() => userStore.isEventOrganizer || canEditSchedules.value)
+const defaultView: View = usesWorkspace.value ? 'table' : 'agenda'
+const defaultSize = usesWorkspace.value ? 10 : 20
 const pageSizes = [10, 20, 50, 100]
 const dateRange = ref<DateRange | null>(null)
 const todayDate = dayjs().format('YYYY-MM-DD')
@@ -394,20 +393,30 @@ const planningFailed = ref(false)
 const projectKeyword = ref('')
 let planningRequest = 0
 
-const canMaintainProjects = computed(() => userStore.isAdmin && [1, 2].includes(planningEvent.value?.status ?? 0))
-const canPlanEvent = computed(() => userStore.isAdmin && [2, 3].includes(planningEvent.value?.status ?? 0))
+const canMaintainProjects = computed(() => userStore.isEventOrganizer && [1, 2].includes(planningEvent.value?.status ?? 0))
+const canPlanEvent = computed(() => canEditSchedules.value && [2, 3].includes(planningEvent.value?.status ?? 0))
 const selectedPlanningProject = computed(() => planningProjects.value.find(project => project.id === applied.value.sportItemId))
-const selectedActiveProject = computed(() => selectedPlanningProject.value?.status === 1)
+const selectedActiveProject = computed(() => selectedPlanningProject.value?.status === 1 && isOwnProject(selectedPlanningProject.value.id))
+function isOwnProject(sportItemId?: number | null) {
+  if (!canEditSchedules.value || !sportItemId) return false
+  const project = planningProjects.value.find(item => item.id === sportItemId)
+  if (!project) return true
+  return project.responsibleCoachId === userStore.userInfo?.userId
+}
 const visiblePlanningProjects = computed(() => {
   const keyword = projectKeyword.value.trim().toLowerCase()
   return planningProjects.value.filter(project => project.name.toLowerCase().includes(keyword))
 })
 const planningHint = computed(() => {
-  if (planningEvent.value?.status === 1) return '可先设置运动项目，赛事发布后即可安排场次。'
+  if (userStore.isEventOrganizer) {
+    return planningEvent.value?.status === 1
+      ? '可点击右侧「赛事项目安排」配置项目并指派项目裁判；赛事发布后由各项目裁判安排场次。'
+      : '赛事组织者只读督导视图；具体场次编排、开赛与完赛由各项目裁判负责。'
+  }
   if (!canPlanEvent.value) return '当前赛事可查阅项目与赛程。'
-  if (applied.value.sportItemId && !selectedPlanningProject.value) return '所选项目不在本赛事中，请重新选择。'
+  if (applied.value.sportItemId && !selectedPlanningProject.value) return '所选项目不在你负责的项目中，请重新选择。'
   if (selectedPlanningProject.value && !selectedActiveProject.value) return '该项目已停用，可查阅已有场次。'
-  if (planningProjects.value.length && !selectedPlanningProject.value) return '选择一个项目即可新增该项目的赛程。'
+  if (planningProjects.value.length && !selectedPlanningProject.value) return '选择一个本人负责的项目即可新增该项目的赛程。'
   return ''
 })
 
@@ -430,7 +439,7 @@ const emptyText = computed(() => {
   if (loadFailed.value) return '赛程加载失败，请重新查询'
   if (selectedDay.value) return `${dayjs(selectedDay.value).format('M月D日')}没有符合条件的赛程`
   if (showingCalendarWeek.value) return '这周没有符合条件的赛程'
-  if (userStore.isAdmin && !applied.value.dateRange && !applied.value.location && !applied.value.legacyHistory) {
+  if (usesWorkspace.value && !applied.value.dateRange && !applied.value.location && !applied.value.legacyHistory) {
     return selectedPlanningProject.value ? '该项目暂无赛程' : '本赛事暂无赛程'
   }
   return '没有符合条件的赛程'
@@ -446,7 +455,6 @@ const dialogVisible = ref(false)
 const submitLoading = ref(false)
 const formRef = ref<FormInstance>()
 const editingSchedule = ref<ScheduleRow>()
-const coachOptions = ref<{ id: number; name: string; username: string; college?: string }[]>([])
 const dialogTitle = computed(() => editingSchedule.value ? '编辑赛程' : '新增赛程')
 
 const formData = reactive({
@@ -483,7 +491,7 @@ function readQuery(): ScheduleQuery {
   const fromDate = queryDate(query.fromDate)
   const toDate = queryDate(query.toDate)
   const size = queryId(query.size)
-  const view: View = userStore.isAdmin && query.view === 'agenda' ? 'agenda' : defaultView
+  const view: View = usesWorkspace.value && query.view === 'agenda' ? 'agenda' : defaultView
   const explicitRange: DateRange | null = fromDate && toDate && fromDate <= toDate ? [fromDate, toDate] : null
   const legacyHistory = !explicitRange && query.period === 'history'
   let dates = explicitRange
@@ -523,7 +531,7 @@ watch(applied, (state, previous) => {
   queryParams.sportItemId = state.sportItemId
   queryParams.location = state.location
   dateRange.value = state.dateRange
-  if (userStore.isAdmin) {
+  if (usesWorkspace.value) {
     if (!previous || previous.eventId !== state.eventId) {
       dialogVisible.value = false
       projectKeyword.value = ''
@@ -559,7 +567,9 @@ async function loadPlanningEvent(eventId: number | null) {
     ])
     if (request === planningRequest) {
       planningEvent.value = event.data
-      planningProjects.value = projects.data
+      planningProjects.value = userStore.isCoach
+        ? projects.data.filter(project => project.responsibleCoachId === userStore.userInfo?.userId)
+        : projects.data
     }
   } catch {
     if (request === planningRequest) planningFailed.value = true
@@ -634,7 +644,7 @@ async function loadData() {
       location: state.location || undefined,
       fromDate: state.dateRange?.[0],
       toDate: state.legacyHistory ? dayjs(todayDate).subtract(1, 'day').format('YYYY-MM-DD') : state.dateRange?.[1],
-      latestFirst: state.legacyHistory || (!userStore.isAdmin && state.view === 'agenda' && !state.dateRange),
+      latestFirst: state.legacyHistory || (!usesWorkspace.value && state.view === 'agenda' && !state.dateRange),
       current: state.current,
       size: state.size
     })
@@ -688,7 +698,7 @@ function updateQuery(state: ScheduleQuery) {
 }
 
 function changeView(value: unknown) {
-  if (userStore.isAdmin && (value === 'agenda' || value === 'table') && value !== applied.value.view) {
+  if (usesWorkspace.value && (value === 'agenda' || value === 'table') && value !== applied.value.view) {
     const state = applied.value
     const dates = state.legacyHistory ? null : state.dateRange || defaultDates(value, state.eventId)
     void updateQuery({ ...state, view: value, dateRange: dates, current: 1 })
@@ -725,7 +735,7 @@ function filterAgendaEvent(eventId: number) {
 
 function resetQuery() {
   queryParams.location = ''
-  if (!userStore.isAdmin) {
+  if (!usesWorkspace.value) {
     queryParams.eventId = null
     changeFilterEvent()
   }
@@ -758,6 +768,7 @@ function matchDialogTitle(row: ScheduleRow) {
 }
 
 function matchActionText(row: ScheduleRow) {
+  if (!canEditSchedules.value) return '查看对阵'
   return row.matchesPublished || row.status !== 1 ? '查看对阵' : '编排对阵'
 }
 
@@ -791,12 +802,6 @@ function getStatusName(status: number) {
   return map[status] || '未知'
 }
 
-async function loadProjectCoach(itemId: number) {
-  const [coaches, project] = await Promise.all([get('/schedules/coaches'), get(`/sport-items/${itemId}`)])
-  coachOptions.value = coaches.data || []
-  formData.responsibleCoachId = project.data?.responsibleCoachId ?? null
-}
-
 async function handleAdd() {
   const event = planningEvent.value
   const project = selectedPlanningProject.value
@@ -808,7 +813,6 @@ async function handleAdd() {
     eventId: event.id, sportItemId: project.id, scheduleName: '', roundNo: 1,
     groupNo: '', matchDate: day ?? onlyDate ?? '', startTime: '', endTime: '', location: '', remark: ''
   })
-  await loadProjectCoach(formData.sportItemId!)
   dialogVisible.value = true
 }
 
@@ -826,7 +830,6 @@ async function handleEdit(row: ScheduleRow) {
     location: row.location ?? '',
     remark: row.remark ?? ''
   })
-  await loadProjectCoach(formData.sportItemId!)
   dialogVisible.value = true
 }
 

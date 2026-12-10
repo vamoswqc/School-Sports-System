@@ -3,7 +3,12 @@
     <el-card shadow="never" class="management-panel">
       <template #header>
         <div class="management-heading">
-          <h1>对阵管理</h1>
+          <div>
+            <h1>{{ userStore.isCoach ? '对阵管理' : '对阵进度（督导）' }}</h1>
+            <p v-if="userStore.isEventOrganizer" class="management-heading-note">
+              赛事组织者只读督导视图，具体对阵抽签、按轮发布与比分录入由各项目裁判执行
+            </p>
+          </div>
           <div class="management-actions">
             <el-button v-if="view === 'arranged' && queryParams.sportItemId" @click="returnToSchedule">返回赛程安排</el-button>
             <el-radio-group :model-value="view" aria-label="对阵管理视图" @update:model-value="changeView">
@@ -51,7 +56,7 @@
             {{ [scopedSchedule.scheduleName, scopedSchedule.matchDate, scopedSchedule.startTime, scopedSchedule.location].filter(Boolean).join(' · ') }}
           </div>
         </div>
-        <el-button type="primary" @click="handleAdd">
+        <el-button v-if="userStore.isCoach" type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增对阵
         </el-button>
       </div>
@@ -87,10 +92,10 @@
         <el-table-column prop="eventName" label="赛事" min-width="150" show-overflow-tooltip />
         <el-table-column prop="groupNo" label="分组" width="80" />
         <el-table-column prop="id" label="编号" width="72" />
-        <el-table-column label="操作" width="108" fixed="right">
+        <el-table-column v-if="userStore.isCoach" label="操作" width="108" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status !== 4" type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="userStore.isAdmin && row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -167,7 +172,6 @@ import { computed, ref, reactive, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useRoute, useRouter } from 'vue-router'
-import type { ProjectRegistrationSummary } from '@/types/registration'
 import { get, post, put, del } from '@/utils/request'
 import MatchPlanningPanel from './MatchPlanningPanel.vue'
 
@@ -294,8 +298,7 @@ function readId(value: unknown) {
 async function loadEventOptions() {
   const res = await get('/events', { size: 100 })
   if (res.code === 200) {
-    eventOptions.value = (res.data.records || []).filter((event: { participationScope?: string }) =>
-      !userStore.isCoach || event.participationScope !== 'COLLEGE')
+    eventOptions.value = res.data.records || []
   }
 }
 
@@ -306,7 +309,10 @@ async function loadItems(eventId: number | null, target: any) {
   }
   const res = await get('/sport-items', { eventId, size: 100 })
   if (res.code === 200) {
-    target.value = (res.data.records || []).filter((item: any) => item.requiresMatch ?? (item.type === 'BALL' || item.scoreType === 'WIN_LOSS'))
+    const items = (res.data.records || []).filter((item: any) => item.requiresMatch ?? (item.type === 'BALL' || item.scoreType === 'WIN_LOSS'))
+    target.value = userStore.isCoach
+      ? items.filter((item: any) => item.responsibleCoachId === userStore.userInfo?.userId)
+      : items
   }
 }
 
@@ -315,9 +321,9 @@ async function loadPlayers(eventId: number | null, sportItemId: number | null) {
     playerOptions.value = []
     return
   }
-  const res = await get('/registrations', { eventId, sportItemId, status: 'APPROVED', size: 200 })
+  const res = await get<{ pending: number; participants: any[] }>('/matches/roster', { eventId, sportItemId })
   if (res.code === 200) {
-    playerOptions.value = res.data.records || []
+    playerOptions.value = res.data.participants || []
   }
 }
 
@@ -419,20 +425,19 @@ async function generateMatches() {
     const schedule = scheduleOptions.value.find(row => row.id === formData.scheduleId)
     let explanation = '按上一轮胜者统一抽签，并分配到本轮全部已安排场次？'
     if (!schedule?.roundNo || schedule.roundNo === 1) {
-      const { data: roster } = await get<ProjectRegistrationSummary>('/registrations/project-summary', {
+      const { data: roster } = await get<{ pending: number; participants: any[] }>('/matches/roster', {
         eventId: formData.eventId, sportItemId: formData.sportItemId
       })
       if (roster.pending) {
         ElMessage.warning(`该项目还有 ${roster.pending} 条报名待审核`)
         return
       }
-      if (roster.approved < 2 || roster.approved % 2 !== 0) {
+      const approved = roster.participants.length
+      if (approved < 2 || approved % 2 !== 0) {
         ElMessage.warning('自动抽签需要至少两人或两队，且数量为偶数。')
         return
       }
-      const unit = roster.team ? '队' : '人'
-      const details = roster.colleges.map(college => `${college.college} ${college.approved}${unit}`).join('、')
-      explanation = `已通过 ${roster.approved}${unit}（${details}）。统一抽签并分配到本轮全部已安排场次？`
+      explanation = `已通过 ${approved} 位/支参赛方。统一抽签并分配到本轮全部已安排场次？`
     }
     const confirmed = await ElMessageBox.confirm(explanation, '确认抽签', { type: 'warning' }).then(() => true, () => false)
     if (!confirmed) return

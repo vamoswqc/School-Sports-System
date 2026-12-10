@@ -134,6 +134,9 @@ public class EventAccess {
         if (SecurityUtils.isTeacher() && !projectCoaches.assignedEventIds().contains(event.getId())) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
+        if (SecurityUtils.isStudent()) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        }
     }
 
     // Keep registration and dependent writes ordered against state changes.

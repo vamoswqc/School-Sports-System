@@ -5,8 +5,10 @@
         <div class="management-title">
           <span class="management-title-icon"><el-icon :size="21"><Calendar /></el-icon></span>
           <div>
-            <h1>赛程安排</h1>
-            <p class="management-heading-note">选择赛事后，进入项目与场次安排</p>
+            <h1>{{ userStore.isProjectResponsible ? '赛程安排' : '赛程督导' }}</h1>
+            <p class="management-heading-note">
+              {{ userStore.isProjectResponsible ? '选择赛事后，安排本人负责项目的场次并推进开赛' : '选择赛事查看全校赛程进度（具体场次由项目裁判编排）' }}
+            </p>
           </div>
         </div>
       </div>
@@ -49,7 +51,7 @@
           </div>
           <footer class="picker-event-footer">
             <RouterLink class="picker-entry" :to="planningLink(event.id)">
-              {{ event.status === 2 || event.status === 3 ? '进入编排' : '查看项目与赛程' }}
+              {{ userStore.isProjectResponsible && (event.status === 2 || event.status === 3) ? '进入编排' : '查看项目与赛程' }}
               <el-icon><ArrowRight /></el-icon>
             </RouterLink>
           </footer>
@@ -69,10 +71,12 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Calendar, Location } from '@element-plus/icons-vue'
+import { useUserStore } from '@/stores/user'
 import { get } from '@/utils/request'
 import { managementStatusType, registrationStatus } from '../event/registrationStatus'
 import { eventDateText, type PlanningEvent } from './planningEvent'
 
+const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
 const pageSize = 9

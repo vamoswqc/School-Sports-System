@@ -58,10 +58,10 @@ public class LoginUser implements UserDetails {
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         if ("EVENT_ADMIN".equals(role)) {
-            return List.of(new SimpleGrantedAuthority("ROLE_EVENT_ADMIN"), new SimpleGrantedAuthority("ROLE_ADMIN"));
+            return List.of(new SimpleGrantedAuthority("ROLE_EVENT_ADMIN"));
         }
         if ("ADMIN".equals(role)) {
-            return List.of(new SimpleGrantedAuthority("ROLE_ADMIN"), new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"));
+            return List.of(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"), new SimpleGrantedAuthority("ROLE_SYS_ADMIN"));
         }
         return List.of(new SimpleGrantedAuthority("ROLE_" + role));
     }

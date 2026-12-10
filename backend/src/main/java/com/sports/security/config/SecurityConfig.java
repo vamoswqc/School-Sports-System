@@ -73,10 +73,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/colleges").permitAll()
                         // OPTIONS 请求放行
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        // 管理员接口
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        // 教练接口
-                        .requestMatchers("/api/teacher/**").hasAnyRole("ADMIN", "TEACHER")
+                        // 系统管理员接口
+                        .requestMatchers("/api/admin/**").hasRole("SUPER_ADMIN")
+                        // 教师接口
+                        .requestMatchers("/api/teacher/**").hasAnyRole("EVENT_ADMIN", "TEACHER")
                         // 其他请求需要认证
                         .anyRequest().authenticated())
                 // 添加 JWT 过滤器

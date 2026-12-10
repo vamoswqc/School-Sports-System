@@ -297,9 +297,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private String getRoleName(String role) {
         if (role == null) return "";
         return switch (role) {
-            case "ADMIN" -> "超级管理员";
-            case "EVENT_ADMIN" -> "赛事管理员";
-            case "TEACHER" -> "教练";
+            case "ADMIN" -> "系统管理员";
+            case "EVENT_ADMIN" -> "赛事组织者";
+            case "TEACHER" -> "教师";
             case "STUDENT" -> "学生";
             default -> role;
         };

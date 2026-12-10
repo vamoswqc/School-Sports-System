@@ -3,11 +3,37 @@
 
 > 校园体育赛事管理系统 - RESTful API 设计
 
-**文档版本**：v1.0.0  
-**创建日期**：2024-01  
+**文档版本**：v2.0.0（角色职责分离重构）  
+**更新日期**：2026-12-10  
 **文档状态**：✅ 已评审  
-**负责人**：架构师 Winston  
+**负责人**：项目研发组  
 **Base URL**：`http://localhost:8080/api`
+
+---
+
+## 0. v2.0.0 角色权限矩阵与新增接口说明
+
+本版本彻底分离系统管理、赛事统筹与一线赛场执裁权，所有接口的 Spring Security 鉴权遵循以下矩阵：
+
+| 业务模块 | 系统管理员 (`ADMIN` → `SUPER_ADMIN`) | 赛事组织者 (`EVENT_ADMIN`) | 教师 (`TEACHER`) | 学生 (`STUDENT`) |
+|---|---|---|---|---|
+| 用户与学院/学院负责人 (`/api/users/**`, `/api/colleges/**`) | **读写** | 仅公开学院列表 | 仅公开学院列表 | 仅公开学院列表 |
+| 赛事管理 (`/api/events/**`) | 全局只读 | **读写 + 发布/开赛/结束/取消** | 可见范围只读 | 已发布只读 |
+| 运动项目与裁判指派 (`/api/sport-items/**`) | 全局只读 | **读写 + 指派/改派项目裁判** | 可见范围只读 | 启用项目只读 |
+| 报名与审核 (`/api/registrations/**`) | 无业务入口 | 全局只读与导出；**仅审核公开赛 (`OPEN`)** | **学院负责人**：仅审核**学院赛 (`COLLEGE`)** 本院报名 | 提交/取消本人待审报名 |
+| 赛程安排 (`/api/schedules/**`) | 不介入 | 全校只读督导 | **项目裁判**：本人项目的**增删改 + 开始/完成场次** | 已发布场次只读 |
+| 对阵管理 (`/api/matches/**`) | 不介入 | 全校只读督导 | **项目裁判**：本人项目的**抽签/编排/按轮发布撤回/录比分** | 通过赛程看已发布对阵 |
+| 成绩管理 (`/api/results/**`) | 不介入 | 全校只读/导出、删除异常、**唯一公示/撤回权** | **项目裁判**：本人项目的**录入/修改/导入** | 查看本人与公开已公示成绩 |
+| 校纪录 (`/api/school-records/**`) | 公开榜只读 | **终审核定/退回** | **项目裁判**：本人项目**提报** | 公开榜只读 |
+| 新闻公告 (`/api/news/**`) | **仅管理平台系统公告 (`eventId=null`)** | **管理全部赛事资讯与通知** | 已发布只读 | 已发布只读 |
+| 统计分析 (`/api/statistics/**`) | 全局只读监管 | 全局运营分析 | 本人负责项目统计（首页含本院学院赛报名） | 仅首页个人统计 |
+
+### v2.0.0 新增 / 变更接口
+- `GET /api/auth/info` / `POST /api/auth/login`：返回新增 `projectResponsible`（是否担任项目裁判）与 `assignedProjectCount`（负责已发布项目数）字段。
+- `GET /api/sport-items/coaches`（`EVENT_ADMIN`）：获取可指派为项目裁判的已启用教师列表。
+- `PUT /api/sport-items/{id}/responsible-coach`（`EVENT_ADMIN`）：在赛事未结束前随时指派或改派项目裁判，请求体 `{ "responsibleCoachId": number | null }`。
+- `POST /api/sport-items` / `PUT /api/sport-items/{id}`（`EVENT_ADMIN`）：支持直接提交 `responsibleCoachId`，响应项包含 `responsibleCoachName`。
+- `GET /api/matches/roster?eventId=&sportItemId=`（`EVENT_ADMIN`, `TEACHER`）：按项目返回全校已审核通过的参赛选手列表与待审报名数，供项目裁判抽签/手动编排对阵使用。
 
 ---
 

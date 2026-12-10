@@ -1,7 +1,9 @@
 <template>
   <div class="page-container">
     <el-alert v-if="userStore.isCoach" type="info" :closable="false" class="mb-10" show-icon
-      :title="entryProjects.length ? '仅显示你负责项目的成绩，可录入、编辑和导入；由管理员统一公示。' : '尚未指派项目，请联系管理员在新增或编辑赛程中设置项目负责人。'" />
+      :title="entryProjects.length ? '仅显示你负责项目的成绩，可录入、编辑、导入并提报校纪录；由赛事组织者复核并统一公示。' : '尚未指派竞赛项目，请联系赛事组织者在「赛事项目安排」中指派项目裁判。'" />
+    <el-alert v-else-if="userStore.isEventOrganizer" type="info" :closable="false" class="mb-10" show-icon
+      title="赛事组织者负责复核各项目裁判提交的成绩并正式公示，成绩录入由各项目裁判执行。" />
     <el-card shadow="never">
       <!-- 搜索表单 -->
       <el-form :inline="true" class="search-form" @submit.prevent="search">
@@ -18,7 +20,7 @@
             <el-option v-for="item in sportItemOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="userStore.isAdmin" label="公示状态">
+        <el-form-item v-if="userStore.isEventOrganizer" label="公示状态">
           <el-select v-model="queryParams.published" class="result-status-filter" placeholder="全部状态" clearable>
             <el-option label="已公示" :value="true" />
             <el-option label="未公示" :value="false" />
@@ -32,16 +34,16 @@
 
       <!-- 操作按钮 -->
       <div class="mb-10">
-        <el-button type="primary" :disabled="!entryProjects.length" @click="handleAdd">
+        <el-button v-if="userStore.isCoach" type="primary" :disabled="!entryProjects.length" @click="handleAdd">
           <el-icon><Plus /></el-icon>录入成绩
         </el-button>
         <el-button type="success" @click="handleExport">
           <el-icon><Download /></el-icon>导出成绩
         </el-button>
-        <el-button type="warning" :disabled="!entryProjects.length" @click="handleImport">
+        <el-button v-if="userStore.isCoach" type="warning" :disabled="!entryProjects.length" @click="handleImport">
           <el-icon><Upload /></el-icon>导入成绩
         </el-button>
-        <el-button v-if="userStore.isAdmin" :disabled="!queryParams.eventId || !queryParams.sportItemId"
+        <el-button v-if="userStore.isEventOrganizer" type="primary" :disabled="!queryParams.eventId || !queryParams.sportItemId"
           @click="openPublication">项目公示</el-button>
         <el-button @click="router.push({ name: 'SchoolRecordManagement' })">校纪录管理</el-button>
       </div>
@@ -91,11 +93,11 @@
         <el-table-column prop="recorderName" label="记录人" width="100" />
         <el-table-column prop="recordTime" label="记录时间" width="160" />
         <el-table-column prop="id" label="编号" width="72" />
-        <el-table-column label="操作" :width="userStore.isAdmin ? 185 : 135" fixed="right">
+        <el-table-column label="操作" :width="userStore.isCoach ? 155 : 96" fixed="right">
           <template #default="{ row }">
-            <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
-            <el-button v-if="userStore.isAdmin" type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="userStore.isCoach" type="primary" link @click="handleEdit(row)">编辑</el-button>
+            <el-button v-if="userStore.isCoach && canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
+            <el-button v-if="userStore.isEventOrganizer" type="danger" link @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -551,7 +553,7 @@ async function submitRecord(row: { id: number; eventId: number; sportItemName: s
         confirmButtonText: '提交'
       })
     await post('/school-records', { resultId: row.id, achievedOn: result.value })
-    ElMessage.success('已提报，待管理员核定')
+    ElMessage.success('已提报，待赛事组织者核定')
   } catch {
     // 取消或请求错误无需额外提示
   }

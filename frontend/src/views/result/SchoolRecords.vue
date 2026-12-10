@@ -50,13 +50,13 @@
             <el-tag :type="row.status === 'APPROVED' ? 'success' : 'info'">{{ states[row.status] }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" :min-width="manage && userStore.isAdmin ? 180 : 100">
+        <el-table-column label="操作" :min-width="manage && userStore.isEventOrganizer ? 180 : 100">
           <template #default="{ row }">
             <template v-if="manage">
               <el-button type="primary" link @click="router.push({ name: 'EventDetail', params: { id: row.eventId } })">
                 查看赛事
               </el-button>
-              <template v-if="userStore.isAdmin && ['PENDING', 'NEEDS_REVIEW'].includes(row.status)">
+              <template v-if="userStore.isEventOrganizer && ['PENDING', 'NEEDS_REVIEW'].includes(row.status)">
                 <el-button type="primary" link :disabled="!row.eligible || reviewing" @click="review(row, true)">核定</el-button>
                 <el-button type="danger" link :disabled="reviewing" @click="review(row, false)">退回</el-button>
               </template>

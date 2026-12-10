@@ -25,13 +25,16 @@
           <div class="management-title">
             <span class="management-title-icon"><el-icon :size="21"><Trophy /></el-icon></span>
             <div>
-              <h1>{{ userStore.isAdmin ? '赛事管理' : '赛事查看' }}</h1>
-              <p v-if="userStore.isCollegeResponsible" class="management-heading-note">
-                {{ userStore.userInfo?.college }} · 负责本院报名审核
+              <h1>{{ userStore.isEventOrganizer ? '赛事管理' : userStore.isSystemAdmin ? '赛事总览' : '赛事查看' }}</h1>
+              <p v-if="userStore.isSystemAdmin" class="management-heading-note">
+                系统管理员只读监管视图，赛事立项与编排由赛事组织者及项目裁判执行
+              </p>
+              <p v-else-if="userStore.isCollegeResponsible" class="management-heading-note">
+                {{ userStore.userInfo?.college }} · 负责学院代表赛本院报名审核
               </p>
             </div>
           </div>
-          <el-button v-if="userStore.isAdmin" type="primary" @click="handleAdd">
+          <el-button v-if="userStore.isEventOrganizer" type="primary" @click="handleAdd">
             <el-icon><Plus /></el-icon>新增赛事
           </el-button>
         </div>
@@ -87,7 +90,7 @@
           <span class="management-meta" aria-live="polite">
             {{ loading ? '加载中' : '共 ' + total + ' 场赛事' }}
           </span>
-          <template v-if="userStore.isAdmin && selection.length">
+          <template v-if="userStore.isEventOrganizer && selection.length">
             <span class="management-meta">已选 {{ selection.length }} 场</span>
             <el-button size="small" :disabled="!canBatchPublish" :loading="batchLoading" @click="batchStatus('publish')">批量发布</el-button>
             <el-button size="small" :disabled="!canBatchCancel" :loading="batchLoading" @click="batchStatus('cancel')">批量取消</el-button>
@@ -126,7 +129,7 @@
       </div>
       <el-table v-else class="management-table" :data="tableData" v-loading="loading" row-key="id"
         @selection-change="selectRows">
-        <el-table-column v-if="userStore.isAdmin" type="selection" width="48" />
+        <el-table-column v-if="userStore.isEventOrganizer" type="selection" width="48" />
         <el-table-column prop="name" label="赛事名称" min-width="205">
           <template #default="{ row }">
             <RouterLink class="management-row-title" :to="eventDetailLink(row.id)">{{ row.name }}</RouterLink>
@@ -162,19 +165,20 @@
         <el-table-column prop="location" label="地点" min-width="112" show-overflow-tooltip>
           <template #default="{ row }">{{ row.location || '—' }}</template>
         </el-table-column>
-        <el-table-column label="操作" :width="userStore.isAdmin ? 214 : 124">
+        <el-table-column label="操作" :width="userStore.isEventOrganizer ? 214 : 132">
           <template #default="{ row }">
             <div class="management-actions event-row-actions">
-              <RouterLink class="project-link" :to="{ name: 'Schedules', query: { eventId: row.id } }">看赛程</RouterLink>
-              <el-button v-if="userStore.isAdmin && [1, 2].includes(row.status)" type="primary" link @click="handleEdit(row)">编辑</el-button>
-              <el-button v-if="userStore.isAdmin && row.status === 1" type="success" link @click="handlePublish(row)">发布</el-button>
-              <el-button v-if="userStore.isAdmin && row.status === 2"
+              <RouterLink v-if="!userStore.isSystemAdmin" class="project-link" :to="{ name: 'Schedules', query: { eventId: row.id } }">看赛程</RouterLink>
+              <RouterLink v-else class="project-link" :to="eventDetailLink(row.id)">查看详情</RouterLink>
+              <el-button v-if="userStore.isEventOrganizer && [1, 2].includes(row.status)" type="primary" link @click="handleEdit(row)">编辑</el-button>
+              <el-button v-if="userStore.isEventOrganizer && row.status === 1" type="success" link @click="handlePublish(row)">发布</el-button>
+              <el-button v-if="userStore.isEventOrganizer && row.status === 2"
                 type="success" link :disabled="dayjs().format('YYYY-MM-DD') <= row.regEndDate"
                 @click="handleProgress(row, 'start')">开始</el-button>
-              <el-button v-if="userStore.isAdmin && row.status === 3" type="success" link @click="handleProgress(row, 'finish')">结束</el-button>
-              <el-button v-if="userStore.isAdmin && [2, 3].includes(row.status)" type="danger" link @click="handleCancel(row)">取消</el-button>
-              <el-button v-if="userStore.isAdmin && row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
-              <RouterLink v-if="userStore.isCollegeResponsible && [2, 3, 4].includes(row.status)" class="project-link"
+              <el-button v-if="userStore.isEventOrganizer && row.status === 3" type="success" link @click="handleProgress(row, 'finish')">结束</el-button>
+              <el-button v-if="userStore.isEventOrganizer && [2, 3].includes(row.status)" type="danger" link @click="handleCancel(row)">取消</el-button>
+              <el-button v-if="userStore.isEventOrganizer && row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
+              <RouterLink v-if="userStore.isCollegeResponsible && row.participationScope === 'COLLEGE' && [2, 3, 4].includes(row.status)" class="project-link"
                 :to="{ name: 'Registrations', query: { eventId: row.id } }">本院报名</RouterLink>
             </div>
           </template>

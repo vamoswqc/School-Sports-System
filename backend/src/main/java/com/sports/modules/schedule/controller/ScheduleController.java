@@ -33,7 +33,7 @@ public class ScheduleController {
     private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     @GetMapping("/coaches")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<List<com.sports.modules.sportitem.service.ProjectCoachAccess.Coach>> coaches() {
         return Result.success(projectCoaches.coaches());
     }
@@ -57,7 +57,7 @@ public class ScheduleController {
 
     @Operation(summary = "创建赛程")
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Long> create(@Valid @RequestBody Schedule schedule) {
         scheduleService.saveSchedule(schedule);
         return Result.success(schedule.getId());
@@ -65,7 +65,7 @@ public class ScheduleController {
 
     @Operation(summary = "更新赛程")
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody Schedule schedule) {
         scheduleService.updateSchedule(id, schedule);
         return Result.success();
@@ -73,7 +73,7 @@ public class ScheduleController {
 
     @Operation(summary = "删除赛程")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> delete(@PathVariable Long id) {
         scheduleService.deleteSchedule(id);
         return Result.success();
@@ -81,7 +81,7 @@ public class ScheduleController {
 
     @Operation(summary = "开始比赛")
     @PostMapping("/{id}/start")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> startMatch(@PathVariable Long id) {
         scheduleService.startMatch(id);
         return Result.success();
@@ -89,7 +89,7 @@ public class ScheduleController {
 
     @Operation(summary = "完成比赛")
     @PostMapping("/{id}/complete")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> completeMatch(@PathVariable Long id) {
         scheduleService.completeMatch(id);
         return Result.success();

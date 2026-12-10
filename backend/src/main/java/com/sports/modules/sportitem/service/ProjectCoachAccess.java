@@ -9,7 +9,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Project assignments are read from the database on every request, including after reassignment. */
 @Component
@@ -30,9 +34,34 @@ public class ProjectCoachAccess {
                 rs.getString("username"), rs.getString("department")));
     }
 
+    public int assignedProjectCount(Long coachId) {
+        if (coachId == null) return 0;
+        Long count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM sport_item p JOIN event e ON e.id=p.event_id AND e.is_deleted=0
+                WHERE p.responsible_coach_id=? AND p.is_deleted=0 AND e.status IN (2,3,4)
+                """, Long.class, coachId);
+        return count == null ? 0 : count.intValue();
+    }
+
     public List<Long> assignedEventIds() {
         return jdbc.queryForList("SELECT DISTINCT event_id FROM sport_item WHERE responsible_coach_id=? AND is_deleted=0",
                 Long.class, SecurityUtils.getUserId());
+    }
+
+    public Map<Long, String> coachNames(Collection<Long> coachIds) {
+        List<Long> ids = coachIds == null ? List.of() : coachIds.stream().filter(id -> id != null).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        return jdbc.query("""
+                SELECT id, COALESCE(NULLIF(real_name,''),username) AS name
+                FROM sys_user WHERE id IN (%s)
+                """.formatted(placeholders), rs -> {
+            Map<Long, String> names = new HashMap<>();
+            while (rs.next()) {
+                names.put(rs.getLong("id"), rs.getString("name"));
+            }
+            return names;
+        }, ids.toArray());
     }
 
     public <T> void restrict(LambdaQueryWrapper<T> query, SFunction<T, Long> itemId) {
@@ -43,22 +72,22 @@ public class ProjectCoachAccess {
     }
 
     public void requireAssigned(Long itemId) {
-        if (SecurityUtils.isAdmin()) return;
+        if (SecurityUtils.isEventOrganizer()) return;
         if (!SecurityUtils.isTeacher() || itemId == null || jdbc.queryForObject("""
                 SELECT COUNT(*) FROM sport_item p JOIN event e ON e.id=p.event_id AND e.is_deleted=0
                 WHERE p.id=? AND p.responsible_coach_id=? AND p.is_deleted=0 AND e.status IN (2,3,4)
                 """, Long.class, itemId, SecurityUtils.getUserId()) == 0) {
-            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "只能管理本人负责项目的成绩，请联系管理员指派项目负责人");
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "只能操作本人负责项目的赛务与成绩，请联系赛事组织者指派项目裁判");
         }
     }
 
-    /** Caller holds the event lock; assignment and schedule changes commit together. */
+    /** Caller holds the event lock; assignment commits within the current transaction. */
     public void assign(Long itemId, Long coachId) {
-        if (!SecurityUtils.isAdmin()) throw new BusinessException(ResultCode.FORBIDDEN);
+        if (!SecurityUtils.isEventOrganizer()) throw new BusinessException(ResultCode.FORBIDDEN);
         if (coachId != null && jdbc.queryForObject("""
                 SELECT COUNT(*) FROM sys_user WHERE id=? AND role='TEACHER' AND status=1 AND is_deleted=0
                 """, Long.class, coachId) == 0) {
-            throw new BusinessException("请选择已启用的教练账号作为项目负责人");
+            throw new BusinessException("请选择已启用的教师账号作为项目裁判");
         }
         jdbc.update("UPDATE sport_item SET responsible_coach_id=? WHERE id=? AND is_deleted=0", coachId, itemId);
     }
@@ -66,7 +95,7 @@ public class ProjectCoachAccess {
     public String coachName(Long coachId) {
         if (coachId == null) return null;
         return jdbc.queryForList("SELECT COALESCE(NULLIF(real_name,''),username) FROM sys_user WHERE id=?",
-                String.class, coachId).stream().findFirst().orElse("教练账号已移除");
+                String.class, coachId).stream().findFirst().orElse("教师账号已移除");
     }
 
     public List<Project> projects() {

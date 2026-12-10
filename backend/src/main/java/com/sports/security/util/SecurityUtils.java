@@ -53,10 +53,24 @@ public class SecurityUtils {
     }
 
     /**
-     * 判断是否为管理员
+     * 判断是否为系统管理员（仅系统层与组织架构管理）
+     */
+    public static boolean isSystemAdmin() {
+        return "ADMIN".equals(getRole());
+    }
+
+    /**
+     * 判断是否为赛事组织者（体育部/组委会）
+     */
+    public static boolean isEventOrganizer() {
+        return "EVENT_ADMIN".equals(getRole());
+    }
+
+    /**
+     * 判断是否为平台级全局视图角色（系统管理员或赛事组织者）
      */
     public static boolean isAdmin() {
-        return "ADMIN".equals(getRole()) || "EVENT_ADMIN".equals(getRole());
+        return isSystemAdmin() || isEventOrganizer();
     }
 
     /**

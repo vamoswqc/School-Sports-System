@@ -47,7 +47,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { ArrowRight, Calendar, Clock, DataAnalysis, DataLine, Document, Medal, Trophy, VideoPlay } from '@element-plus/icons-vue'
+import { ArrowRight, Bell, Calendar, Clock, DataAnalysis, DataLine, Document, Flag, Medal, Trophy, User, VideoPlay } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { get } from '@/utils/request'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
@@ -94,23 +94,47 @@ const metrics = computed(() => [
 ])
 
 const shortcuts = computed(() => {
-  const entries: { label: string; icon: typeof Trophy; to: RouteLocationRaw }[] = [
-    { label: userStore.isStudent ? '赛事浏览' : '赛事管理', icon: Trophy, to: shortcut({ name: 'Events' }) }
-  ]
-  if (!userStore.isCoach || userStore.isCollegeResponsible) {
-    entries.push({
-      label: userStore.isStudent ? '我的报名' : '报名管理', icon: Document,
-      to: shortcut({ name: userStore.isStudent ? 'MyRegistrations' : 'Registrations' })
-    })
+  const entries: { label: string; icon: typeof Trophy; to: RouteLocationRaw }[] = []
+  if (userStore.isSystemAdmin) {
+    entries.push(
+      { label: '用户与学院管理', icon: User, to: { name: 'Users' } },
+      { label: '系统公告', icon: Bell, to: { name: 'News' } },
+      { label: '赛事总览', icon: Trophy, to: { name: 'Events' } },
+      { label: '统计分析', icon: DataAnalysis, to: '/statistics' }
+    )
+    return entries
+  }
+  if (userStore.isEventOrganizer) {
+    entries.push(
+      { label: '赛事管理', icon: Trophy, to: { name: 'Events' } },
+      { label: '报名管理', icon: Document, to: { name: 'Registrations' } },
+      { label: '对阵进度', icon: Flag, to: { name: 'Matches' } },
+      { label: '成绩公示', icon: Medal, to: { name: 'Results' } },
+      { label: '统计分析', icon: DataAnalysis, to: '/statistics' }
+    )
+    return entries
+  }
+  if (userStore.isCoach) {
+    entries.push({ label: '赛事查看', icon: Trophy, to: { name: 'Events' } })
+    if (userStore.isCollegeResponsible) {
+      entries.push({ label: '本院报名审核', icon: Document, to: { name: 'Registrations' } })
+    }
+    entries.push({ label: userStore.isProjectResponsible ? '赛程安排' : '赛程查看', icon: Calendar, to: { name: 'Schedules' } })
+    if (userStore.isProjectResponsible) {
+      entries.push({ label: '对阵管理', icon: Flag, to: { name: 'Matches' } })
+    }
+    entries.push(
+      { label: '成绩管理', icon: Medal, to: { name: 'Results' } },
+      { label: '统计分析', icon: DataAnalysis, to: '/statistics' }
+    )
+    return entries
   }
   entries.push(
-    { label: userStore.isAdmin ? '赛程安排' : '赛程查看', icon: Calendar, to: shortcut({ name: 'Schedules' }) },
-    {
-      label: userStore.isStudent ? '成绩查询' : '成绩管理', icon: Medal,
-      to: shortcut({ name: userStore.isStudent ? 'StudentResults' : 'Results' })
-    }
+    { label: '赛事浏览', icon: Trophy, to: shortcut({ name: 'Events' }) },
+    { label: '我的报名', icon: Document, to: shortcut({ name: 'MyRegistrations' }) },
+    { label: '赛程查看', icon: Calendar, to: shortcut({ name: 'Schedules' }) },
+    { label: '成绩查询', icon: Medal, to: shortcut({ name: 'StudentResults' }) }
   )
-  if (!userStore.isStudent) entries.push({ label: '统计分析', icon: DataAnalysis, to: '/statistics' })
   return entries
 })
 

@@ -36,6 +36,16 @@ public class SportItemController {
     private final SportItemService sportItemService;
     private final EventAccess eventAccess;
     private final JdbcTemplate jdbcTemplate;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
+
+    public record CoachAssignment(Long responsibleCoachId) {}
+
+    @Operation(summary = "获取可指派的项目裁判教师列表")
+    @GetMapping("/coaches")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
+    public Result<List<com.sports.modules.sportitem.service.ProjectCoachAccess.Coach>> coaches() {
+        return Result.success(projectCoaches.coaches());
+    }
 
     @Operation(summary = "分页查询运动项目")
     @GetMapping
@@ -67,13 +77,14 @@ public class SportItemController {
         if (SecurityUtils.isStudent() && !Integer.valueOf(1).equals(item.getStatus())) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
+        item.setResponsibleCoachName(projectCoaches.coachName(item.getResponsibleCoachId()));
         return Result.success(item);
     }
 
     @Operation(summary = "创建运动项目")
     @PostMapping
     @Transactional(rollbackFor = Exception.class)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Long> create(@Valid @RequestBody SportItem sportItem) {
         // 设置默认值
         if (sportItem.getStatus() == null) {
@@ -81,17 +92,22 @@ public class SportItemController {
         }
         Event event = requireEditable(sportItem.getEventId());
         validateItem(sportItem);
+        Long coachId = sportItem.getResponsibleCoachId();
         sportItem.setId(null);
+        sportItem.setResponsibleCoachId(null);
         validateCollegeQuota(sportItem, event);
         sportItem.setCurrentParticipants(0);
         sportItemService.save(sportItem);
+        if (coachId != null) {
+            projectCoaches.assign(sportItem.getId(), coachId);
+        }
         return Result.success(sportItem.getId());
     }
 
     @Operation(summary = "更新运动项目")
     @PutMapping("/{id}")
     @Transactional(rollbackFor = Exception.class)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody SportItem sportItem) {
         SportItem existing = sportItemService.getById(id);
         if (existing == null) {
@@ -110,7 +126,9 @@ public class SportItemController {
                 Long.class, id) > 0) {
             throw new BusinessException("已有赛程时不能更换对阵方式");
         }
+        Long coachId = sportItem.getResponsibleCoachId();
         sportItem.setId(id);
+        sportItem.setResponsibleCoachId(existing.getResponsibleCoachId());
         validateCollegeQuota(sportItem, event);
         if (sportItem.getMaxParticipants() != null && sportItem.getMaxParticipants() > 0
                 && sportItem.getMaxParticipants() < existing.getCurrentParticipants()) {
@@ -129,13 +147,32 @@ public class SportItemController {
         }
         sportItem.setCurrentParticipants(null);
         sportItemService.updateById(sportItem);
+        projectCoaches.assign(id, coachId);
+        return Result.success();
+    }
+
+    @Operation(summary = "指派或改派项目裁判")
+    @PutMapping("/{id}/responsible-coach")
+    @Transactional(rollbackFor = Exception.class)
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
+    public Result<Void> assignResponsibleCoach(@PathVariable Long id, @RequestBody CoachAssignment assignment) {
+        SportItem existing = sportItemService.getById(id);
+        if (existing == null) {
+            throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
+        }
+        Event event = eventAccess.lock(existing.getEventId());
+        if (event.getStatus() == EventAccess.ENDED || event.getStatus() == EventAccess.CANCELLED) {
+            throw new BusinessException("已结束或已取消的赛事不能改派项目裁判");
+        }
+        lockItem(id);
+        projectCoaches.assign(id, assignment == null ? null : assignment.responsibleCoachId());
         return Result.success();
     }
 
     @Operation(summary = "删除运动项目")
     @DeleteMapping("/{id}")
     @Transactional(rollbackFor = Exception.class)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> delete(@PathVariable Long id) {
         SportItem existing = sportItemService.getById(id);
         if (existing == null) {
@@ -156,7 +193,7 @@ public class SportItemController {
     @Operation(summary = "切换项目状态")
     @PostMapping("/{id}/toggle-status")
     @Transactional(rollbackFor = Exception.class)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> toggleStatus(@PathVariable Long id) {
         SportItem item = sportItemService.getById(id);
         if (item == null) {

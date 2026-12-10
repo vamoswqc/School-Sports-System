@@ -31,7 +31,7 @@ const routes: RouteRecordRaw[] = [
         path: 'events',
         name: 'Events',
         component: () => import('@/views/event/list.vue'),
-        meta: { title: '赛事管理', studentTitle: '赛事浏览', icon: 'Trophy' }
+        meta: { title: '赛事管理', adminTitle: '赛事总览', viewerTitle: '赛事查看', studentTitle: '赛事浏览', icon: 'Trophy' }
       },
       {
         path: 'events/:id',
@@ -44,14 +44,14 @@ const routes: RouteRecordRaw[] = [
         path: 'sport-items',
         name: 'SportItems',
         component: () => import('@/views/sportitem/list.vue'),
-        meta: { title: '赛事项目安排', hidden: true, activeMenu: 'events', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '赛事项目安排', hidden: true, activeMenu: 'events', roles: ['EVENT_ADMIN', 'TEACHER'] }
       },
       // 报名管理
       {
         path: 'registrations',
         name: 'Registrations',
         component: () => import('@/views/registration/list.vue'),
-        meta: { title: '报名管理', icon: 'Document', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'], collegeReview: true }
+        meta: { title: '报名管理', coachTitle: '本院报名审核', icon: 'Document', roles: ['EVENT_ADMIN', 'TEACHER'], collegeReview: true }
       },
       {
         path: 'my-registrations',
@@ -64,28 +64,28 @@ const routes: RouteRecordRaw[] = [
         path: 'schedules',
         name: 'Schedules',
         component: () => import('@/views/schedule/list.vue'),
-        meta: { title: '赛程安排', viewerTitle: '赛程查看', icon: 'Calendar' }
+        meta: { title: '赛程安排', viewerTitle: '赛程查看', icon: 'Calendar', roles: ['EVENT_ADMIN', 'TEACHER', 'STUDENT'] }
       },
-      // 对阵管理（球类项目）
+      // 对阵管理（对抗项目）
       {
         path: 'matches',
         name: 'Matches',
         component: () => import('@/views/match/list.vue'),
-        meta: { title: '对阵管理', icon: 'Flag', roles: ['ADMIN', 'EVENT_ADMIN'] }
+        meta: { title: '对阵管理', organizerTitle: '对阵进度', icon: 'Flag', roles: ['EVENT_ADMIN', 'TEACHER'], projectReferee: true }
       },
       // 成绩管理
       {
         path: 'results',
         name: 'Results',
         component: () => import('@/views/result/list.vue'),
-        meta: { title: '成绩管理', icon: 'Medal', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '成绩管理', organizerTitle: '成绩公示', icon: 'Medal', roles: ['EVENT_ADMIN', 'TEACHER'] }
       },
       {
         path: 'results/school-records',
         name: 'SchoolRecordManagement',
         component: () => import('@/views/result/SchoolRecords.vue'),
         props: { manage: true },
-        meta: { title: '校纪录管理', hidden: true, activeMenu: 'results', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '校纪录管理', hidden: true, activeMenu: 'results', roles: ['EVENT_ADMIN', 'TEACHER'] }
       },
       {
         path: 'result-query',
@@ -108,7 +108,7 @@ const routes: RouteRecordRaw[] = [
         path: 'news',
         name: 'News',
         component: () => import('@/views/news/list.vue'),
-        meta: { title: '新闻公告', icon: 'Bell' }
+        meta: { title: '新闻公告', adminTitle: '系统公告', organizerTitle: '赛事资讯', icon: 'Bell' }
       },
       // 用户管理
       {
@@ -166,7 +166,7 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  if (!userStore.userInfo || (userStore.isCoach && to.meta.collegeReview)) {
+  if (!userStore.userInfo || (userStore.isCoach && (to.meta.collegeReview || to.meta.projectReferee || to.name === 'Schedules'))) {
     try {
       await userStore.fetchUserInfo()
     } catch {
@@ -176,15 +176,29 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   if (to.meta.collegeReview && userStore.isCoach && !userStore.isCollegeResponsible) {
-    ElMessage.warning('请由管理员将账号设为学院负责人')
+    ElMessage.warning('请由系统管理员在「学院与负责人」中设为学院负责人')
     next({ path: '/dashboard' })
     return
   }
 
-  if (!userStore.isAdmin && to.meta.viewerTitle) {
-    document.title = to.meta.viewerTitle + ' - 校园体育赛事管理系统'
+  if (to.meta.projectReferee && userStore.isCoach && !userStore.isProjectResponsible) {
+    ElMessage.warning('尚未指派竞赛项目，请联系赛事组织者在「赛事项目安排」中指派项目裁判')
+    next({ path: '/dashboard' })
+    return
+  }
+
+  if (to.name === 'Schedules') {
+    document.title = (userStore.isProjectResponsible ? '赛程安排' : '赛程查看') + ' - 校园体育赛事管理系统'
+  } else if (userStore.isSystemAdmin && to.meta.adminTitle) {
+    document.title = to.meta.adminTitle + ' - 校园体育赛事管理系统'
+  } else if (userStore.isEventOrganizer && to.meta.organizerTitle) {
+    document.title = to.meta.organizerTitle + ' - 校园体育赛事管理系统'
+  } else if (userStore.isCoach && to.meta.coachTitle) {
+    document.title = to.meta.coachTitle + ' - 校园体育赛事管理系统'
   } else if (userStore.isStudent && to.meta.studentTitle) {
     document.title = to.meta.studentTitle + ' - 校园体育赛事管理系统'
+  } else if (userStore.isCoach && to.meta.viewerTitle) {
+    document.title = to.meta.viewerTitle + ' - 校园体育赛事管理系统'
   }
 
   // 检查角色权限

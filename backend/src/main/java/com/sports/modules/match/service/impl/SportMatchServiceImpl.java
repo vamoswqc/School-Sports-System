@@ -53,6 +53,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
     private final RegistrationMapper registrationMapper;
     private final SportItemService sportItemService;
     private final SysUserService sysUserService;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     @Override
     public IPage<SportMatchVO> pageMatches(Integer current, Integer size, Long eventId,
@@ -67,6 +68,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
                 .orderByAsc(SportMatch::getMatchTime)
                 .orderByAsc(SportMatch::getId);
         eventAccess.restrictCompetition(wrapper, SportMatch::getEventId);
+        projectCoaches.restrict(wrapper, SportMatch::getSportItemId);
         IPage<SportMatch> matchPage = this.page(page, wrapper);
 
         List<SportMatchVO> voList = convertToVOList(matchPage.getRecords());
@@ -80,6 +82,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
     public void saveMatch(SportMatch match) {
         Event event = eventAccess.lockActive(match.getEventId());
         eventAccess.requireCompetitionOperator(event);
+        projectCoaches.requireAssigned(match.getSportItemId());
         match.setId(null);
         validate(match, null);
         requireRosterReady(event, match.getSportItemId(), match.getRoundNo());
@@ -138,6 +141,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         eventAccess.requireCompetitionOperator(eventAccess.lockActive(old.getEventId()));
+        projectCoaches.requireAssigned(old.getSportItemId());
         SportMatch match = this.getOne(new LambdaQueryWrapper<SportMatch>()
                 .eq(SportMatch::getId, id).last("FOR UPDATE"));
         if (match == null || Integer.valueOf(4).equals(match.getStatus())) {
@@ -221,6 +225,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         Schedule initial = requireSchedule(scheduleId);
         Event event = eventAccess.lockActive(initial.getEventId());
         eventAccess.requireCompetitionOperator(event);
+        projectCoaches.requireAssigned(initial.getSportItemId());
         Schedule schedule = requireSchedule(scheduleId);
         SportItem item = sportItemService.getById(schedule.getSportItemId());
         int roundNo = roundOf(schedule);
@@ -260,6 +265,8 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
     @Transactional(rollbackFor = Exception.class)
     public void changePublication(Long eventId, Long sportItemId, int roundNo, boolean published) {
         Event event = eventAccess.lock(eventId);
+        eventAccess.requireCompetitionOperator(event);
+        projectCoaches.requireAssigned(sportItemId);
         if (!List.of(EventAccess.REGISTRATION, EventAccess.ONGOING, EventAccess.ENDED).contains(event.getStatus())) {
             throw new BusinessException("只能处理已发布赛事的对阵");
         }

@@ -23,6 +23,7 @@ public class RegistrationVO {
 
     private Integer eventStatus;
     private String eventName;
+    private String participationScope;
     private Long sportItemId;
     private String sportItemName;
     private Long userId;

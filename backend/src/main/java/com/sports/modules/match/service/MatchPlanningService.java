@@ -2,6 +2,7 @@ package com.sports.modules.match.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.sports.modules.sportitem.entity.SportItem;
+import com.sports.security.util.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -17,7 +18,7 @@ public class MatchPlanningService {
                            boolean started, boolean registrationClosed, int pending, int approved) {}
 
     private static final String ROUNDS = """
-            SELECT e.id AS event_id,e.event_name,p.id AS item_id,p.item_name,
+            SELECT e.id AS event_id,e.event_name,p.id AS item_id,p.item_name,p.responsible_coach_id,
               COALESCE(s.round_no,1) AS round_no, COUNT(s.id) AS slots,
               COUNT(m.schedule_id) AS paired_slots, COALESCE(SUM(m.matches),0) AS match_count,
               MAX(CASE WHEN s.status IN (2,3) THEN 1 ELSE 0 END) AS started,
@@ -39,7 +40,7 @@ public class MatchPlanningService {
             WHERE p.is_deleted=0 AND e.is_deleted=0 AND e.status IN (2,3,4)
               AND (p.status=1 OR s.id IS NOT NULL) AND
             """ + " " + SportItem.MATCH_REQUIRED_SQL + " " + """
-            GROUP BY e.id,e.event_name,e.status,e.reg_end_date,p.id,p.item_name,COALESCE(s.round_no,1),r.pending,r.approved
+            GROUP BY e.id,e.event_name,e.status,e.reg_end_date,p.id,p.item_name,p.responsible_coach_id,COALESCE(s.round_no,1),r.pending,r.approved
             HAVING e.status<>4 OR COUNT(s.id)>0
             """;
 
@@ -54,6 +55,9 @@ public class MatchPlanningService {
         addFilter(query, arguments, "item_id", sportItemId);
         addFilter(query, arguments, "round_no", roundNo);
         addFilter(query, arguments, "state", state);
+        if (SecurityUtils.isTeacher()) {
+            addFilter(query, arguments, "responsible_coach_id", SecurityUtils.getUserId());
+        }
         Long total = jdbc.queryForObject("SELECT COUNT(*)" + query, Long.class, arguments.toArray());
         arguments.add(pageSize);
         arguments.add((page - 1L) * pageSize);

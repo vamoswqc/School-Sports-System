@@ -285,10 +285,10 @@ const editingCollegeAccount = ref(false)
 const accountRoles = ['ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT'] as const
 const filterRoles = ['ADMIN', 'EVENT_ADMIN', 'COLLEGE_RESPONSIBLE', 'TEACHER', 'STUDENT'] as const
 const roleLabels: Record<string, string> = {
-  ADMIN: '超级管理员',
-  EVENT_ADMIN: '赛事管理员',
+  ADMIN: '系统管理员',
+  EVENT_ADMIN: '赛事组织者',
   COLLEGE_RESPONSIBLE: '学院负责人',
-  TEACHER: '教练',
+  TEACHER: '教师',
   STUDENT: '学生'
 }
 

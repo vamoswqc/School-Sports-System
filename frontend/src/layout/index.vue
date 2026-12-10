@@ -18,7 +18,7 @@
         <template v-for="route in menuRoutes" :key="route.path">
           <el-menu-item v-if="!route.meta?.hidden" :index="route.path" :route="menuTarget(route)">
             <el-icon><component :is="route.meta?.icon" /></el-icon>
-            <template #title>{{ displayTitle(route.meta) }}</template>
+            <template #title>{{ displayTitle(route.meta, route.name) }}</template>
           </el-menu-item>
         </template>
       </el-menu>
@@ -38,7 +38,7 @@
               赛事浏览
             </el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentRoute.path !== '/dashboard' && currentRoute.meta?.title">
-              {{ displayTitle(currentRoute.meta) }}
+              {{ displayTitle(currentRoute.meta, currentRoute.name) }}
             </el-breadcrumb-item>
           </el-breadcrumb>
           <el-button v-if="returnLabel" :icon="ArrowLeft" size="small" class="shortcut-return"
@@ -53,6 +53,9 @@
                 {{ userStore.userInfo?.realName?.charAt(0) }}
               </el-avatar>
               <span class="username">{{ userStore.userInfo?.realName }}</span>
+              <el-tag v-for="badge in identityBadges" :key="badge.text" size="small" :type="badge.type" effect="plain" class="identity-badge">
+                {{ badge.text }}
+              </el-tag>
               <el-icon><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
@@ -96,13 +99,37 @@ const { shortcut, returnLabel, returnToSource } = useStudentShortcuts()
 const isCollapse = ref(false)
 
 const activeMenu = computed(() => {
-  if (userStore.isAdmin && route.name === 'SportItems' && route.query.fromSchedule === '1') return 'schedules'
+  if (userStore.isEventOrganizer && route.name === 'SportItems' && route.query.fromSchedule === '1') return 'schedules'
   return String(route.meta.activeMenu || route.path.slice(1))
 })
 const currentRoute = computed(() => route)
-function displayTitle(meta?: RouteMeta) {
-  if (!userStore.isAdmin && meta?.viewerTitle) return meta.viewerTitle
-  return (userStore.isStudent && meta?.studentTitle) || meta?.title
+const identityBadges = computed(() => {
+  const badges: { text: string; type: 'info' | 'primary' | 'success' | 'warning' }[] = []
+  if (userStore.isSystemAdmin) {
+    badges.push({ text: '系统管理员', type: 'warning' })
+  } else if (userStore.isEventOrganizer) {
+    badges.push({ text: '赛事组织者', type: 'primary' })
+  } else if (userStore.isCoach) {
+    if (userStore.isCollegeResponsible) {
+      badges.push({ text: userStore.userInfo?.college ? `${userStore.userInfo.college}负责人` : '学院负责人', type: 'success' })
+    }
+    if (userStore.isProjectResponsible) {
+      badges.push({ text: `项目裁判 (${userStore.assignedProjectCount})`, type: 'primary' })
+    }
+    if (!badges.length) badges.push({ text: '教师', type: 'info' })
+  } else if (userStore.isStudent) {
+    badges.push({ text: '学生', type: 'info' })
+  }
+  return badges
+})
+function displayTitle(meta?: RouteMeta, routeName?: unknown) {
+  if (routeName === 'Schedules') return userStore.isProjectResponsible ? '赛程安排' : '赛程查看'
+  if (userStore.isSystemAdmin && meta?.adminTitle) return meta.adminTitle
+  if (userStore.isEventOrganizer && meta?.organizerTitle) return meta.organizerTitle
+  if (userStore.isCoach && meta?.coachTitle) return meta.coachTitle
+  if (userStore.isStudent && meta?.studentTitle) return meta.studentTitle
+  if (userStore.isCoach && meta?.viewerTitle) return meta.viewerTitle
+  return meta?.title
 }
 const showHomeReturn = computed(() => userStore.isStudent && route.name !== 'Dashboard' && route.name !== 'EventDetail'
   && !(route.name === 'StudentResults' && route.query.tab === 'published' && route.query.sportItemId))
@@ -115,6 +142,7 @@ const menuRoutes = computed(() => {
   return routes.filter(r => {
     if (r.meta?.hidden) return false
     if (r.meta?.collegeReview && userStore.isCoach && !userStore.isCollegeResponsible) return false
+    if (r.meta?.projectReferee && userStore.isCoach && !userStore.isProjectResponsible) return false
     const roles = r.meta?.roles as string[] | undefined
     if (!roles || roles.length === 0) return true
     return userRole && roles.includes(userRole)
@@ -224,6 +252,10 @@ function handleCommand(command: string) {
 
       .username {
         margin: 0 8px;
+      }
+
+      .identity-badge {
+        margin-right: 6px;
       }
     }
   }

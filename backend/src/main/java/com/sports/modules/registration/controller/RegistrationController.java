@@ -45,7 +45,7 @@ public class RegistrationController {
 
     @Operation(summary = "取消报名")
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyRole('ADMIN', 'STUDENT')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'STUDENT')")
     public Result<Void> cancelRegistration(@PathVariable Long id) {
         registrationService.cancelRegistration(id);
         return Result.success();
@@ -53,7 +53,7 @@ public class RegistrationController {
 
     @Operation(summary = "审核报名")
     @PostMapping("/{id}/review")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> reviewRegistration(@PathVariable Long id,
                                            @RequestParam String status,
                                            @RequestParam(required = false) String remark) {
@@ -63,7 +63,7 @@ public class RegistrationController {
 
     @Operation(summary = "审核通过")
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> approveRegistration(@PathVariable Long id) {
         registrationService.reviewRegistration(id, "APPROVED", null);
         return Result.success();
@@ -71,7 +71,7 @@ public class RegistrationController {
 
     @Operation(summary = "审核拒绝")
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> rejectRegistration(@PathVariable Long id,
                                            @RequestParam(required = false) String reason) {
         registrationService.reviewRegistration(id, "REJECTED", reason);
@@ -80,7 +80,7 @@ public class RegistrationController {
 
     @Operation(summary = "分页查询报名列表")
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<PageResult<RegistrationVO>> pageRegistrations(
             @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "10") Integer size,
@@ -93,20 +93,20 @@ public class RegistrationController {
     public record BatchReview(List<Long> ids, String status, String reason) {}
 
     @GetMapping("/project-summary")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<RegistrationVO.ProjectSummary> summarizeProject(@RequestParam Long eventId, @RequestParam Long sportItemId) {
         return Result.success(registrationService.summarizeProject(eventId, sportItemId));
     }
 
     @PostMapping("/batch-review")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> reviewBatch(@RequestBody BatchReview request) {
         registrationService.reviewBatch(request.ids(), request.status(), request.reason());
         return Result.success();
     }
 
     @GetMapping("/export")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public void export(@RequestParam Long eventId, @RequestParam(required = false) Long sportItemId,
                        @RequestParam(required = false) String status, HttpServletResponse response) throws IOException {
         eventAccess.requireVisible(eventId);

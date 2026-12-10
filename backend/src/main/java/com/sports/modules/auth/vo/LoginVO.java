@@ -74,6 +74,8 @@ public class LoginVO {
      */
     private String college;
     private boolean collegeResponsible;
+    private boolean projectResponsible;
+    private int assignedProjectCount;
 
     /**
      * 学院（前端旧字段别名）

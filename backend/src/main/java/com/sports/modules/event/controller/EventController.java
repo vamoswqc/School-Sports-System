@@ -49,7 +49,7 @@ public class EventController {
 
     @Operation(summary = "创建赛事")
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Long> createEvent(@Valid @RequestBody EventDTO eventDTO) {
         Long id = eventService.createEvent(eventDTO);
         return Result.success("创建成功", id);
@@ -57,7 +57,7 @@ public class EventController {
 
     @Operation(summary = "更新赛事")
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> updateEvent(@PathVariable Long id, @Valid @RequestBody EventDTO eventDTO) {
         eventService.updateEvent(id, eventDTO);
         return Result.success();
@@ -65,7 +65,7 @@ public class EventController {
 
     @Operation(summary = "删除赛事")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> deleteEvent(@PathVariable Long id) {
         eventService.deleteEvent(id);
         return Result.success();
@@ -73,7 +73,7 @@ public class EventController {
 
     @Operation(summary = "发布赛事")
     @PostMapping("/{id}/publish")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<String> publishEvent(@PathVariable Long id) {
         eventService.publishEvent(id);
         return Result.success("发布成功", null);
@@ -81,7 +81,7 @@ public class EventController {
 
     @Operation(summary = "取消赛事")
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<String> cancelEvent(@PathVariable Long id) {
         eventService.cancelEvent(id);
         return Result.success("取消成功", null);
@@ -90,21 +90,21 @@ public class EventController {
     public record BatchStatus(List<Long> ids, String action) {}
 
     @PostMapping("/batch-status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> batchStatus(@RequestBody BatchStatus request) {
         eventService.batchChangeStatus(request.ids(), request.action());
         return Result.success();
     }
 
     @PostMapping("/{id}/start")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> start(@PathVariable Long id) {
         eventService.startEvent(id);
         return Result.success();
     }
 
     @PostMapping("/{id}/finish")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> finish(@PathVariable Long id) {
         eventService.finishEvent(id);
         return Result.success();

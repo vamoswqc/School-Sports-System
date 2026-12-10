@@ -59,7 +59,7 @@ public class NewsController {
 
     @Operation(summary = "创建新闻")
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN')")
     public Result<Long> create(@Valid @RequestBody News news,
                                @RequestParam(defaultValue = "false") boolean publish) {
         return Result.success(newsService.saveNews(null, news, publish));
@@ -67,7 +67,7 @@ public class NewsController {
 
     @Operation(summary = "更新新闻")
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody News news,
                                @RequestParam(defaultValue = "false") boolean publish) {
         newsService.saveNews(id, news, publish);
@@ -76,11 +76,14 @@ public class NewsController {
 
     @Operation(summary = "删除新闻")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN')")
     public Result<Void> delete(@PathVariable Long id) {
         News existing = newsService.getById(id);
         if (existing == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
+        }
+        if (SecurityUtils.isSystemAdmin() && existing.getEventId() != null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅管理平台系统公告，赛事资讯请由赛事组织者维护");
         }
         newsService.removeById(id);
         return Result.success();
@@ -88,7 +91,7 @@ public class NewsController {
 
     @Operation(summary = "发布新闻")
     @PostMapping("/{id}/publish")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN')")
     public Result<Void> publish(@PathVariable Long id) {
         newsService.publish(id);
         return Result.success();
@@ -96,7 +99,7 @@ public class NewsController {
 
     @Operation(summary = "下架新闻")
     @PostMapping("/{id}/offline")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN')")
     public Result<Void> offline(@PathVariable Long id) {
         newsService.offline(id);
         return Result.success();

@@ -2,8 +2,12 @@
   <div class="page-container">
     <el-card shadow="never">
       <template v-if="userStore.isCoach" #header>
-        <span>{{ userStore.userInfo?.college ? `${userStore.userInfo.college} · 报名审核` : '本学院报名审核' }}</span>
+        <span>{{ userStore.userInfo?.college ? `${userStore.userInfo.college} · 学院代表赛报名审核` : '本学院报名审核' }}</span>
         <el-tag class="ml-10" size="small" effect="plain">学院负责人</el-tag>
+      </template>
+      <template v-else-if="userStore.isEventOrganizer" #header>
+        <span>报名管理（双轨审核）</span>
+        <el-tag class="ml-10" size="small" effect="plain">校园公开赛由赛事组织者审核 · 学院代表赛由各学院负责人审核</el-tag>
       </template>
       <!-- 搜索表单 -->
       <el-form :inline="true" class="search-form" @submit.prevent="search">
@@ -39,9 +43,9 @@
           @click="approveSelected">批量通过</el-button>
         <el-button type="danger" :disabled="!selectedIds.length" @click="handleReject()">批量拒绝</el-button>
         <el-button :disabled="!queryParams.eventId" :loading="exporting" @click="exportList">导出报名名单</el-button>
-        <el-button v-if="userStore.isAdmin && selectedMatchProject" type="primary" plain
+        <el-button v-if="userStore.isEventOrganizer && selectedMatchProject" type="primary" plain
           @click="router.push({ name: 'Matches', query: { eventId: queryParams.eventId, sportItemId: queryParams.sportItemId } })">
-          去编排对阵
+          查看对阵进度
         </el-button>
       </div>
       <div v-if="projectSummary" class="mb-10">
@@ -49,7 +53,7 @@
         <span v-if="projectSummary.maxPerCollege" class="ml-10">
           {{ userStore.isCoach ? '本院剩余 ' + Math.max(0, projectSummary.maxPerCollege - projectSummary.pending - projectSummary.approved) : '每学院上限 ' + projectSummary.maxPerCollege }}{{ summaryUnit }}
         </span>
-        <div v-if="userStore.isAdmin && projectSummary.colleges.length" class="mt-10">
+        <div v-if="userStore.isEventOrganizer && projectSummary.colleges.length" class="mt-10">
           <el-tag v-for="college in projectSummary.colleges" :key="college.college" class="mr-10 mb-10" effect="plain">
             {{ college.college }} · 已通过 {{ college.approved }}{{ summaryUnit }} · 待审核 {{ college.pending }}{{ summaryUnit }}
           </el-tag>
@@ -72,18 +76,27 @@
           </template>
         </el-table-column>
         <el-table-column prop="college" label="学院" min-width="115" />
-        <el-table-column prop="eventName" label="赛事名称" min-width="150" show-overflow-tooltip />
+        <el-table-column prop="eventName" label="赛事名称" min-width="165" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div>{{ row.eventName }}</div>
+            <el-tag size="small" :type="row.participationScope === 'COLLEGE' ? 'success' : 'info'" effect="plain">
+              {{ row.participationScope === 'COLLEGE' ? '学院代表赛' : '校园公开赛' }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="studentNo" label="学号" width="120" />
         <el-table-column prop="createTime" label="报名时间" width="160" />
         <el-table-column prop="phone" label="联系电话" width="120" />
         <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip />
         <el-table-column prop="id" label="编号" width="72" />
-        <el-table-column label="操作" width="154" fixed="right">
+        <el-table-column label="操作" width="168" fixed="right">
           <template #default="{ row }">
             <template v-if="canReview(row)">
               <el-button type="success" link @click="handleApprove(row)">通过</el-button>
               <el-button type="danger" link @click="handleReject(row)">拒绝</el-button>
             </template>
+            <span v-else-if="row.status === 'PENDING' && userStore.isEventOrganizer && row.participationScope === 'COLLEGE'"
+              style="font-size: 12px; color: #909399; margin-right: 8px">由学院审核</span>
             <el-button type="primary" link @click="handleView(row)">详情</el-button>
           </template>
         </el-table-column>
@@ -283,7 +296,10 @@ function search() {
 }
 
 function canReview(row: any) {
-  return row.status === 'PENDING' && [2, 3].includes(row.eventStatus)
+  if (row.status !== 'PENDING' || ![2, 3].includes(row.eventStatus)) return false
+  if (userStore.isCoach) return row.participationScope === 'COLLEGE'
+  if (userStore.isEventOrganizer) return row.participationScope !== 'COLLEGE'
+  return false
 }
 
 function selectRows(rows: any[]) {

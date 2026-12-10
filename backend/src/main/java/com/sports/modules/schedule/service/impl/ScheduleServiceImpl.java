@@ -71,7 +71,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         }
         eventAccess.restrict(wrapper, Schedule::getEventId);
         projectCoaches.restrict(wrapper, Schedule::getSportItemId);
-        if (!SecurityUtils.isAdmin()) {
+        if (SecurityUtils.isStudent()) {
             wrapper.apply("(schedule.matches_published=1 OR schedule.status IN (2,3) OR NOT EXISTS "
                     + "(SELECT 1 FROM sport_item p WHERE p.id=schedule.sport_item_id AND p.is_deleted=0 AND "
                     + SportItem.MATCH_REQUIRED_SQL + "))");
@@ -88,7 +88,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         eventAccess.requireVisible(schedule.getEventId());
         if (SecurityUtils.isTeacher()) projectCoaches.requireAssigned(schedule.getSportItemId());
         SportItem item = sportItemService.getById(schedule.getSportItemId());
-        if (!SecurityUtils.isAdmin() && item != null && item.needsMatch()
+        if (SecurityUtils.isStudent() && item != null && item.needsMatch()
                 && !Boolean.TRUE.equals(schedule.getMatchesPublished()) && !java.util.List.of(2, 3).contains(schedule.getStatus())) {
             throw new BusinessException(ResultCode.SCHEDULE_NOT_FOUND);
         }
@@ -133,8 +133,8 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         schedule.setRoundNo(roundOf(schedule));
         schedule.setMatchesPublished(false);
         SportItem item = validate(schedule, event);
+        projectCoaches.requireAssigned(item.getId());
         if (item.needsMatch()) requireUnpublishedRound(schedule);
-        projectCoaches.assign(item.getId(), schedule.getResponsibleCoachId());
         this.save(schedule);
     }
 
@@ -142,6 +142,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
     @Transactional(rollbackFor = Exception.class)
     public void updateSchedule(Long id, Schedule schedule) {
         Schedule existing = lockSchedule(id);
+        projectCoaches.requireAssigned(existing.getSportItemId());
         if (!STATUS_PENDING.equals(existing.getStatus())
                 || !Objects.equals(existing.getEventId(), schedule.getEventId())
                 || !Objects.equals(existing.getSportItemId(), schedule.getSportItemId())) {
@@ -162,7 +163,6 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         schedule.setMatchesPublished(existing.getMatchesPublished());
         SportItem item = validate(schedule, eventAccess.lock(existing.getEventId()));
         if (item.needsMatch() && changingRound) requireUnpublishedRound(schedule);
-        projectCoaches.assign(item.getId(), schedule.getResponsibleCoachId());
         this.updateById(schedule);
         if (hasMatches) {
             jdbcTemplate.update("UPDATE sport_match SET match_time=?, location=?, round_name=? WHERE schedule_id=? AND is_deleted=0",
@@ -173,7 +173,9 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteSchedule(Long id) {
-        if (!STATUS_PENDING.equals(lockSchedule(id).getStatus())) {
+        Schedule existing = lockSchedule(id);
+        projectCoaches.requireAssigned(existing.getSportItemId());
+        if (!STATUS_PENDING.equals(existing.getStatus())) {
             throw new BusinessException("只能删除未开始的赛程");
         }
         requireNoMatches(id);
@@ -257,12 +259,13 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
     @Transactional(rollbackFor = Exception.class)
     public void startMatch(Long id) {
         Schedule schedule = lockSchedule(id);
+        projectCoaches.requireAssigned(schedule.getSportItemId());
         if (!STATUS_PENDING.equals(schedule.getStatus())) {
             throw new BusinessException(ResultCode.BAD_REQUEST);
         }
         Event event = eventAccess.lock(schedule.getEventId());
         if (event.getStatus() != EventAccess.ONGOING) {
-            throw new BusinessException("请先在赛事管理中开始赛事");
+            throw new BusinessException("请先由赛事组织者在赛事管理中开始赛事");
         }
         SportItem item = sportItemService.getById(schedule.getSportItemId());
         if (item == null || !Integer.valueOf(1).equals(item.getStatus())) {
@@ -280,6 +283,7 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
     @Transactional(rollbackFor = Exception.class)
     public void completeMatch(Long id) {
         Schedule schedule = lockSchedule(id);
+        projectCoaches.requireAssigned(schedule.getSportItemId());
         if (!STATUS_ONGOING.equals(schedule.getStatus())) {
             throw new BusinessException(ResultCode.BAD_REQUEST);
         }

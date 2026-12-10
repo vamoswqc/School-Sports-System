@@ -30,7 +30,7 @@
             </el-button>
             <el-button v-if="eventData.id" type="primary" plain @click="showProjects">查看项目</el-button>
             <el-button v-if="canOpenRegistrations" type="primary" @click="goToRegistrations()">
-              {{ userStore.isAdmin ? '报名名单' : '本院报名' }}
+              {{ userStore.isEventOrganizer ? '报名名单' : '本院报名' }}
             </el-button>
           </div>
         </div>
@@ -85,8 +85,8 @@
           <div class="card-header">
             <h2 v-if="!userStore.isStudent" class="event-detail-section">运动项目</h2>
             <span v-else>运动项目</span>
-            <el-button v-if="userStore.isAdmin" link type="primary" @click="router.push({ name: 'SportItems', query: { eventId: eventData.id } })">
-              赛事项目安排
+            <el-button v-if="userStore.isEventOrganizer" link type="primary" @click="router.push({ name: 'SportItems', query: { eventId: eventData.id } })">
+              赛事项目安排与指派裁判
             </el-button>
           </div>
         </template>
@@ -126,13 +126,18 @@
           <el-table-column label="成绩方式" width="155">
             <template #default="{ row }">{{ scoreDescription(row) }}</template>
           </el-table-column>
+          <el-table-column v-if="!userStore.isStudent" label="项目裁判" width="120">
+            <template #default="{ row }">
+              <span>{{ row.responsibleCoachName || '未指派' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column v-if="canRegister" label="操作" width="74">
             <template #default="{ row }">
               <el-button v-if="canRegisterItem(row)" type="primary" link @click="handleRegisterItem(row)">报名</el-button>
               <span v-else>—</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="userStore.isCollegeResponsible && [2, 3, 4].includes(eventData.status)" label="本院报名" width="150" fixed="right">
+          <el-table-column v-if="userStore.isCollegeResponsible && eventData.participationScope === 'COLLEGE' && [2, 3, 4].includes(eventData.status)" label="本院报名" width="150" fixed="right">
             <template #default="{ row }">
               <el-button v-if="[2, 3].includes(eventData.status)" type="primary" link
                 @click="goToRegistrations(row.id, true)">审核报名</el-button>
@@ -149,7 +154,7 @@
         <span v-if="userStore.isStudent">赛程查看</span>
         <div v-else class="management-heading">
           <h2>赛程预览</h2>
-          <el-button v-if="eventData.id" type="primary" link @click="viewProjectSchedule()">查看完整赛程</el-button>
+          <el-button v-if="eventData.id && !userStore.isSystemAdmin" type="primary" link @click="viewProjectSchedule()">查看完整赛程</el-button>
         </div>
       </template>
       <el-timeline v-if="userStore.isStudent && schedules.length > 0">
@@ -184,7 +189,7 @@
           <el-tag class="management-status" :type="getScheduleStatusType(item.status)" round disable-transitions>
             {{ scheduleStatusName(item.status) }}
           </el-tag>
-          <div v-if="!userStore.isAdmin && item.matchesPublished && item.status !== 4" class="event-schedule-match">
+          <div v-if="item.matchesPublished && item.status !== 4" class="event-schedule-match">
             <PublishedMatchList :schedule-id="item.id" :title="[item.sportItemName, item.scheduleName].filter(Boolean).join(' · ')" />
           </div>
         </li>
@@ -209,7 +214,7 @@
       </el-descriptions>
       <template #footer>
         <el-button @click="projectDialogVisible = false">关闭</el-button>
-        <el-button v-if="activeProject" type="primary" plain
+        <el-button v-if="activeProject && !userStore.isSystemAdmin" type="primary" plain
           @click="viewProjectSchedule(activeProject.id)">
           查看该项目赛程
         </el-button>
@@ -332,6 +337,8 @@ interface SportItem {
   scoreUnit?: string
   sortRule: string
   rules?: string
+  responsibleCoachId?: number | null
+  responsibleCoachName?: string
 }
 const sportItems = ref<SportItem[]>([])
 const schedules = ref<any[]>([])
@@ -372,8 +379,8 @@ const eventRegistrationStatus = computed(() => userStore.isStudent ? registratio
 const canRegister = computed(() => eventRegistrationStatus.value === '报名中'
   && eventData.value.collegeRegistrationEligible !== false)
 const canOpenRegistrations = computed(() => !!eventData.value.id && (
-  (userStore.isAdmin && eventData.value.status !== 1)
-  || (userStore.isCollegeResponsible && [2, 3, 4].includes(eventData.value.status))
+  (userStore.isEventOrganizer && eventData.value.status !== 1)
+  || (userStore.isCollegeResponsible && eventData.value.participationScope === 'COLLEGE' && [2, 3, 4].includes(eventData.value.status))
 ))
 
 function scoreDescription(item: SportItem) {

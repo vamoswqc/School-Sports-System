@@ -29,6 +29,7 @@ public class SportItemServiceImpl extends ServiceImpl<SportItemMapper, SportItem
 
     private final EventAccess eventAccess;
     private final CollegeQuota collegeQuota;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     @Override
     public List<SportItem> getByEventId(Long eventId, boolean includeInactive) {
@@ -45,6 +46,7 @@ public class SportItemServiceImpl extends ServiceImpl<SportItemMapper, SportItem
             items.stream().filter(item -> item.getMaxPerCollege() != null && item.getMaxPerCollege() > 0)
                     .forEach(item -> item.setCollegeRemaining(Math.max(0, item.getMaxPerCollege() - usage.getOrDefault(item.getId(), 0))));
         }
+        fillCoachNames(items);
         return items;
     }
 
@@ -61,6 +63,19 @@ public class SportItemServiceImpl extends ServiceImpl<SportItemMapper, SportItem
 
         eventAccess.restrict(wrapper, SportItem::getEventId);
         wrapper.eq(SecurityUtils.isStudent(), SportItem::getStatus, 1).orderByDesc(SportItem::getId);
-        return this.page(page, wrapper);
+        IPage<SportItem> result = this.page(page, wrapper);
+        fillCoachNames(result.getRecords());
+        return result;
+    }
+
+    private void fillCoachNames(List<SportItem> items) {
+        if (items == null || items.isEmpty()) return;
+        Map<Long, String> names = projectCoaches.coachNames(items.stream()
+                .map(SportItem::getResponsibleCoachId).toList());
+        items.forEach(item -> {
+            if (item.getResponsibleCoachId() != null) {
+                item.setResponsibleCoachName(names.getOrDefault(item.getResponsibleCoachId(), "教师账号已移除"));
+            }
+        });
     }
 }

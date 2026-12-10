@@ -43,12 +43,18 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
         if (!TYPE_NAMES.containsKey(java.util.Objects.toString(input.getType(), ""))) {
             throw new BusinessException("请选择新闻、公告或通知");
         }
+        if (SecurityUtils.isSystemAdmin() && input.getEventId() != null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅发布平台系统公告，赛事资讯请由赛事组织者发布");
+        }
         if (input.getEventId() != null && eventService.getById(input.getEventId()) == null) {
             throw new BusinessException("关联赛事不存在");
         }
         News news = id == null ? new News() : getOne(new LambdaQueryWrapper<News>()
                 .eq(News::getId, id).last("FOR UPDATE"));
         if (news == null) throw new BusinessException(ResultCode.NOT_FOUND);
+        if (SecurityUtils.isSystemAdmin() && news.getEventId() != null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅管理平台系统公告，赛事资讯请由赛事组织者维护");
+        }
         news.setTitle(input.getTitle().trim());
         news.setType(input.getType());
         news.setContent(input.getContent());
@@ -156,6 +162,9 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
         if (news == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
+        if (SecurityUtils.isSystemAdmin() && news.getEventId() != null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅管理平台系统公告，赛事资讯请由赛事组织者维护");
+        }
         news.setStatus(STATUS_PUBLISHED);
         if (news.getPublishTime() == null || news.getPublishTime().isBefore(publicationNow())) {
             news.setPublishTime(publicationNow());
@@ -169,6 +178,9 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
         News news = this.getById(id);
         if (news == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
+        }
+        if (SecurityUtils.isSystemAdmin() && news.getEventId() != null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅管理平台系统公告，赛事资讯请由赛事组织者维护");
         }
         news.setStatus(STATUS_OFFLINE);
         this.updateById(news);

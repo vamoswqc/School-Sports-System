@@ -25,15 +25,32 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/matches")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
 public class SportMatchController {
 
     private final SportMatchService sportMatchService;
     private final MatchPlanningService planning;
     private final EventAccess eventAccess;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    public record MatchRoster(int pending, java.util.List<com.sports.modules.sportitem.service.ProjectCoachAccess.Participant> participants) {}
+
+    @Operation(summary = "获取项目对阵可选参赛名单与待审数")
+    @GetMapping("/roster")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
+    public Result<MatchRoster> roster(@RequestParam Long eventId, @RequestParam Long sportItemId) {
+        eventAccess.requireVisible(eventId);
+        projectCoaches.requireAssigned(sportItemId);
+        Long pending = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM registration
+                WHERE event_id=? AND sport_item_id=? AND status=1 AND is_deleted=0
+                """, Long.class, eventId, sportItemId);
+        return Result.success(new MatchRoster(pending == null ? 0 : pending.intValue(), projectCoaches.participants(sportItemId)));
+    }
 
     @Operation(summary = "分页查询对阵")
     @GetMapping
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<IPage<SportMatchVO>> pageMatches(
             @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "10") Integer size,
@@ -46,6 +63,7 @@ public class SportMatchController {
     }
 
     @GetMapping("/planning")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<IPage<MatchPlanningService.RoundRow>> planning(
             @RequestParam(defaultValue = "1") int current, @RequestParam(defaultValue = "10") int size,
             @RequestParam(required = false) Long eventId, @RequestParam(required = false) Long sportItemId,
@@ -54,6 +72,7 @@ public class SportMatchController {
     }
 
     @PutMapping("/publication")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> changePublication(@RequestParam Long eventId, @RequestParam Long sportItemId,
                                           @RequestParam int roundNo, @RequestParam boolean published) {
         sportMatchService.changePublication(eventId, sportItemId, roundNo, published);
@@ -62,29 +81,34 @@ public class SportMatchController {
 
     @Operation(summary = "获取对阵详情")
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<SportMatch> getById(@PathVariable Long id) {
         SportMatch match = sportMatchService.getById(id);
         if (match == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         eventAccess.requireCompetitionOperator(eventAccess.requireVisible(match.getEventId()));
+        projectCoaches.requireAssigned(match.getSportItemId());
         return Result.success(match);
     }
 
     @Operation(summary = "新增对阵")
     @PostMapping
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Long> create(@Valid @RequestBody SportMatch match) {
         sportMatchService.saveMatch(match);
         return Result.success(match.getId());
     }
 
     @PostMapping("/generate")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Integer> generate(@RequestParam Long scheduleId) {
         return Result.success(sportMatchService.generateMatches(scheduleId));
     }
 
     @Operation(summary = "修改对阵")
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody SportMatch match) {
         match.setId(id);
         sportMatchService.updateMatch(match);
@@ -93,6 +117,7 @@ public class SportMatchController {
 
     @Operation(summary = "删除对阵")
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> delete(@PathVariable Long id) {
         sportMatchService.deleteMatch(id);
         return Result.success();

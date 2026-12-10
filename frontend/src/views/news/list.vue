@@ -29,7 +29,7 @@
       <!-- 操作按钮 -->
       <div class="mb-10" v-if="isAdmin">
         <el-button type="primary" @click="handleAdd">
-          <el-icon><Plus /></el-icon>新增新闻公告
+          <el-icon><Plus /></el-icon>{{ userStore.isSystemAdmin ? '新增系统公告' : '新增赛事资讯' }}
         </el-button>
       </div>
 
@@ -56,10 +56,13 @@
         <el-table-column prop="publishTime" label="发布时间" width="160" />
         <el-table-column label="操作" width="200" fixed="right" v-if="isAdmin">
           <template #default="{ row }">
-            <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="row.status !== 1" type="success" link @click="handlePublish(row)">发布</el-button>
-            <el-button v-if="row.status === 1" type="warning" link @click="handleOffline(row)">下架</el-button>
-            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+            <template v-if="canManageNews(row)">
+              <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
+              <el-button v-if="row.status !== 1" type="success" link @click="handlePublish(row)">发布</el-button>
+              <el-button v-if="row.status === 1" type="warning" link @click="handleOffline(row)">下架</el-button>
+              <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+            </template>
+            <span v-else style="font-size: 12px; color: #909399">赛事资讯（只读）</span>
           </template>
         </el-table-column>
       </el-table>
@@ -90,7 +93,7 @@
             <el-option label="通知" value="NOTICE" />
           </el-select>
         </el-form-item>
-        <el-form-item label="关联赛事" prop="eventId">
+        <el-form-item v-if="userStore.isEventOrganizer" label="关联赛事" prop="eventId">
           <el-select v-model="formData.eventId" placeholder="请选择（可选）" clearable filterable>
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
@@ -151,6 +154,12 @@ const userStore = useUserStore()
 const { remember, restore } = useStudentShortcuts()
 
 const isAdmin = computed(() => userStore.isAdmin)
+
+function canManageNews(row: any) {
+  if (userStore.isEventOrganizer) return true
+  if (userStore.isSystemAdmin) return !row.eventId
+  return false
+}
 
 const loading = ref(false)
 const tableData = ref<any[]>([])

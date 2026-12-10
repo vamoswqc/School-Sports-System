@@ -30,6 +30,7 @@ public class AuthServiceImpl implements AuthService {
 
     private final SysUserService sysUserService;
     private final CollegeDirectory colleges;
+    private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
 
@@ -150,6 +151,8 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private LoginVO buildUserVO(SysUser user) {
+        boolean isTeacher = "TEACHER".equals(user.getRole());
+        int assignedProjects = isTeacher ? projectCoaches.assignedProjectCount(user.getId()) : 0;
         LoginVO vo = LoginVO.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
@@ -159,7 +162,9 @@ public class AuthServiceImpl implements AuthService {
                 .avatar(user.getAvatar())
                 .studentNo(user.getStudentNo())
                 .college(user.getCollege())
-                .collegeResponsible("TEACHER".equals(user.getRole()) && colleges.isResponsibleTeacher(user.getId(), user.getCollegeId(), false))
+                .collegeResponsible(isTeacher && colleges.isResponsibleTeacher(user.getId(), user.getCollegeId(), false))
+                .projectResponsible(assignedProjects > 0)
+                .assignedProjectCount(assignedProjects)
                 .department(user.getCollege())
                 .className(user.getClassName())
                 .phone(user.getPhone())
@@ -190,9 +195,9 @@ public class AuthServiceImpl implements AuthService {
     private String getRoleName(String role) {
         if (role == null) return "";
         return switch (role) {
-            case "ADMIN" -> "超级管理员";
-            case "EVENT_ADMIN" -> "赛事管理员";
-            case "TEACHER" -> "教练";
+            case "ADMIN" -> "系统管理员";
+            case "EVENT_ADMIN" -> "赛事组织者";
+            case "TEACHER" -> "教师";
             case "STUDENT" -> "学生";
             default -> role;
         };

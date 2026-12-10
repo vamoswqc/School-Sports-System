@@ -8,9 +8,13 @@ export const useUserStore = defineStore('user', () => {
   const userInfo = ref<LoginVO | null>(null)
 
   const isLoggedIn = computed(() => !!token.value)
-  const isAdmin = computed(() => ['ADMIN', 'EVENT_ADMIN'].includes(userInfo.value?.role || ''))
+  const isSystemAdmin = computed(() => userInfo.value?.role === 'ADMIN')
+  const isEventOrganizer = computed(() => userInfo.value?.role === 'EVENT_ADMIN')
+  const isAdmin = computed(() => isSystemAdmin.value || isEventOrganizer.value)
   const isCoach = computed(() => userInfo.value?.role === 'TEACHER')
   const isCollegeResponsible = computed(() => isCoach.value && userInfo.value?.collegeResponsible === true)
+  const isProjectResponsible = computed(() => isCoach.value && userInfo.value?.projectResponsible === true)
+  const assignedProjectCount = computed(() => userInfo.value?.assignedProjectCount ?? 0)
   const isStudent = computed(() => userInfo.value?.role === 'STUDENT')
 
   // 登录
@@ -61,9 +65,13 @@ export const useUserStore = defineStore('user', () => {
     token,
     userInfo,
     isLoggedIn,
+    isSystemAdmin,
+    isEventOrganizer,
     isAdmin,
     isCoach,
     isCollegeResponsible,
+    isProjectResponsible,
+    assignedProjectCount,
     isStudent,
     doLogin,
     doRegister,

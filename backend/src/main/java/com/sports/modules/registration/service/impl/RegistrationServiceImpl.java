@@ -156,11 +156,14 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             throw new BusinessException(ResultCode.REGISTRATION_NOT_FOUND);
         }
 
-        // 只能取消自己的报名
-        if (!registration.getUserId().equals(SecurityUtils.getUserId()) && !SecurityUtils.isAdmin()) {
+        // 只能取消自己的报名，或由赛事组织者取消公开赛报名
+        if (!registration.getUserId().equals(SecurityUtils.getUserId()) && !SecurityUtils.isEventOrganizer()) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
-        eventAccess.lockActive(registration.getEventId());
+        Event event = eventAccess.lockActive(registration.getEventId());
+        if (SecurityUtils.isEventOrganizer() && EventAccess.COLLEGE.equals(event.getParticipationScope())) {
+            throw new BusinessException("学院代表赛报名请由学生本人或所属学院负责人处理");
+        }
         registration = lockRegistration(id);
 
         // 只能取消待审核的报名 (1-待审核)
@@ -182,12 +185,22 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             throw new BusinessException(ResultCode.REGISTRATION_NOT_FOUND);
         }
 
-        eventAccess.lockActive(registration.getEventId());
+        Event event = eventAccess.lockActive(registration.getEventId());
         registration = lockRegistration(id);
+        boolean collegeEvent = EventAccess.COLLEGE.equals(event.getParticipationScope());
         if (SecurityUtils.isTeacher()) {
+            if (!collegeEvent) {
+                throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "公开自由赛由体育部赛事组织者统一审核");
+            }
             if (!requireReviewerCollege(true).equals(registration.getCollegeId())) {
                 throw new BusinessException(ResultCode.FORBIDDEN);
             }
+        } else if (SecurityUtils.isEventOrganizer()) {
+            if (collegeEvent) {
+                throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "学院代表赛的报名由各学院负责人审核本院学生，赛事组织者可查看各院进度");
+            }
+        } else {
+            throw new BusinessException(ResultCode.FORBIDDEN);
         }
 
         // 只能审核待审核的报名 (1-待审核)
@@ -280,7 +293,10 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
 
         wrapper.orderByDesc(Registration::getId);
         eventAccess.restrict(wrapper, Registration::getEventId);
-        if (SecurityUtils.isTeacher()) wrapper.eq(Registration::getCollegeId, requireReviewerCollege(false));
+        if (SecurityUtils.isTeacher()) {
+            wrapper.eq(Registration::getCollegeId, requireReviewerCollege(false))
+                    .inSql(Registration::getEventId, "SELECT id FROM event WHERE is_deleted=0 AND participation_scope='COLLEGE'");
+        }
         return wrapper;
     }
 
@@ -364,6 +380,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             if (event != null) {
                 vo.setEventName(event.getName());
                 vo.setEventStatus(event.getStatus());
+                vo.setParticipationScope(event.getParticipationScope());
             }
 
             SportItem sportItem = sportItemMap.get(registration.getSportItemId());
