@@ -31,7 +31,7 @@ export function useStudentShortcuts() {
       case 'StudentResults':
         if (source.query.tab === 'records') return '返回校纪录'
         if (source.query.tab === 'published') {
-          return source.query.sportItemId ? '返回项目榜单' : '返回公示成绩'
+          return source.query.sportItemId ? '返回项目榜单' : '返回已发布成绩'
         }
         return '返回我的成绩'
       default: return ''

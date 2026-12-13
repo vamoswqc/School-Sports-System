@@ -5,10 +5,7 @@
         <div class="management-title">
           <span class="management-title-icon"><el-icon :size="21"><Calendar /></el-icon></span>
           <div>
-            <h1>赛程安排</h1>
-            <p class="management-heading-note">
-              {{ userStore.isProjectResponsible ? '选择赛事后，安排本人负责项目的场次并推进开赛' : '选择赛事查看全校赛程进度（具体场次由项目裁判编排）' }}
-            </p>
+            <h1>{{ userStore.isEventOrganizer ? '赛程安排' : '赛程查看' }}</h1>
           </div>
         </div>
       </div>
@@ -39,10 +36,15 @@
       <div v-if="events.length" class="picker-grid">
         <article v-for="event in events" :key="event.id" class="picker-event">
           <header class="picker-event-header">
-            <h3><RouterLink class="management-row-title" :to="planningLink(event.id)">{{ event.name }}</RouterLink></h3>
-            <el-tag class="management-status" :type="managementStatusType(event.status)" round disable-transitions>
-              {{ registrationStatus(event) ?? event.statusName }}
-            </el-tag>
+            <h3>
+              <RouterLink class="management-row-title" :to="planningLink(event.id)">{{ event.name }}</RouterLink>
+            </h3>
+            <div class="picker-event-tags">
+              <el-tag v-if="hasOwnProject(event.id)" size="small" type="primary" effect="plain" round>含我负责项目</el-tag>
+              <el-tag class="management-status" :type="managementStatusType(event.status)" round disable-transitions>
+                {{ registrationStatus(event) ?? event.statusName }}
+              </el-tag>
+            </div>
           </header>
           <div class="management-meta">{{ event.typeName }} · {{ event.participationScope === 'COLLEGE' ? '学院代表赛' : '校园公开赛' }}</div>
           <div class="picker-event-facts">
@@ -51,7 +53,7 @@
           </div>
           <footer class="picker-event-footer">
             <RouterLink class="picker-entry" :to="planningLink(event.id)">
-              {{ userStore.isProjectResponsible && (event.status === 2 || event.status === 3) ? '进入编排' : '查看项目与赛程' }}
+              {{ userStore.isEventOrganizer && (event.status === 2 || event.status === 3) ? '进入编排' : '查看项目与赛程' }}
               <el-icon><ArrowRight /></el-icon>
             </RouterLink>
           </footer>
@@ -77,6 +79,9 @@ import { managementStatusType, registrationStatus } from '../event/registrationS
 import { eventDateText, type PlanningEvent } from './planningEvent'
 
 const userStore = useUserStore()
+function hasOwnProject(eventId: number) {
+  return userStore.isProjectResponsible && userStore.assignedProjects.some(p => p.eventId === eventId)
+}
 const route = useRoute()
 const router = useRouter()
 const pageSize = 9
@@ -202,6 +207,14 @@ function planningLink(eventId: number) {
   align-items: start;
   justify-content: space-between;
   gap: 8px;
+}
+
+.picker-event-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .picker-event-header h3 {

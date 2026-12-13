@@ -1,8 +1,8 @@
 <template>
-  <section v-loading="loadingCatalog" aria-label="公示成绩">
+  <section v-loading="loadingCatalog" aria-label="已发布成绩">
     <div v-if="linkedProject" class="board-toolbar">
       <el-button v-if="scheduleOrigin && !returnLabel" @click="router.back()">{{ scheduleOrigin }}</el-button>
-      <el-button v-if="returnLabel !== '返回公示成绩'" @click="backToOverview">返回公示概览</el-button>
+      <el-button v-if="returnLabel !== '返回已发布成绩'" @click="backToOverview">返回成绩概览</el-button>
       <el-button :loading="loadingCatalog" @click="refreshCatalog">刷新</el-button>
     </div>
 
@@ -22,7 +22,7 @@
       </el-form>
 
       <div v-if="matchingProjects.length" class="leaderboard-heading">
-        <h2>{{ keyword.trim() || eventId ? '匹配榜单' : '近期公示' }}</h2>
+        <h2>{{ keyword.trim() || eventId ? '匹配榜单' : '近期发布' }}</h2>
         <span>{{ matchingProjects.length }} 个项目</span>
       </div>
       <div class="project-grid">
@@ -35,7 +35,7 @@
               <strong>{{ displayScore(project.bestScore, project.bestUnit) }}</strong>
             </div>
             <div>
-              <div class="metric-label">已公示</div>
+              <div class="metric-label">已发布</div>
               <strong>{{ project.publishedCount }} 条</strong>
             </div>
           </div>
@@ -43,7 +43,7 @@
             <span v-if="personalByProject.has(project.sportItemId)" class="personal-label">
               {{ personalSummary(personalByProject.get(project.sportItemId)!) }}
             </span>
-            <span v-else-if="project.publishedAt">{{ project.publishedAt.slice(0, 10) }} 公示</span>
+            <span v-else-if="project.publishedAt">{{ project.publishedAt.slice(0, 10) }} 发布</span>
             <RouterLink class="view-board" :to="projectLink(project)">查看完整榜单</RouterLink>
           </div>
         </article>
@@ -57,7 +57,7 @@
     <template v-if="linkedProject">
       <div v-if="selectedProject" class="leaderboard-heading">
         <h2>{{ selectedProject.eventName }} · {{ selectedProject.sportItemName }}成绩榜</h2>
-        <span v-if="!loadingRows && !loadFailed">已公示 {{ total }} 条</span>
+        <span v-if="!loadingRows && !loadFailed">已发布 {{ total }} 条</span>
       </div>
       <div v-if="ownResult" class="personal-result"><strong>{{ personalSummary(ownResult) }}</strong></div>
       <LeaderboardTable v-if="selectedProject || loadingCatalog" :rows="rows" :loading="loadingRows" :empty-text="emptyText" />
@@ -132,9 +132,9 @@ const personalByProject = computed(() => new Map(personal.value.map(row => [row.
 const ownResult = computed(() => selectedProject.value && personalByProject.value.get(selectedProject.value.sportItemId))
 const emptyText = computed(() => {
   if (loadFailed.value) return '加载失败，请刷新后重试'
-  if (linkedProject) return '该项目暂无已公示成绩'
-  if (eventId.value && !events.value.some(event => event.id === eventId.value)) return '该赛事暂无已公示成绩'
-  return keyword.value.trim() ? '没有匹配的公示榜单' : '暂无公示榜单'
+  if (linkedProject) return '该项目成绩未发布'
+  if (eventId.value && !events.value.some(event => event.id === eventId.value)) return '该赛事成绩未发布'
+  return keyword.value.trim() ? '没有匹配的已发布榜单' : '暂无已发布成绩'
 })
 
 watch([keyword, eventId], () => { shown.value = pageSize })

@@ -8,36 +8,34 @@
       </div>
       <span v-if="!failed" class="management-meta">共 {{ total }} 项</span>
     </div>
-    <el-table :data="rows" v-loading="loading" class="management-table">
-      <el-table-column label="赛事与项目" min-width="192">
-        <template #default="{ row }">
-          <strong class="management-row-title">{{ row.sportItemName }}</strong>
-          <div class="management-meta">{{ row.eventName }}</div>
-        </template>
-      </el-table-column>
-      <el-table-column label="编排进度" width="122">
-        <template #default="{ row }">
-          <el-tag :type="row.state === 'PUBLISHED' ? 'success' : row.state === 'READY' ? 'primary' : 'warning'" round>
-            {{ stateNames[row.state as RoundState] }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="轮次与场次" min-width="166">
-        <template #default="{ row }">
-          <span v-if="row.slots">第 {{ row.roundNo }} 轮 · {{ row.matchCount }} 组对阵</span>
-          <span v-else>尚无场次</span>
-          <div v-if="row.slots" class="management-meta">已编场次 {{ row.pairedSlots }} / {{ row.slots }}</div>
-        </template>
-      </el-table-column>
-      <el-table-column label="编排条件" min-width="142">
-        <template #default="{ row }">{{ planningNote(row) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="186">
-        <template #default="{ row }">
-          <div class="management-actions">
+    <div v-loading="loading">
+      <div v-if="rows.length" class="planning-card-grid">
+        <article v-for="row in rows" :key="`${row.sportItemId}-${row.roundNo}`" class="planning-card">
+          <header class="planning-card-header">
+            <div>
+              <strong class="management-row-title">{{ row.sportItemName }}</strong>
+              <div v-if="!hideEventName" class="management-meta">{{ row.eventName }}</div>
+            </div>
+            <el-tag :type="row.state === 'PUBLISHED' ? 'success' : row.state === 'READY' ? 'primary' : 'warning'" round>
+              {{ stateNames[row.state as RoundState] }}
+            </el-tag>
+          </header>
+          <div class="planning-card-facts">
+            <div>
+              <span>轮次场次</span>
+              <strong>{{ row.slots ? `第 ${row.roundNo} 轮 · ${row.matchCount} 组对阵（已编 ${row.pairedSlots}/${row.slots}）` : '尚无场次' }}</strong>
+            </div>
+            <div>
+              <span>编排条件</span>
+              <span>{{ planningNote(row) }}</span>
+            </div>
+          </div>
+          <footer class="planning-card-footer">
             <RouterLink v-if="row.canManage && row.state === 'NO_SCHEDULE'" class="planning-link"
-              :to="{ name: 'Schedules', query: { eventId: row.eventId, sportItemId: row.sportItemId } }">去排赛程</RouterLink>
-            <span v-else-if="row.state === 'NO_SCHEDULE'" class="management-meta">待项目裁判排程</span>
+              :to="{ name: 'EventDetail', params: { id: row.eventId }, query: { tab: 'schedules', sportItemId: row.sportItemId } }">
+              去排赛程
+            </RouterLink>
+            <span v-else-if="row.state === 'NO_SCHEDULE'" class="management-meta">待赛事组织者排程</span>
             <el-button v-else-if="!roundNo" type="primary" link @click="$emit('openRound', row)">
               {{ row.canManage && row.state === 'NEEDS_MATCHES' ? '编排对阵' : '查看对阵' }}
             </el-button>
@@ -47,15 +45,13 @@
               @click="changePublication(row, true)">发布本轮</el-button>
             <el-button v-if="row.canManage && row.state === 'PUBLISHED' && !row.started" link :loading="saving"
               @click="changePublication(row, false)">撤回本轮</el-button>
-          </div>
-        </template>
-      </el-table-column>
-      <template #empty>
-        <el-empty :image-size="70" :description="failed ? '对阵编排进度加载失败' : '暂无符合条件的对阵项目'">
-          <el-button v-if="failed" @click="load">重试</el-button>
-        </el-empty>
-      </template>
-    </el-table>
+          </footer>
+        </article>
+      </div>
+      <el-empty v-else-if="!loading" :image-size="70" :description="failed ? '对阵编排进度加载失败' : '暂无符合条件的对阵项目'">
+        <el-button v-if="failed" @click="load">重试</el-button>
+      </el-empty>
+    </div>
     <el-pagination v-if="total > pageSize" class="mt-20" layout="prev, pager, next"
       :current-page="page" :page-size="pageSize" :total="total" @current-change="changePage" />
   </div>
@@ -89,6 +85,7 @@ const props = defineProps<{
   eventId?: number | null
   sportItemId?: number | null
   roundNo?: number | null
+  hideEventName?: boolean
   revision: number
 }>()
 const emit = defineEmits<{ openRound: [row: RoundRow]; changed: [] }>()
@@ -196,5 +193,62 @@ async function changePublication(row: RoundRow, published: boolean) {
 
 .planning-link {
   color: var(--management-accent);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.planning-link:hover {
+  text-decoration: underline;
+}
+
+.planning-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+}
+
+.planning-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 17px;
+  border: 1px solid var(--management-border, #e1ebea);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.planning-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.planning-card-facts {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.planning-card-facts > div {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  color: var(--management-ink, #243b48);
+}
+
+.planning-card-facts > div > span:first-child {
+  color: var(--management-muted, #6c8088);
+}
+
+.planning-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--management-border, #e1ebea);
 }
 </style>

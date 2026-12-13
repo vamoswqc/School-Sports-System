@@ -152,7 +152,9 @@ public class AuthServiceImpl implements AuthService {
 
     private LoginVO buildUserVO(SysUser user) {
         boolean isTeacher = "TEACHER".equals(user.getRole());
-        int assignedProjects = isTeacher ? projectCoaches.assignedProjectCount(user.getId()) : 0;
+        java.util.List<com.sports.modules.sportitem.service.ProjectCoachAccess.AssignedProject> assigned =
+                isTeacher ? projectCoaches.assignedProjects(user.getId()) : java.util.List.of();
+        int assignedProjects = assigned.size();
         LoginVO vo = LoginVO.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
@@ -164,6 +166,7 @@ public class AuthServiceImpl implements AuthService {
                 .college(user.getCollege())
                 .collegeId(user.getCollegeId())
                 .assignedProjectIds(isTeacher ? projectCoaches.assignedProjectIds(user.getId()) : java.util.List.of())
+                .assignedProjects(assigned)
                 .collegeResponsible(isTeacher && colleges.isResponsibleTeacher(user.getId(), user.getCollegeId(), false))
                 .projectResponsible(assignedProjects > 0)
                 .assignedProjectCount(assignedProjects)

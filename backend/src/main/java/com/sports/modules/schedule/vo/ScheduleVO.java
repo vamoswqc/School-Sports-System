@@ -41,6 +41,7 @@ public class ScheduleVO {
 
     private boolean projectActive;
     private boolean matchRequired;
+    private boolean published;
     private boolean matchesPublished;
 
     /**
@@ -82,9 +83,14 @@ public class ScheduleVO {
     private String location;
 
     /**
-     * 裁判
+     * 执裁裁判姓名
      */
     private String referee;
+
+    /**
+     * 执裁裁判教师ID
+     */
+    private Long refereeId;
 
     private Long responsibleCoachId;
     private String responsibleCoachName;

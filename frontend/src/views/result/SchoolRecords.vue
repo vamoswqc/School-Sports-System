@@ -1,6 +1,6 @@
 <template>
-  <div :class="{ 'page-container': manage }">
-    <component :is="manage ? ElCard : 'section'" shadow="never">
+  <div :class="{ 'page-container management-page': manage }">
+    <component :is="manage ? ElCard : 'section'" shadow="never" :class="{ 'management-panel': manage }">
       <template v-if="manage" #header>
         <div class="record-heading">
           <span>校纪录管理</span>
@@ -30,7 +30,7 @@
         </el-form-item>
       </el-form>
 
-      <el-table :data="visibleRows" v-loading="loading" :empty-text="emptyText" border stripe>
+      <el-table :data="visibleRows" v-loading="loading" :empty-text="emptyText" :class="{ 'management-table': manage }">
         <el-table-column label="项目 / 组别" min-width="150">
           <template #default="{ row }">{{ kinds[row.recordKind] }} · {{ groups[row.genderLimit] }}</template>
         </el-table-column>

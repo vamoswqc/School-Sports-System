@@ -15,6 +15,7 @@ export const useUserStore = defineStore('user', () => {
   const isCollegeResponsible = computed(() => isCoach.value && userInfo.value?.collegeResponsible === true)
   const isProjectResponsible = computed(() => isCoach.value && userInfo.value?.projectResponsible === true)
   const assignedProjectCount = computed(() => userInfo.value?.assignedProjectCount ?? 0)
+  const assignedProjects = computed(() => userInfo.value?.assignedProjects || [])
   const isStaff = computed(() => isAdmin.value || isCoach.value)
   const managesProject = (id?: number | null) => isCoach.value && !!id && (userInfo.value?.assignedProjectIds || []).includes(id)
   const isStudent = computed(() => userInfo.value?.role === 'STUDENT')
@@ -74,6 +75,7 @@ export const useUserStore = defineStore('user', () => {
     isCollegeResponsible,
     isProjectResponsible,
     assignedProjectCount,
+    assignedProjects,
     isStaff,
     managesProject,
     isStudent,

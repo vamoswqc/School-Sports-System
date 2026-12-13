@@ -100,9 +100,9 @@ const rules: FormRules = {
 
 const quickAccounts = [
   { label: '系统管理员', username: 'admin', duty: '账号、学院与系统公告' },
-  { label: '赛事组织者', username: 'demo_manager', duty: '赛事组织与成绩公示' },
-  { label: '学院负责人', username: 'demo_coach01', duty: '本学院报名审核' },
-  { label: '裁判', username: 'teacher2', duty: '负责项目的赛务与成绩' },
+  { label: '赛事组织者', username: 'demo_manager', duty: '赛事立项、项目指派与一键排程' },
+  { label: '学院负责人', username: 'demo_coach01', duty: '本学院代表赛报名审核' },
+  { label: '项目负责人', username: 'teacher2', duty: '负责项目成绩录入、导入与发布' },
   { label: '老师', username: 'teacher_view', duty: '查看赛事与业务信息' },
   { label: '学生', username: 'student1', duty: '报名、赛程与成绩查询' }
 ]

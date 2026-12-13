@@ -82,7 +82,7 @@ class RoleSeparationAuthorizationTest {
     }
 
     @Test
-    void onlyEventOrganizerCanAssignProjectReferee() {
+    void onlyEventOrganizerCanAssignSportsDepartmentProjectOwner() {
         ProjectCoachAccess access = new ProjectCoachAccess(jdbcTemplate);
 
         authenticate(1L, "ADMIN", null);
@@ -90,6 +90,15 @@ class RoleSeparationAuthorizationTest {
 
         authenticate(2L, "TEACHER", 1L);
         assertEquals(403, assertThrows(BusinessException.class, () -> access.assign(10L, 3L)).getCode());
+
+        authenticate(4L, "EVENT_ADMIN", null);
+        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), eq(99L))).thenReturn(0L);
+        BusinessException nonPe = assertThrows(BusinessException.class, () -> access.assign(10L, 99L));
+        assertTrue(nonPe.getMessage().contains("体育学院或体育部"));
+
+        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), eq(5L))).thenReturn(1L);
+        assertDoesNotThrow(() -> access.assign(10L, 5L));
+        verify(jdbcTemplate).update("UPDATE sport_item SET responsible_coach_id=? WHERE id=? AND is_deleted=0", 5L, 10L);
     }
 
     @Test

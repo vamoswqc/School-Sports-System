@@ -6,7 +6,7 @@
         <el-tab-pane name="mine" label="我的成绩">
           <MyResults v-if="tab === 'mine'" />
         </el-tab-pane>
-        <el-tab-pane name="published" label="公示成绩">
+        <el-tab-pane name="published" label="已发布成绩">
           <PublishedResults v-if="tab === 'published'" :key="route.fullPath" />
         </el-tab-pane>
         <el-tab-pane name="records" label="校纪录">

@@ -147,7 +147,7 @@ public class SchoolRecordService {
     private String eligibleKind(Event event, CompetitionResult result, LocalDate date) {
         if (result == null || event.getStatus() != EventAccess.ENDED || !Boolean.TRUE.equals(result.getPublished())
                 || !"NORMAL".equals(result.getResultStatus()) || result.getScore() == null || result.getScore().signum() <= 0) {
-            throw new BusinessException("校纪录须来自已结束赛事中已公示的有效成绩");
+            throw new BusinessException("校纪录须来自已结束赛事中已发布的有效成绩");
         }
         if (date.isBefore(event.getStartDate()) || date.isAfter(event.getEndDate()) || date.isAfter(LocalDate.now())) {
             throw new BusinessException("创纪录日期须在来源赛事的举办日期内");

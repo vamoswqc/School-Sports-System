@@ -1,5 +1,6 @@
 <template>
-  <div class="page-container" :class="{ 'management-page': !userStore.isStudent }">
+  <EventWorkspace v-if="userStore.isEventOrganizer" :event-id="Number(route.params.id)" />
+  <div v-else class="page-container" :class="{ 'management-page': !userStore.isStudent }">
     <el-card shadow="never" v-loading="loading" :class="{ 'management-panel': !userStore.isStudent }">
       <template #header>
         <div v-if="userStore.isStudent" class="card-header">
@@ -7,7 +8,7 @@
           <div class="event-header-actions">
             <el-button v-if="eventData.id" type="primary" plain @click="showProjects">查看项目</el-button>
             <el-button v-if="userStore.isStudent && [3, 4].includes(eventData.status)" type="primary" plain
-              @click="viewPublishedResults()">查看公示</el-button>
+              @click="viewPublishedResults()">查看已发布成绩</el-button>
             <el-button v-if="!returnLabel" @click="goBack">{{ previousPage === 'Schedules' ? '返回赛程' : '返回列表' }}</el-button>
           </div>
         </div>
@@ -85,15 +86,15 @@
           <div class="card-header">
             <h2 v-if="!userStore.isStudent" class="event-detail-section">运动项目</h2>
             <span v-else>运动项目</span>
-            <el-button v-if="userStore.isStaff" link type="primary" @click="router.push({ name: 'SportItems', query: { eventId: eventData.id } })">
-              赛事项目安排与指派裁判
+            <el-button v-if="userStore.isEventOrganizer" link type="primary" @click="router.push({ name: 'SportItems', query: { eventId: eventData.id } })">
+              赛事项目安排与指派负责人
             </el-button>
           </div>
         </template>
         <el-input v-model="projectKeyword" class="project-search" placeholder="在本场赛事中查找项目"
           aria-label="在本场赛事中查找项目" clearable />
         <el-table :data="visibleProjects" :empty-text="projectKeyword.trim() ? '未找到匹配的项目' : '暂无运动项目'"
-          :class="{ 'management-table': !userStore.isStudent }" :border="userStore.isStudent" :stripe="userStore.isStudent">
+          :class="{ 'management-table': !userStore.isStudent }">
           <el-table-column label="项目名称" min-width="145">
             <template #default="{ row }">
               <el-button type="primary" link class="project-name" @click="showProject(row)">{{ row.name }}</el-button>
@@ -126,7 +127,7 @@
           <el-table-column label="成绩方式" width="155">
             <template #default="{ row }">{{ scoreDescription(row) }}</template>
           </el-table-column>
-          <el-table-column v-if="!userStore.isStudent" label="项目裁判" width="120">
+          <el-table-column v-if="!userStore.isStudent" label="项目负责人" width="120">
             <template #default="{ row }">
               <span>{{ row.responsibleCoachName || '未指派' }}</span>
             </template>
@@ -220,6 +221,8 @@
         </el-button>
         <el-button v-if="activeProject && userStore.isStudent && publicationFor({ eventId: eventData.id, sportItemId: activeProject.id }) === 'published'"
           type="primary" plain @click="viewPublishedResults(activeProject.id)">查看项目成绩</el-button>
+        <el-tag v-else-if="activeProject && userStore.isStudent && [3, 4].includes(eventData.status) && publicationFor({ eventId: eventData.id, sportItemId: activeProject.id }) === 'unpublished'"
+          type="info" effect="plain" style="margin-right: 8px">成绩未发布</el-tag>
         <el-button v-if="activeProject && canRegisterItem(activeProject)" type="primary"
           @click="registerFromProject">报名</el-button>
       </template>
@@ -306,6 +309,7 @@ import StudentScheduleAction from '@/views/schedule/StudentScheduleAction.vue'
 import PublishedMatchList from '@/views/schedule/PublishedMatchList.vue'
 import { useProjectPublication } from '@/views/schedule/useProjectPublication'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
+import EventWorkspace from './EventWorkspace.vue'
 import { managementStatusType, registrationStatus } from './registrationStatus'
 
 const route = useRoute()
@@ -403,7 +407,7 @@ function participantCount(item: SportItem, count: number) {
 const availableItems = computed(() => sportItems.value.filter(item => item.status === 1 && !isFull(item)))
 
 watch(() => route.fullPath, async () => {
-  if (route.name !== 'EventDetail') return
+  if (userStore.isEventOrganizer || route.name !== 'EventDetail') return
   const location = route.fullPath
   const saved = restore<{ keyword: string; projectId: number | null }>('eventDetailView')
   const sportItemId = Number(saved ? saved.projectId : route.query.sportItemId)

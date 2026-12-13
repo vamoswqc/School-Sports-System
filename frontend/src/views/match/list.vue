@@ -1,16 +1,13 @@
 <template>
-  <div class="page-container management-page">
-    <el-card shadow="never" class="management-panel">
-      <template #header>
+  <div :class="isEmbedded ? 'management-page embedded-pane' : 'page-container management-page'">
+    <el-card shadow="never" :class="isEmbedded ? 'embedded-card' : 'management-panel'">
+      <template v-if="!isEmbedded" #header>
         <div class="management-heading">
           <div>
             <h1>对阵管理</h1>
-            <p v-if="userStore.isEventOrganizer" class="management-heading-note">
-              赛事组织者只读督导视图，具体对阵抽签、按轮发布与比分录入由各项目裁判执行
-            </p>
           </div>
           <div class="management-actions">
-            <el-button v-if="view === 'arranged' && queryParams.sportItemId" @click="returnToSchedule">返回赛程安排</el-button>
+            <el-button v-if="view === 'arranged' && queryParams.sportItemId" @click="returnToSchedule">返回赛程</el-button>
             <el-radio-group :model-value="view" aria-label="对阵管理视图" @update:model-value="changeView">
               <el-radio-button value="planning">编排与发布</el-radio-button>
               <el-radio-button value="arranged">场次与比分</el-radio-button>
@@ -19,33 +16,42 @@
         </div>
       </template>
       <!-- 搜索 -->
-      <el-form :inline="true" class="search-form">
-        <el-form-item label="赛事">
-          <el-select v-model="queryParams.eventId" placeholder="请选择" clearable filterable @change="onQueryEventChange">
-            <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="运动项目">
-          <el-select v-model="queryParams.sportItemId" placeholder="请选择" clearable filterable @change="clearRoundScope">
-            <el-option v-for="item in queryItemOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="view === 'arranged'" label="比赛状态">
-          <el-select v-model="queryParams.status" placeholder="全部" clearable>
-            <el-option label="未开始" :value="1" />
-            <el-option label="进行中" :value="2" />
-            <el-option label="已结束" :value="3" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="search">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
-        </el-form-item>
-      </el-form>
+      <div class="match-toolbar">
+        <el-form :inline="true" class="search-form" @submit.prevent="search">
+          <el-form-item v-if="!isEmbedded" label="赛事">
+            <el-select v-model="queryParams.eventId" placeholder="全部赛事" clearable filterable @change="onQueryEventChange">
+              <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="运动项目">
+            <el-select v-model="queryParams.sportItemId" placeholder="全部对抗项目" clearable filterable @change="onQueryItemChange">
+              <el-option v-for="item in queryItemOptions" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="view === 'arranged'" label="比赛状态">
+            <el-select v-model="queryParams.status" placeholder="全部" clearable style="width: 120px">
+              <el-option label="未开始" :value="1" />
+              <el-option label="进行中" :value="2" />
+              <el-option label="已结束" :value="3" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
+            <el-button @click="resetQuery">重置</el-button>
+          </el-form-item>
+        </el-form>
+        <div v-if="isEmbedded" class="management-actions">
+          <el-radio-group :model-value="view" aria-label="对阵管理视图" @update:model-value="changeView">
+            <el-radio-button value="planning">编排与发布</el-radio-button>
+            <el-radio-button value="arranged">场次与比分</el-radio-button>
+          </el-radio-group>
+        </div>
+      </div>
 
       <MatchPlanningPanel v-if="view === 'planning' || (queryParams.sportItemId && queryParams.roundNo)"
         :event-id="queryParams.eventId" :sport-item-id="queryParams.sportItemId"
-        :round-no="view === 'arranged' ? queryParams.roundNo : undefined" :revision="planningRevision"
+        :round-no="view === 'arranged' ? queryParams.roundNo : undefined"
+        :hide-event-name="isEmbedded" :revision="planningRevision"
         @open-round="openRound" @changed="loadData" />
 
       <template v-if="view === 'arranged'">
@@ -56,51 +62,60 @@
             {{ [scopedSchedule.scheduleName, scopedSchedule.matchDate, scopedSchedule.startTime, scopedSchedule.location].filter(Boolean).join(' · ') }}
           </div>
         </div>
-        <el-button v-if="userStore.isProjectResponsible" type="primary" @click="handleAdd">
+        <el-button v-if="userStore.isEventOrganizer" type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增对阵
         </el-button>
       </div>
 
-      <el-table :data="tableData" v-loading="loading" class="management-table">
-        <el-table-column label="对阵双方" min-width="178">
-          <template #default="{ row }">
-            <strong>{{ row.player1Name || '待定' }}</strong>
-            <span> 对 </span>
-            <strong>{{ row.player2Name || '待定' }}</strong>
-          </template>
-        </el-table-column>
-        <el-table-column label="比分" width="90" align="center">
-          <template #default="{ row }">
-            <strong>{{ row.score1 ?? '-' }} : {{ row.score2 ?? '-' }}</strong>
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="90">
-          <template #default="{ row }">
-            <el-tag :type="statusType(row.status)">{{ row.statusName }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="胜者" min-width="115">
-          <template #default="{ row }">
-            <span v-if="row.winnerName">{{ row.winnerName }}</span>
-            <span v-else>—</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="sportItemName" label="运动项目" min-width="132" />
-        <el-table-column prop="roundName" label="轮次" width="100" />
-        <el-table-column prop="matchTime" label="比赛时间" width="160" />
-        <el-table-column prop="location" label="场地" min-width="128" show-overflow-tooltip />
-        <el-table-column prop="eventName" label="赛事" min-width="150" show-overflow-tooltip />
-        <el-table-column prop="groupNo" label="分组" width="80" />
-        <el-table-column prop="id" label="编号" width="72" />
-        <el-table-column v-if="userStore.isCoach" label="操作" width="108" fixed="right">
-          <template #default="{ row }">
-            <el-button v-if="userStore.managesProject(row.sportItemId) && row.status !== 4" type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="userStore.managesProject(row.sportItemId) && row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <div v-loading="loading">
+        <div v-if="tableData.length" class="vs-match-grid">
+          <article v-for="row in tableData" :key="row.id" class="vs-match-card">
+            <header class="vs-match-head">
+              <div>
+                <strong>{{ row.sportItemName }}</strong>
+                <span class="management-meta">
+                  {{ [row.roundName, row.groupNo].filter(Boolean).join(' · ') }}
+                </span>
+              </div>
+              <el-tag size="small" :type="statusType(row.status)" round>{{ row.statusName }}</el-tag>
+            </header>
+
+            <div class="vs-board">
+              <div class="vs-side" :class="{ 'is-winner': row.winnerId && row.winnerId === row.player1Id }">
+                <span class="vs-name">{{ row.player1Name || '待定' }}</span>
+                <el-tag v-if="row.winnerId && row.winnerId === row.player1Id" size="small" type="success" effect="plain">胜</el-tag>
+              </div>
+              <div class="vs-score-box">
+                <strong>{{ row.score1 ?? '-' }} : {{ row.score2 ?? '-' }}</strong>
+              </div>
+              <div class="vs-side is-right" :class="{ 'is-winner': row.winnerId && row.winnerId === row.player2Id }">
+                <el-tag v-if="row.winnerId && row.winnerId === row.player2Id" size="small" type="success" effect="plain">胜</el-tag>
+                <span class="vs-name">{{ row.player2Name || '待定' }}</span>
+              </div>
+            </div>
+
+            <div class="vs-meta">
+              <span v-if="!isEmbedded && row.eventName">{{ row.eventName }}</span>
+              <span v-if="row.matchTime">{{ row.matchTime }}</span>
+              <span>{{ row.location || '场地待定' }}</span>
+            </div>
+
+            <footer v-if="(userStore.isEventOrganizer && row.status === 1) || (userStore.managesProject(row.sportItemId) && (row.status === 2 || row.status === 3))"
+              class="vs-footer">
+              <template v-if="userStore.isEventOrganizer">
+                <el-button v-if="row.status === 1" type="primary" link @click="handleEdit(row)">编辑</el-button>
+                <el-button v-if="row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
+              </template>
+              <el-button v-else-if="userStore.managesProject(row.sportItemId) && (row.status === 2 || row.status === 3)"
+                type="primary" link @click="handleEdit(row)">录入比分</el-button>
+            </footer>
+          </article>
+        </div>
+        <el-empty v-else-if="!loading" :image-size="70" description="暂无对阵场次" />
+      </div>
 
       <el-pagination
+        v-if="total > queryParams.size"
         class="mt-20"
         v-model:current-page="queryParams.current"
         v-model:page-size="queryParams.size"
@@ -117,7 +132,7 @@
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="700px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
         <el-form-item label="赛事" prop="eventId">
-          <el-select v-model="formData.eventId" :disabled="!!editingId || !!queryParams.roundNo" placeholder="请选择" filterable @change="onFormEventChange">
+          <el-select v-model="formData.eventId" :disabled="isEmbedded || !!editingId || !!queryParams.roundNo" placeholder="请选择" filterable @change="onFormEventChange">
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
@@ -149,7 +164,7 @@
             <el-option v-for="p in playerOptions" :key="p.userId" :label="(p.teamName || p.realName || p.username)" :value="p.userId" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="editingId && selectedSchedule && selectedSchedule.status !== 1" label="比分">
+        <el-form-item v-if="editingId && userStore.isCoach && selectedSchedule && selectedSchedule.status !== 1" label="比分">
           <el-input-number v-model="formData.score1" :min="0" :max="999" />
           <span class="score-sep">:</span>
           <el-input-number v-model="formData.score2" :min="0" :max="999" />
@@ -175,6 +190,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post, put, del } from '@/utils/request'
 import MatchPlanningPanel from './MatchPlanningPanel.vue'
 
+const props = defineProps<{ embeddedEventId?: number }>()
+const isEmbedded = computed(() => !!props.embeddedEventId)
+
 const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
@@ -183,17 +201,18 @@ const tableData = ref<any[]>([])
 const total = ref(0)
 const eventOptions = ref<any[]>([])
 const queryItemOptions = ref<any[]>([])
-const view = computed(() => route.query.tab === 'arranged' ? 'arranged' : 'planning')
+const embeddedView = ref<'planning' | 'arranged'>(route.query.scheduleId || route.query.roundNo ? 'arranged' : 'planning')
+const view = computed(() => (isEmbedded.value ? embeddedView.value : (route.query.tab === 'arranged' ? 'arranged' : 'planning')))
 const planningRevision = ref(0)
 const scopedSchedule = ref<any>()
 
 const queryParams = reactive({
   current: 1,
   size: 10,
-  eventId: readId(route.query.eventId),
-  sportItemId: readId(route.query.eventId) ? readId(route.query.sportItemId) : null,
-  scheduleId: null as number | null,
-  roundNo: null as number | null,
+  eventId: props.embeddedEventId ?? readId(route.query.eventId),
+  sportItemId: (props.embeddedEventId ?? readId(route.query.eventId)) ? readId(route.query.sportItemId) : null,
+  scheduleId: (props.embeddedEventId ?? readId(route.query.eventId)) ? readId(route.query.scheduleId) : null,
+  roundNo: (props.embeddedEventId ?? readId(route.query.eventId)) ? readId(route.query.roundNo) : null,
   status: null as number | null
 })
 
@@ -225,7 +244,7 @@ const formData = reactive({
 })
 const selectedSchedule = computed(() => scheduleOptions.value.find(item => item.id === formData.scheduleId))
 const lockedPlayers = computed(() => !!editingId.value
-  && selectedSchedule.value && (selectedSchedule.value.matchesPublished || selectedSchedule.value.status !== 1))
+  && (userStore.isCoach || (selectedSchedule.value && (selectedSchedule.value.matchesPublished || selectedSchedule.value.status !== 1))))
 
 const rules: FormRules = {
   eventId: [{ required: true, message: '请选择赛事', trigger: 'change' }],
@@ -239,8 +258,20 @@ onMounted(() => {
   void loadEventOptions()
 })
 
+watch(() => props.embeddedEventId, id => {
+  if (!id) return
+  queryParams.eventId = id
+  queryParams.sportItemId = null
+  queryParams.roundNo = null
+  queryParams.scheduleId = null
+  queryParams.current = 1
+  embeddedView.value = 'planning'
+  planningRevision.value++
+  void loadItems(id, queryItemOptions)
+}, { immediate: true })
+
 watch(() => route.fullPath, () => {
-  if (route.name !== 'Matches') return
+  if (isEmbedded.value || route.name !== 'Matches') return
   queryParams.eventId = readId(route.query.eventId)
   queryParams.sportItemId = queryParams.eventId ? readId(route.query.sportItemId) : null
   queryParams.roundNo = queryParams.sportItemId ? readId(route.query.roundNo) : null
@@ -260,6 +291,11 @@ watch(() => route.fullPath, () => {
 
 function changeView(value: unknown) {
   if (value !== 'planning' && value !== 'arranged') return
+  if (isEmbedded.value) {
+    embeddedView.value = value
+    if (value === 'arranged') void loadData()
+    return
+  }
   void router.push({ name: 'Matches', query: {
     tab: value === 'arranged' ? value : undefined,
     eventId: queryParams.eventId, sportItemId: queryParams.sportItemId
@@ -267,15 +303,27 @@ function changeView(value: unknown) {
 }
 
 function openRound(row: { eventId: number; sportItemId: number; roundNo: number }) {
+  if (isEmbedded.value) {
+    queryParams.eventId = row.eventId
+    queryParams.sportItemId = row.sportItemId
+    queryParams.roundNo = row.roundNo
+    queryParams.scheduleId = null
+    embeddedView.value = 'arranged'
+    planningRevision.value++
+    void loadData()
+    return
+  }
   void router.push({ name: 'Matches', query: {
     tab: 'arranged', eventId: row.eventId, sportItemId: row.sportItemId, roundNo: row.roundNo
   } })
 }
 
 function returnToSchedule() {
-  const back = router.options.history.state.back
-  if (typeof back === 'string' && router.resolve(back).name === 'Schedules') router.back()
-  else void router.push({ name: 'Schedules', query: { eventId: queryParams.eventId, sportItemId: queryParams.sportItemId } })
+  if (queryParams.eventId) {
+    void router.push({ name: 'EventDetail', params: { id: queryParams.eventId }, query: { tab: 'schedules', sportItemId: queryParams.sportItemId } })
+    return
+  }
+  void router.push({ name: 'Schedules' })
 }
 
 function clearRoundScope() {
@@ -284,10 +332,49 @@ function clearRoundScope() {
   scopedSchedule.value = undefined
 }
 
+function syncRoute(targetTab: 'planning' | 'arranged') {
+  if (isEmbedded.value) {
+    embeddedView.value = targetTab
+    queryParams.current = 1
+    planningRevision.value++
+    if (targetTab === 'arranged') void loadData()
+    return
+  }
+  const target = {
+    name: 'Matches',
+    query: {
+      tab: targetTab === 'arranged' ? 'arranged' : undefined,
+      eventId: queryParams.eventId ? String(queryParams.eventId) : undefined,
+      sportItemId: queryParams.eventId && queryParams.sportItemId ? String(queryParams.sportItemId) : undefined,
+      roundNo: targetTab === 'arranged' && queryParams.roundNo ? String(queryParams.roundNo) : undefined,
+      scheduleId: targetTab === 'arranged' && queryParams.scheduleId ? String(queryParams.scheduleId) : undefined
+    }
+  }
+  if (router.resolve(target).fullPath === route.fullPath) {
+    queryParams.current = 1
+    planningRevision.value++
+    if (targetTab === 'arranged') void loadData()
+  } else {
+    void router.replace(target)
+  }
+}
+
+function onQueryItemChange() {
+  queryParams.status = null
+  clearRoundScope()
+  syncRoute('planning')
+}
+
 function search() {
   queryParams.current = 1
-  if (view.value === 'arranged') void loadData()
-  planningRevision.value++
+  const eventChanged = queryParams.eventId !== readId(route.query.eventId)
+  const itemChanged = queryParams.sportItemId !== readId(route.query.sportItemId)
+  if (eventChanged || itemChanged) {
+    clearRoundScope()
+    syncRoute('planning')
+    return
+  }
+  syncRoute(view.value)
 }
 
 function readId(value: unknown) {
@@ -327,11 +414,12 @@ async function loadPlayers(eventId: number | null, sportItemId: number | null) {
   }
 }
 
-async function onQueryEventChange(eventId: number) {
+async function onQueryEventChange(eventId: number | null) {
   queryParams.sportItemId = null
+  queryParams.status = null
   clearRoundScope()
   await loadItems(eventId, queryItemOptions)
-  search()
+  syncRoute('planning')
 }
 
 async function loadData() {
@@ -348,12 +436,16 @@ async function loadData() {
 }
 
 function resetQuery() {
-  queryParams.eventId = null
+  queryParams.eventId = props.embeddedEventId ?? null
   queryParams.sportItemId = null
   queryParams.status = null
   clearRoundScope()
-  queryItemOptions.value = []
-  search()
+  if (props.embeddedEventId) {
+    void loadItems(props.embeddedEventId, queryItemOptions)
+  } else {
+    queryItemOptions.value = []
+  }
+  syncRoute('planning')
 }
 
 async function handleAdd() {
@@ -382,7 +474,7 @@ async function handleAdd() {
 
 async function handleEdit(row: any) {
   editingId.value = row.id
-  dialogTitle.value = '编辑对阵'
+  dialogTitle.value = userStore.isCoach ? '录入比分' : '编辑对阵'
   await loadItems(row.eventId, formItemOptions)
   await loadPlayers(row.eventId, row.sportItemId)
   await loadSchedules(row.eventId, row.sportItemId)
@@ -444,6 +536,14 @@ async function generateMatches() {
     const res = await post<number>('/matches/generate', null, { params: { scheduleId: formData.scheduleId } })
     ElMessage.success('已生成 ' + res.data + ' 场对阵')
     dialogVisible.value = false
+    if (isEmbedded.value) {
+      queryParams.sportItemId = formData.sportItemId
+      queryParams.roundNo = schedule?.roundNo ?? 1
+      embeddedView.value = 'arranged'
+      planningRevision.value++
+      void loadData()
+      return
+    }
     const target = { name: 'Matches', query: {
       tab: 'arranged', eventId: formData.eventId, sportItemId: formData.sportItemId, roundNo: schedule?.roundNo ?? 1
     } }
@@ -503,5 +603,99 @@ function statusType(status: number): any {
   margin-left: 10px;
   color: #94a3b8;
   font-size: 12px;
+}
+
+.embedded-card {
+  border: 0;
+  background: transparent;
+}
+
+.embedded-card :deep(> .el-card__body) {
+  padding: 4px 0 0;
+}
+
+.match-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 16px;
+}
+
+.vs-match-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 12px;
+}
+
+.vs-match-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 17px;
+  border: 1px solid var(--management-border, #e1ebea);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.vs-match-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  strong { font-size: 14px; color: var(--management-ink, #243b48); margin-right: 6px; }
+}
+
+.vs-board {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--management-soft, #f7faf9);
+}
+
+.vs-side {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--management-ink, #243b48);
+  &.is-right { justify-content: flex-end; text-align: right; }
+  &.is-winner .vs-name { font-weight: 700; color: #168578; }
+}
+
+.vs-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-score-box {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--management-border, #e1ebea);
+  font-variant-numeric: tabular-nums;
+  strong { font-size: 16px; color: var(--management-ink, #243b48); }
+}
+
+.vs-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--management-muted, #6c8088);
+}
+
+.vs-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--management-border, #e1ebea);
 }
 </style>

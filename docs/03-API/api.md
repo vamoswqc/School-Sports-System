@@ -19,21 +19,23 @@
 |---|---|---|---|---|
 | 用户与学院/学院负责人 (`/api/users/**`, `/api/colleges/**`) | **读写** | 仅公开学院列表 | 仅公开学院列表 | 仅公开学院列表 |
 | 赛事管理 (`/api/events/**`) | 全局只读 | **读写 + 发布/开赛/结束/取消** | 可见范围只读 | 已发布只读 |
-| 运动项目与裁判指派 (`/api/sport-items/**`) | 全局只读 | **读写 + 指派/改派项目裁判** | 可见范围只读 | 启用项目只读 |
+| 运动项目与负责人指派 (`/api/sport-items/**`) | 全局只读 | **读写 + 指派体育学院/体育部项目负责人** | 可见范围只读 | 启用项目只读 |
 | 报名与审核 (`/api/registrations/**`) | 无业务入口 | 全局只读与导出；**仅审核公开赛 (`OPEN`)** | **学院负责人**：仅审核**学院赛 (`COLLEGE`)** 本院报名 | 提交/取消本人待审报名 |
-| 赛程安排 (`/api/schedules/**`) | 不介入 | 全校只读督导 | **项目裁判**：本人项目的**增删改 + 开始/完成场次** | 已发布场次只读 |
-| 对阵管理 (`/api/matches/**`) | 不介入 | 全校只读督导 | **项目裁判**：本人项目的**抽签/编排/按轮发布撤回/录比分** | 通过赛程看已发布对阵 |
-| 成绩管理 (`/api/results/**`) | 不介入 | 全校只读/导出、删除异常、**唯一公示/撤回权** | **项目裁判**：本人项目的**录入/修改/导入** | 查看本人与公开已公示成绩 |
-| 校纪录 (`/api/school-records/**`) | 公开榜只读 | **终审核定/退回** | **项目裁判**：本人项目**提报** | 公开榜只读 |
+| 赛程安排 (`/api/schedules/**`) | 不介入 | **一键排赛程 / 增删改 / 发布与撤回** | **项目负责人**：本人已发布项目的**开始/完成场次** | 已发布场次只读 |
+| 对阵管理 (`/api/matches/**`) | 不介入 | **抽签 / 名单导入 / 编排 / 按轮发布撤回** | **项目负责人**：本人已开赛项目的**比分录入** | 通过赛程看已发布对阵 |
+| 成绩管理 (`/api/results/**`) | 不介入 | 全校只读/导出、删除异常、**唯一公示/撤回权** | **项目负责人**：本人项目的**录入/修改/导入** | 查看本人与公开已公示成绩 |
+| 校纪录 (`/api/school-records/**`) | 公开榜只读 | **终审核定/退回** | **项目负责人**：本人项目**提报** | 公开榜只读 |
 | 新闻公告 (`/api/news/**`) | **仅管理平台系统公告 (`eventId=null`)** | **管理全部赛事资讯与通知** | 已发布只读 | 已发布只读 |
 | 统计分析 (`/api/statistics/**`) | 全局只读监管 | 全局运营分析 | 本人负责项目统计（首页含本院学院赛报名） | 仅首页个人统计 |
 
 ### v2.0.0 新增 / 变更接口
-- `GET /api/auth/info` / `POST /api/auth/login`：返回新增 `projectResponsible`（是否担任项目裁判）与 `assignedProjectCount`（负责已发布项目数）字段。
-- `GET /api/sport-items/coaches`（`EVENT_ADMIN`）：获取可指派为项目裁判的已启用教师列表。
-- `PUT /api/sport-items/{id}/responsible-coach`（`EVENT_ADMIN`）：在赛事未结束前随时指派或改派项目裁判，请求体 `{ "responsibleCoachId": number | null }`。
+- `GET /api/auth/info` / `POST /api/auth/login`：返回新增 `projectResponsible`（是否担任项目负责人）与 `assignedProjectCount`（负责已发布项目数）字段。
+- `GET /api/sport-items/coaches`（`EVENT_ADMIN`）：获取可指派为项目负责人的体育学院/体育部已启用教师列表。
+- `PUT /api/sport-items/{id}/responsible-coach`（`EVENT_ADMIN`）：在赛事未结束前随时指派或改派项目负责人（仅限体育学院/体育部教师），请求体 `{ "responsibleCoachId": number | null }`。
+- `POST /api/schedules/auto-arrange`（`EVENT_ADMIN`）：赛事报名截止且无待审核报名后，全赛事一键排赛程（按项目规则分组/配对、三方防冲突、自动从体育学院/体育部均衡分配执裁裁判并保存草稿）。
+- `PUT /api/schedules/publication`（`EVENT_ADMIN`）：按赛事、项目或单场发布/撤回赛程及对应对阵。
 - `POST /api/sport-items` / `PUT /api/sport-items/{id}`（`EVENT_ADMIN`）：支持直接提交 `responsibleCoachId`，响应项包含 `responsibleCoachName`。
-- `GET /api/matches/roster?eventId=&sportItemId=`（`EVENT_ADMIN`, `TEACHER`）：按项目返回全校已审核通过的参赛选手列表与待审报名数，供项目裁判抽签/手动编排对阵使用。
+- `GET /api/matches/roster?eventId=&sportItemId=`（`EVENT_ADMIN`, `TEACHER`）：按项目返回全校已审核通过的参赛选手列表与待审报名数，供赛事组织者编排对阵使用。
 
 ---
 

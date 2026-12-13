@@ -65,7 +65,7 @@ public class MatchPlanningService {
                 """, (row, index) -> new RoundRow(row.getLong("event_id"), row.getString("event_name"),
                 row.getLong("item_id"), row.getString("item_name"), row.getInt("round_no"), row.getString("state"),
                 row.getInt("slots"), row.getInt("paired_slots"), row.getInt("match_count"),
-                SecurityUtils.isTeacher() && java.util.Objects.equals(row.getObject("responsible_coach_id", Long.class), SecurityUtils.getUserId()), row.getBoolean("started"),
+                SecurityUtils.isEventOrganizer(), row.getBoolean("started"),
                 row.getBoolean("registration_closed"), row.getInt("pending"), row.getInt("approved")), arguments.toArray());
         return new Page<RoundRow>(page, pageSize, total == null ? 0 : total).setRecords(rows);
     }

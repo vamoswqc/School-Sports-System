@@ -50,9 +50,33 @@
         </div>
         <div class="header-right">
           <div class="header-badges">
-            <span v-for="badge in identityBadges" :key="badge.text" class="header-role" :class="`is-${badge.type}`">
-              {{ badge.text }}
-            </span>
+            <template v-for="badge in identityBadges" :key="badge.text">
+              <el-popover v-if="badge.isProjectBadge" trigger="click" :width="340" placement="bottom-end">
+                <template #reference>
+                  <button type="button" class="header-role is-clickable" :class="`is-${badge.type}`">
+                    {{ badge.text }}
+                    <el-icon><ArrowDown /></el-icon>
+                  </button>
+                </template>
+                <div class="assigned-popover">
+                  <div class="assigned-popover-title">我负责的运动项目</div>
+                  <div v-if="!userStore.assignedProjects.length" class="assigned-popover-empty">暂无进行中负责项目</div>
+                  <button v-for="project in userStore.assignedProjects" :key="project.id" type="button"
+                    class="assigned-popover-item" @click="goToAssignedProject(project)">
+                    <div class="assigned-popover-main">
+                      <strong>{{ project.name }}</strong>
+                      <span>{{ project.eventName }}</span>
+                    </div>
+                    <el-tag size="small" :type="assignedProjectProgress(project).type">
+                      {{ assignedProjectProgress(project).label }}
+                    </el-tag>
+                  </button>
+                </div>
+              </el-popover>
+              <span v-else class="header-role" :class="`is-${badge.type}`">
+                {{ badge.text }}
+              </span>
+            </template>
           </div>
           <el-dropdown @command="handleCommand">
             <span class="user-info" tabindex="0" role="button" aria-label="账号菜单">
@@ -79,8 +103,6 @@
           <div><span class="page-eyebrow">校园体育 / {{ roleLabel }}</span><h1>{{ displayTitle(currentRoute.meta, currentRoute.name) }}</h1><p>{{ pageDescription }}</p></div>
           <span class="page-intro-mark" aria-hidden="true"><el-icon><component :is="currentRoute.meta?.icon || 'Trophy'" /></el-icon></span>
         </div>
-        <el-alert v-if="userStore.isStaff && responsibilityHint" class="mb-10" type="info" show-icon :closable="false"
-          :title="responsibilityHint" />
         <router-view v-slot="{ Component }">
           <transition name="fade" mode="out-in">
             <component :is="Component" />
@@ -100,6 +122,8 @@ import { useUserStore } from '@/stores/user'
 import { ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
+import type { AssignedProject } from '@/types/auth'
+import { assignedProjectProgress } from '@/utils/projectStatus'
 
 const route = useRoute()
 const router = useRouter()
@@ -121,30 +145,26 @@ const pageDescription = computed(() => ({
     : userStore.isEventOrganizer
       ? '发布赛事动态与比赛通知，让校园体育信息及时传达。'
       : '了解赛事动态，及时获取校园体育新闻与通知。',
-  Registrations: '集中查看参赛报名，跟进审核进度与参赛名单。',
+  Registrations: userStore.isEventOrganizer
+    ? '集中处理全校公开赛报名审核，跟进学院代表赛审核进度。'
+    : '集中查看本院参赛报名，跟进审核进度与参赛名单。',
   MyRegistrations: '查看我的参赛项目，掌握每一份报名的审核进度。',
-  Results: '记录每一次拼搏，管理项目成绩与公示信息。',
+  Results: userStore.isEventOrganizer
+    ? '跨赛事查看各项目成绩与发布进度，核定校纪录。'
+    : '记录每一次拼搏，管理项目成绩与发布信息。',
   StudentResults: '查看比赛成绩与排名，见证每一次进步。',
   Users: '管理平台账号与学院信息，协同开展校园赛事。',
   Statistics: '从赛事到参与情况，通过数据了解校园体育。',
   Profile: '管理个人资料与账号信息。'
 } as Record<string, string>)[String(route.name)] || '')
 
-const responsibilityHint = computed(() => {
-  const name = String(route.name)
-  if (name === 'Users') return userStore.isSystemAdmin ? '账号与学院信息由系统管理员维护。' : '可查看账号与学院信息；维护操作由系统管理员负责。'
-  if (name === 'Registrations') return '可查看全部报名；赛事组织者审核公开赛报名，学院负责人审核本学院代表赛报名。'
-  if (name === 'Matches' || name === 'Schedules') return '可查看全部赛程与对阵；项目裁判只维护本人负责的项目。'
-  if (name === 'SportItems') return '可查看全部项目与负责人；赛事组织者维护项目并指派项目裁判。'
-  return ''
-})
 const activeMenu = computed(() => {
   if (userStore.isEventOrganizer && route.name === 'SportItems' && route.query.fromSchedule === '1') return 'schedules'
   return String(route.meta.activeMenu || route.path.slice(1))
 })
 const currentRoute = computed(() => route)
 const identityBadges = computed(() => {
-  const badges: { text: string; type: 'info' | 'primary' | 'success' | 'warning' }[] = []
+  const badges: { text: string; type: 'info' | 'primary' | 'success' | 'warning'; isProjectBadge?: boolean }[] = []
   if (userStore.isSystemAdmin) {
     badges.push({ text: '系统管理员', type: 'warning' })
   } else if (userStore.isEventOrganizer) {
@@ -154,7 +174,7 @@ const identityBadges = computed(() => {
       badges.push({ text: userStore.userInfo?.college ? `${userStore.userInfo.college}负责人` : '学院负责人', type: 'success' })
     }
     if (userStore.isProjectResponsible) {
-      badges.push({ text: `项目裁判 (${userStore.assignedProjectCount})`, type: 'primary' })
+      badges.push({ text: `项目负责人 (${userStore.assignedProjectCount})`, type: 'primary', isProjectBadge: true })
     }
     if (!badges.length) badges.push({ text: '教师', type: 'info' })
   } else if (userStore.isStudent) {
@@ -162,8 +182,27 @@ const identityBadges = computed(() => {
   }
   return badges
 })
-function displayTitle(meta?: RouteMeta, _routeName?: unknown) {
+function goToAssignedProject(project: AssignedProject) {
+  void router.push({
+    name: 'Results',
+    query: { eventId: String(project.eventId), sportItemId: String(project.id) }
+  })
+}
+function displayTitle(meta?: RouteMeta, routeName?: unknown) {
+  if (routeName === 'Registrations' && userStore.isCoach) {
+    return '本院报名审核'
+  }
+  if (routeName === 'Schedules' && userStore.isCoach) {
+    return '赛程查看'
+  }
+  if (routeName === 'Results' && userStore.isCoach) {
+    return userStore.isProjectResponsible ? '成绩管理' : '成绩查看'
+  }
+  if (userStore.isSystemAdmin && meta?.adminTitle) return meta.adminTitle
+  if (userStore.isEventOrganizer && meta?.organizerTitle) return meta.organizerTitle
+  if (userStore.isCoach && meta?.coachTitle) return meta.coachTitle
   if (userStore.isStudent && meta?.studentTitle) return meta.studentTitle
+  if (userStore.isCoach && meta?.viewerTitle) return meta.viewerTitle
   return meta?.title
 }
 const showHomeReturn = computed(() => userStore.isStudent && route.name !== 'Dashboard' && route.name !== 'EventDetail'
@@ -176,6 +215,7 @@ const menuRoutes = computed(() => {
 
   return routes.filter(r => {
     if (r.meta?.hidden) return false
+    if (r.meta?.collegeReview && userStore.isCoach && !userStore.isCollegeResponsible) return false
     const roles = r.meta?.roles as string[] | undefined
     if (!roles || roles.length === 0) return true
     return userRole && roles.includes(userRole)
@@ -246,6 +286,24 @@ function handleCommand(command: string) {
   &.is-success { color: #28765d; background: #edf5f1; border-color: #c9e1d5; }
   &.is-warning { color: #926622; background: #faf5eb; border-color: #ead9c0; }
   &.is-info { color: #63707b; background: #f3f5f7; border-color: #dce2e6; }
+  &.is-clickable {
+    display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-family: inherit;
+    &:hover { filter: brightness(0.96); }
+  }
+}
+.assigned-popover-title { font-size: 13px; font-weight: 600; color: #243b48; margin-bottom: 10px; }
+.assigned-popover-empty { font-size: 12px; color: #819198; padding: 8px 0; }
+.assigned-popover-item {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 10px; border: 1px solid #e6efef; border-radius: 8px; background: #fafcfb;
+  cursor: pointer; text-align: left; margin-bottom: 6px; font-family: inherit;
+  &:last-child { margin-bottom: 0; }
+  &:hover { border-color: #9ecfc2; background: #f1f8f6; }
+}
+.assigned-popover-main {
+  min-width: 0;
+  strong { display: block; font-size: 13px; color: #243b48; }
+  span { display: block; font-size: 11px; color: #7a8e96; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 .user-info { display: flex; align-items: center; gap: 9px; cursor: pointer; .username { color: #3a525c; font-size: 13px; } .el-icon { color: #95a6ad; font-size: 12px; } }
 .layout-main { padding: 28px 30px; background: var(--app-canvas); }

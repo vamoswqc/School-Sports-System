@@ -53,12 +53,14 @@
         <el-table-column prop="sportItemName" label="运动项目" width="120" />
         <el-table-column label="成绩" width="130">
           <template #default="{ row }">
-            {{ scoreLabel(row) }}
+            <el-tag v-if="row.unpublished" type="info" effect="plain">成绩未发布</el-tag>
+            <span v-else>{{ scoreLabel(row) }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="ranking" label="名次" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.ranking === 1" type="warning" effect="dark">🥇 第1名</el-tag>
+            <span v-if="row.unpublished">—</span>
+            <el-tag v-else-if="row.ranking === 1" type="warning" effect="dark">🥇 第1名</el-tag>
             <el-tag v-else-if="row.ranking === 2" effect="dark">🥈 第2名</el-tag>
             <el-tag v-else-if="row.ranking === 3" type="danger" effect="dark">🥉 第3名</el-tag>
             <span v-else>{{ row.ranking == null ? '—' : '第' + row.ranking + '名' }}</span>
@@ -68,8 +70,13 @@
         <el-table-column prop="createTime" label="记录时间" width="160" />
         <el-table-column label="操作" min-width="185">
           <template #default="{ row }">
-            <el-button type="primary" link @click="details = row">查看成绩</el-button>
-            <el-button type="primary" link @click="viewLeaderboard(row)">查看项目榜单</el-button>
+            <template v-if="row.unpublished">
+              <el-button type="primary" link @click="handleViewEvent(row)">查看赛事</el-button>
+            </template>
+            <template v-else>
+              <el-button type="primary" link @click="details = row">查看成绩</el-button>
+              <el-button type="primary" link @click="viewLeaderboard(row)">查看项目榜单</el-button>
+            </template>
           </template>
         </el-table-column>
       </el-table>
@@ -129,6 +136,7 @@ interface PersonalResult {
   memberNames?: string[]
   scoreText?: string
   remark?: string
+  unpublished?: boolean
 }
 
 const loading = ref(false)
@@ -161,7 +169,7 @@ const filtered = computed(() => records.value.filter(row =>
 const total = computed(() => filtered.value.length)
 const emptyText = computed(() => {
   if (failed.value) return '成绩加载失败，请重新查询'
-  return appliedFilters.value.eventId || appliedFilters.value.sportItemId ? '没有匹配的成绩' : '暂无已公示的个人成绩'
+  return appliedFilters.value.eventId || appliedFilters.value.sportItemId ? '没有匹配的成绩' : '暂无参赛成绩记录'
 })
 const tableData = computed(() => {
   const offset = (queryParams.current - 1) * queryParams.size
@@ -184,10 +192,42 @@ async function loadData() {
   if (loading.value) return
   loading.value = true
   try {
-    const res = await get<PersonalResult[]>('/results/my')
-    records.value = res.data || []
+    const [resultRes, regRes] = await Promise.allSettled([
+      get<PersonalResult[]>('/results/my'),
+      get<any[]>('/registrations/my')
+    ])
+    if (resultRes.status !== 'fulfilled') {
+      failed.value = true
+      records.value = []
+      return
+    }
+    const publishedList = resultRes.value.data || []
+    const publishedKeys = new Set(publishedList.map(r => `${r.eventId}:${r.sportItemId}`))
+    const unpublishedPlaceholders: PersonalResult[] = []
+    if (regRes.status === 'fulfilled') {
+      for (const reg of (regRes.value.data || [])) {
+        if (reg.status === 'APPROVED' && [3, 4].includes(reg.eventStatus)
+          && !publishedKeys.has(`${reg.eventId}:${reg.sportItemId}`)) {
+          unpublishedPlaceholders.push({
+            id: -Number(reg.id),
+            eventId: reg.eventId,
+            eventName: reg.eventName,
+            sportItemId: reg.sportItemId,
+            sportItemName: reg.sportItemName,
+            resultStatus: 'NORMAL',
+            score: null,
+            ranking: null,
+            teamName: reg.teamName,
+            createTime: undefined,
+            unpublished: true
+          })
+        }
+      }
+    }
+    records.value = [...publishedList, ...unpublishedPlaceholders]
     if (detailsToRestore != null) {
-      details.value = records.value.find(row => row.id === detailsToRestore) ?? null
+      const found = records.value.find(row => row.id === detailsToRestore)
+      details.value = found && !found.unpublished ? found : null
       detailsToRestore = null
     }
     failed.value = false

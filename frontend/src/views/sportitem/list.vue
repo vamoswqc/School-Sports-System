@@ -1,7 +1,7 @@
 <template>
-  <div class="page-container management-page">
-    <el-card shadow="never" class="management-panel">
-      <template #header>
+  <div :class="isEmbedded ? 'management-page embedded-pane' : 'page-container management-page'">
+    <el-card shadow="never" :class="isEmbedded ? 'embedded-card' : 'management-panel'">
+      <template v-if="!isEmbedded" #header>
         <div class="management-heading">
           <div>
             <h1>赛事项目安排</h1>
@@ -11,86 +11,102 @@
         </div>
       </template>
       <!-- 搜索表单 -->
-      <el-form :inline="true" class="search-form">
-        <el-form-item v-if="!fromSchedule" label="赛事">
-          <el-select v-model="queryParams.eventId" placeholder="请选择" clearable filterable>
-            <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="项目名称">
-          <el-input v-model="queryParams.name" placeholder="请输入项目名称" clearable />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
-        </el-form-item>
-      </el-form>
-
-      <!-- 操作按钮 -->
-      <div class="mb-10">
+      <div class="item-toolbar">
+        <el-form :inline="true" class="search-form" @submit.prevent="loadData">
+          <el-form-item v-if="!isEmbedded && !fromSchedule" label="赛事">
+            <el-select v-model="queryParams.eventId" placeholder="全部赛事" clearable filterable style="width: 210px">
+              <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="项目名称">
+            <el-input v-model="queryParams.name" placeholder="搜索项目名称" clearable style="width: 180px" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
+            <el-button @click="resetQuery">重置</el-button>
+          </el-form-item>
+        </el-form>
         <el-button v-if="userStore.isEventOrganizer" type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增项目
         </el-button>
       </div>
 
-      <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" class="management-table">
-        <el-table-column prop="name" label="项目名称" min-width="178">
-          <template #default="{ row }">
-            <strong class="management-row-title">{{ row.name }}</strong>
-            <div class="management-meta">{{ typeNameOf(row.type) }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="参赛形式" width="140">
-          <template #default="{ row }">
-            {{ row.participationMode === 'TEAM' ? ('团队 · ' + row.minTeamSize + '–' + row.maxTeamSize + '人') : '个人' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="报名名额" width="132">
-          <template #default="{ row }">
-            <span>已报 {{ projectCount(row, row.currentParticipants) }}</span>
-            <div class="management-meta">上限 {{ row.maxParticipants ? projectCount(row, row.maxParticipants) : '不限' }}</div>
-            <div v-if="row.maxPerCollege > 0" class="management-meta">每学院 {{ projectCount(row, row.maxPerCollege) }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="项目状态" width="108">
-          <template #default="{ row }">
-            <el-tag class="management-status" :type="row.status === 1 ? 'success' : 'info'" disable-transitions>
-              {{ row.status === 1 ? '已启用' : '已停用' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column v-if="!fromSchedule" label="所属赛事" min-width="150" show-overflow-tooltip>
-          <template #default="{ row }">{{ eventNameOf(row.eventId) }}</template>
-        </el-table-column>
-        <el-table-column label="项目裁判" min-width="124">
-          <template #default="{ row }">
-            <el-tag v-if="row.responsibleCoachName" size="small" type="primary" effect="plain">
-              {{ row.responsibleCoachName }}
-            </el-tag>
-            <span v-else class="management-meta">未指派</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="成绩类型" width="110">
-          <template #default="{ row }">{{ scoreTypeNameOf(row.scoreType) }}</template>
-        </el-table-column>
-        <el-table-column label="性别限制" width="100">
-          <template #default="{ row }">{{ genderNameOf(row.genderLimit) }}</template>
-        </el-table-column>
-        <el-table-column prop="rules" label="比赛规则" min-width="152" show-overflow-tooltip />
-        <el-table-column prop="id" label="编号" width="72" />
-        <el-table-column v-if="userStore.isEventOrganizer" label="操作" width="168" fixed="right">
-          <template #default="{ row }">
-            <el-button type="primary" link @click="openAssignCoach(row)">指派裁判</el-button>
-            <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <!-- 项目卡片网格 -->
+      <div v-loading="loading">
+        <div v-if="tableData.length" class="project-card-grid">
+          <article v-for="row in tableData" :key="row.id" class="project-card">
+            <header class="project-card-header">
+              <div>
+                <h3 class="project-card-title">{{ row.name }}</h3>
+                <div class="management-meta">
+                  {{ typeNameOf(row.type) }}
+                  <template v-if="!isEmbedded && !fromSchedule"> · {{ eventNameOf(row.eventId) }}</template>
+                </div>
+              </div>
+              <el-tag class="management-status" :type="row.status === 1 ? 'success' : 'info'" round disable-transitions>
+                {{ row.status === 1 ? '已启用' : '已停用' }}
+              </el-tag>
+            </header>
+
+            <div class="project-tag-row">
+              <el-tag size="small" effect="plain" type="info">
+                {{ row.participationMode === 'TEAM' ? `团队 · ${row.minTeamSize}–${row.maxTeamSize}人` : '个人项目' }}
+              </el-tag>
+              <el-tag size="small" effect="plain" type="info">{{ genderNameOf(row.genderLimit) }}</el-tag>
+              <el-tag size="small" effect="plain" type="primary">
+                {{ scoreTypeNameOf(row.scoreType) }}{{ row.scoreUnit ? `（${row.scoreUnit}）` : '' }}
+              </el-tag>
+              <el-tag size="small" effect="plain" type="success">{{ formatNameOf(row) }}</el-tag>
+            </div>
+
+            <dl class="project-facts">
+              <div>
+                <dt>报名名额</dt>
+                <dd>
+                  已报 <strong>{{ projectCount(row, row.currentParticipants) }}</strong>
+                  <span> · 上限 {{ row.maxParticipants ? projectCount(row, row.maxParticipants) : '不限' }}</span>
+                  <span v-if="row.maxPerCollege > 0"> · 每学院 {{ projectCount(row, row.maxPerCollege) }}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>项目负责人</dt>
+                <dd>
+                  <el-tag v-if="row.responsibleCoachName" size="small" type="primary" effect="plain">
+                    {{ row.responsibleCoachName }}
+                  </el-tag>
+                  <span v-else class="management-meta">未指派</span>
+                </dd>
+              </div>
+              <div v-if="row.rules">
+                <dt>比赛规则</dt>
+                <dd class="project-rules-line">{{ row.rules }}</dd>
+              </div>
+            </dl>
+
+            <footer v-if="userStore.isEventOrganizer" class="project-card-footer">
+              <el-button type="primary" link @click="openAssignCoach(row)">指派负责人</el-button>
+              <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
+              <el-dropdown trigger="click" @command="cmd => handleItemCommand(row, String(cmd))">
+                <el-button link class="more-op-btn">更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="toggle">{{ row.status === 1 ? '停用项目' : '启用项目' }}</el-dropdown-item>
+                    <el-dropdown-item command="delete">删除项目</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </footer>
+          </article>
+        </div>
+        <el-empty v-else-if="!loading" :image-size="72" description="暂无运动项目">
+          <el-button v-if="userStore.isEventOrganizer" type="primary" @click="handleAdd">新增项目</el-button>
+        </el-empty>
+      </div>
 
       <!-- 分页 -->
       <el-pagination
-        class="mt-20"
+        v-if="total > queryParams.size || queryParams.size !== 10"
+        class="mt-20 management-pagination"
         v-model:current-page="queryParams.current"
         v-model:page-size="queryParams.size"
         :page-sizes="[10, 20, 50, 100]"
@@ -105,7 +121,7 @@
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
         <el-form-item label="所属赛事" prop="eventId">
-          <el-select v-model="formData.eventId" placeholder="请选择" filterable :disabled="fromSchedule">
+          <el-select v-model="formData.eventId" placeholder="请选择" filterable :disabled="isEmbedded || fromSchedule">
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
@@ -129,9 +145,13 @@
             <el-option label="胜负（对抗项目）" value="WIN_LOSS" />
           </el-select>
         </el-form-item>
-        <el-form-item label="需要对阵">
-          <el-switch :model-value="formData.requiresMatch ?? (formData.type === 'BALL' || formData.scoreType === 'WIN_LOSS')"
-            @update:model-value="formData.requiresMatch = $event === true" />
+        <el-form-item label="比赛赛制">
+          <el-select v-model="selectedFormat" placeholder="请选择赛制" style="width: 100%">
+            <el-option label="分组排名赛（同场计时/计距/计分）" value="RANKING" />
+            <el-option label="多方同场积分/竞速赛（多队同场排位）" value="MULTI_PARTY" />
+            <el-option label="两两淘汰对阵赛（1v1 逐轮晋级）" value="KNOCKOUT" />
+            <el-option label="多方单循环赛（全两两交锋积分）" value="ROUND_ROBIN" />
+          </el-select>
         </el-form-item>
         <el-form-item label="成绩单位" prop="scoreUnit">
           <el-input v-model="formData.scoreUnit" placeholder="秒 / 米 / 分 / 局" style="width: 180px" />
@@ -168,8 +188,8 @@
           <el-input-number v-model="formData.maxPerCollege" :min="0" :max="formData.maxParticipants || 1000" />
           <span class="ml-10">{{ formData.participationMode === 'TEAM' ? '队' : '人' }}，0 表示不限</span>
         </el-form-item>
-        <el-form-item v-if="userStore.isEventOrganizer" label="项目裁判" prop="responsibleCoachId">
-          <el-select v-model="formData.responsibleCoachId" placeholder="选择负责该项目赛程、对阵与录分的教师" clearable filterable style="width: 100%">
+        <el-form-item v-if="userStore.isEventOrganizer" label="项目负责人" prop="responsibleCoachId">
+          <el-select v-model="formData.responsibleCoachId" placeholder="仅限体育学院/体育部已启用教师" clearable filterable style="width: 100%">
             <el-option v-for="coach in coachOptions" :key="coach.id" :value="coach.id"
               :label="`${coach.name}（${coach.username}）${coach.college ? ' · ' + coach.college : ''}`" />
           </el-select>
@@ -184,20 +204,20 @@
       </template>
     </el-dialog>
 
-    <!-- 快捷指派项目裁判弹窗 -->
-    <el-dialog v-model="assignDialogVisible" title="指派项目裁判" width="460px" destroy-on-close>
-      <el-form label-width="90px">
+    <!-- 快捷指派项目负责人弹窗 -->
+    <el-dialog v-model="assignDialogVisible" title="指派项目负责人" width="460px" destroy-on-close>
+      <el-form label-width="96px">
         <el-form-item label="运动项目">
           <strong>{{ assigningItem?.name }}</strong>
         </el-form-item>
-        <el-form-item label="项目裁判">
-          <el-select v-model="assignCoachId" placeholder="选择已启用的教师账号" clearable filterable style="width: 100%">
+        <el-form-item label="项目负责人">
+          <el-select v-model="assignCoachId" placeholder="选择体育学院/体育部已启用教师" clearable filterable style="width: 100%">
             <el-option v-for="coach in coachOptions" :key="coach.id" :value="coach.id"
               :label="`${coach.name}（${coach.username}）${coach.college ? ' · ' + coach.college : ''}`" />
           </el-select>
         </el-form-item>
       </el-form>
-      <p class="management-meta">被指派的教师负责该项目的赛程安排、对阵编排发布、临场比分与成绩录入；清空后即收回该项目权限。</p>
+      <p class="management-meta">仅限体育学院或体育部教师。被指派的项目负责人负责该项目开赛后的场次控场、临场比分、成绩录入与校纪录提报；清空后即收回权限。</p>
       <template #footer>
         <el-button @click="assignDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="assignLoading" @click="submitAssignCoach">保存指派</el-button>
@@ -207,17 +227,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
+import { ArrowDown } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
+
+const props = defineProps<{ embeddedEventId?: number }>()
+const isEmbedded = computed(() => !!props.embeddedEventId)
 
 const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
-const preselectedEvent = typeof route.query.eventId === 'string' ? Number(route.query.eventId) : null
-const fromSchedule = userStore.isEventOrganizer && route.query.fromSchedule === '1' && Number.isSafeInteger(preselectedEvent) && (preselectedEvent ?? 0) > 0
+const preselectedEvent = !props.embeddedEventId && typeof route.query.eventId === 'string' ? Number(route.query.eventId) : null
+const fromSchedule = !props.embeddedEventId && userStore.isEventOrganizer && route.query.fromSchedule === '1' && Number.isSafeInteger(preselectedEvent) && (preselectedEvent ?? 0) > 0
 const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
@@ -232,7 +256,7 @@ const scopedEventName = computed(() => eventOptions.value.find(event => event.id
 const queryParams = reactive({
   current: 1,
   size: 10,
-  eventId: preselectedEvent && Number.isSafeInteger(preselectedEvent) && preselectedEvent > 0 ? preselectedEvent : null,
+  eventId: props.embeddedEventId ?? (preselectedEvent && Number.isSafeInteger(preselectedEvent) && preselectedEvent > 0 ? preselectedEvent : null),
   name: ''
 })
 
@@ -255,9 +279,21 @@ const formData = reactive({
   rules: '',
   scoreType: 'SCORE',
   requiresMatch: null as boolean | null,
+  competitionFormat: null as string | null,
   scoreUnit: '分',
   sortRule: 'DESC',
   responsibleCoachId: null as number | null
+})
+const selectedFormat = computed({
+  get() {
+    if (formData.competitionFormat) return formData.competitionFormat
+    const needs = formData.requiresMatch ?? (formData.type === 'BALL' || formData.scoreType === 'WIN_LOSS')
+    return needs ? 'KNOCKOUT' : 'RANKING'
+  },
+  set(val: string) {
+    formData.competitionFormat = val
+    formData.requiresMatch = val === 'KNOCKOUT' || val === 'ROUND_ROBIN'
+  }
 })
 const collegeEvent = computed(() => eventOptions.value.find(event => event.id === formData.eventId)?.participationScope === 'COLLEGE')
 
@@ -271,8 +307,17 @@ onMounted(async () => {
   void loadData()
   if (userStore.isEventOrganizer) void loadCoachOptions()
   await loadEventOptions()
-  const event = eventOptions.value.find(event => event.id === preselectedEvent)
-  if (fromSchedule && route.query.create === '1' && [1, 2].includes(event?.status)) handleAdd()
+  if (!isEmbedded.value) {
+    const event = eventOptions.value.find(event => event.id === preselectedEvent)
+    if (fromSchedule && route.query.create === '1' && [1, 2].includes(event?.status)) handleAdd()
+  }
+})
+
+watch(() => props.embeddedEventId, id => {
+  if (!id) return
+  queryParams.eventId = id
+  queryParams.current = 1
+  void loadData()
 })
 
 async function loadCoachOptions() {
@@ -297,7 +342,7 @@ async function submitAssignCoach() {
     await put(`/sport-items/${assigningItem.value.id}/responsible-coach`, {
       responsibleCoachId: assignCoachId.value ?? null
     })
-    ElMessage.success('项目裁判指派已更新')
+    ElMessage.success('项目负责人指派已更新')
     assignDialogVisible.value = false
     loadData()
   } finally {
@@ -306,15 +351,11 @@ async function submitAssignCoach() {
 }
 
 function backToSchedules() {
-  const back = router.options.history.state.back
-  if (typeof back === 'string') {
-    const previous = router.resolve(back)
-    if (previous.name === 'Schedules' && previous.query.eventId === String(preselectedEvent)) {
-      router.back()
-      return
-    }
+  if (preselectedEvent && Number.isSafeInteger(preselectedEvent)) {
+    void router.push({ name: 'EventDetail', params: { id: preselectedEvent }, query: { tab: 'schedules' } })
+    return
   }
-  void router.push({ name: 'Schedules', query: { eventId: preselectedEvent } })
+  void router.push({ name: 'Schedules' })
 }
 
 async function loadEventOptions() {
@@ -335,6 +376,19 @@ const genderNameMap: Record<number, string> = { 0: '不限', 1: '男', 2: '女' 
 
 function typeNameOf(type: string): string {
   return typeNameMap[type] || type || '-'
+}
+
+const formatNameMap: Record<string, string> = {
+  RANKING: '分组排名赛',
+  MULTI_PARTY: '多方同场赛',
+  KNOCKOUT: '两两淘汰赛',
+  ROUND_ROBIN: '单循环赛'
+}
+
+function formatNameOf(row: { competitionFormat?: string; requiresMatch?: boolean; type?: string; scoreType?: string }): string {
+  if (row.competitionFormat && formatNameMap[row.competitionFormat]) return formatNameMap[row.competitionFormat]
+  const needs = row.requiresMatch ?? (row.type === 'BALL' || row.scoreType === 'WIN_LOSS')
+  return needs ? '两两淘汰赛' : '分组排名赛'
 }
 
 function scoreTypeNameOf(scoreType: string): string {
@@ -373,9 +427,20 @@ async function loadData() {
 }
 
 function resetQuery() {
-  queryParams.eventId = fromSchedule ? preselectedEvent : null
+  queryParams.eventId = props.embeddedEventId ?? (fromSchedule ? preselectedEvent : null)
   queryParams.name = ''
   queryParams.current = 1
+  loadData()
+}
+
+function handleItemCommand(row: any, command: string) {
+  if (command === 'toggle') void handleToggleStatus(row)
+  else if (command === 'delete') void handleDelete(row)
+}
+
+async function handleToggleStatus(row: any) {
+  await post(`/sport-items/${row.id}/toggle-status`)
+  ElMessage.success(row.status === 1 ? '项目已停用' : '项目已启用')
   loadData()
 }
 
@@ -386,7 +451,7 @@ function handleAdd() {
     eventId: queryParams.eventId, name: '', type: 'TRACK',
     genderLimit: 0, maxParticipants: 100, maxPerCollege: 0, rules: '',
     participationMode: 'INDIVIDUAL', minTeamSize: 2, maxTeamSize: 2,
-    scoreType: 'SCORE', requiresMatch: null, scoreUnit: '分', sortRule: 'DESC',
+    scoreType: 'SCORE', requiresMatch: null, competitionFormat: null, scoreUnit: '分', sortRule: 'DESC',
     responsibleCoachId: null
   })
   dialogVisible.value = true
@@ -409,7 +474,7 @@ function onScoreTypeChange(type: string) {
 function handleEdit(row: any) {
   editingId.value = row.id
   dialogTitle.value = '编辑项目'
-  Object.assign(formData, { ...row, requiresMatch: row.requiresMatch ?? null, responsibleCoachId: row.responsibleCoachId ?? null })
+  Object.assign(formData, { ...row, requiresMatch: row.requiresMatch ?? null, competitionFormat: row.competitionFormat ?? null, responsibleCoachId: row.responsibleCoachId ?? null })
   dialogVisible.value = true
 }
 
@@ -441,3 +506,114 @@ async function handleDelete(row: any) {
   loadData()
 }
 </script>
+
+<style scoped>
+.embedded-card {
+  border: 0;
+  background: transparent;
+}
+
+.embedded-card :deep(> .el-card__body) {
+  padding: 4px 0 0;
+}
+
+.item-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+
+.item-toolbar .search-form {
+  margin-bottom: 0;
+}
+
+.project-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+.project-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--management-border, #e1ebea);
+  border-radius: 12px;
+  background: #fff;
+  transition: border-color .16s, box-shadow .16s;
+}
+
+.project-card:hover {
+  border-color: #b7d7cb;
+  box-shadow: 0 4px 14px rgb(24 55 61 / 5%);
+}
+
+.project-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.project-card-title {
+  margin: 0;
+  font-size: 16px;
+  color: var(--management-ink, #243b48);
+}
+
+.project-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.project-facts > div {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.project-facts dt {
+  color: var(--management-muted, #6c8088);
+}
+
+.project-facts dd {
+  margin: 0;
+  color: var(--management-ink, #243b48);
+}
+
+.project-rules-line {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--management-muted, #6c8088);
+}
+
+.project-card-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--management-border, #e1ebea);
+}
+
+.project-card-footer .more-op-btn {
+  margin-left: auto;
+  color: var(--management-muted, #6c8088);
+  font-size: 13px;
+}
+</style>

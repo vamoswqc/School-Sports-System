@@ -12,6 +12,102 @@
       <AthleticsTrack class="welcome-track" />
     </section>
 
+    <section v-if="userStore.isEventOrganizer" class="analytics-panel assigned-projects-panel"
+      aria-labelledby="dashboard-organizer-todos">
+      <header class="analytics-panel-header">
+        <h2 id="dashboard-organizer-todos">办赛待办事项</h2>
+        <span class="analytics-panel-note">一键直达待处理赛务</span>
+      </header>
+      <div class="assigned-project-grid">
+        <RouterLink class="todo-card" :to="{ name: 'Events', query: { status: '1' } }">
+          <div class="todo-card-top">
+            <strong>待发布草稿赛事</strong>
+            <el-tag size="small" :type="draftEventCount > 0 ? 'warning' : 'info'">{{ draftEventCount }} 场</el-tag>
+          </div>
+          <span class="todo-card-desc">补充运动项目、指派负责人并发布报名</span>
+        </RouterLink>
+        <RouterLink class="todo-card" :to="{ name: 'Registrations', query: { status: 'PENDING' } }">
+          <div class="todo-card-top">
+            <strong>待审核报名</strong>
+            <el-tag size="small" :type="(stats?.pendingRegistrations ?? 0) > 0 ? 'warning' : 'info'">
+              {{ stats?.pendingRegistrations ?? 0 }} 条
+            </el-tag>
+          </div>
+          <span class="todo-card-desc">集中处理校园公开赛待审报名记录</span>
+        </RouterLink>
+        <RouterLink class="todo-card" :to="{ name: 'Schedules' }">
+          <div class="todo-card-top">
+            <strong>全校赛程总览</strong>
+            <el-tag size="small" type="primary">{{ stats?.ongoingEvents ?? 0 }} 场进行中</el-tag>
+          </div>
+          <span class="todo-card-desc">按日历查看跨赛事全部场次与场地分布</span>
+        </RouterLink>
+        <RouterLink class="todo-card" :to="{ name: 'SchoolRecordManagement' }">
+          <div class="todo-card-top">
+            <strong>待核定校纪录</strong>
+            <el-tag size="small" :type="pendingRecordCount > 0 ? 'warning' : 'info'">{{ pendingRecordCount }} 条</el-tag>
+          </div>
+          <span class="todo-card-desc">核验项目负责人提报的新校纪录申请</span>
+        </RouterLink>
+      </div>
+    </section>
+
+    <section v-if="userStore.isCollegeResponsible" class="analytics-panel assigned-projects-panel"
+      aria-labelledby="dashboard-college-review">
+      <header class="analytics-panel-header">
+        <h2 id="dashboard-college-review">本院报名审核提醒</h2>
+        <span class="analytics-panel-note">{{ userStore.userInfo?.college || '所属学院' }}</span>
+      </header>
+      <div class="college-reminder-bar">
+        <div class="college-reminder-text">
+          当前待审核本院报名 <strong>{{ stats?.pendingRegistrations ?? 0 }}</strong> 条
+        </div>
+        <div class="assigned-project-actions" style="border-top: 0; padding-top: 0;">
+          <RouterLink class="assigned-action-link" :to="{ name: 'Registrations', query: { status: 'PENDING' } }">
+            去审核本院报名
+          </RouterLink>
+          <RouterLink class="assigned-action-link is-secondary" :to="{ name: 'Registrations' }">
+            查看全部本院名单
+          </RouterLink>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="userStore.isProjectResponsible && userStore.assignedProjects.length" class="analytics-panel assigned-projects-panel"
+      aria-labelledby="dashboard-assigned-projects">
+      <header class="analytics-panel-header">
+        <h2 id="dashboard-assigned-projects">我负责的运动项目</h2>
+        <span class="analytics-panel-note">{{ assignedSummaryText }}</span>
+      </header>
+      <div class="assigned-project-grid">
+        <article v-for="project in userStore.assignedProjects" :key="project.id" class="assigned-project-card">
+          <div class="assigned-project-head">
+            <div>
+              <strong>{{ project.name }}</strong>
+              <div class="assigned-project-event">{{ project.eventName }}</div>
+            </div>
+            <el-tag size="small" :type="assignedProjectProgress(project).type">
+              {{ assignedProjectProgress(project).label }}
+            </el-tag>
+          </div>
+          <div class="assigned-project-meta">
+            <span>{{ project.participationMode === 'TEAM' ? '团队项目' : '个人项目' }}</span>
+            <span>{{ scoreModeLabel(project.scoreType, project.scoreUnit) }}</span>
+          </div>
+          <div class="assigned-project-actions">
+            <RouterLink class="assigned-action-link"
+              :to="{ name: 'Results', query: { eventId: String(project.eventId), sportItemId: String(project.id) } }">
+              录入与发布成绩
+            </RouterLink>
+            <RouterLink class="assigned-action-link is-secondary"
+              :to="{ name: 'Schedules', query: { eventId: String(project.eventId), sportItemId: String(project.id) } }">
+              查看赛程
+            </RouterLink>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <div class="section-heading"><h2>赛事概览</h2><span>实时数据，一目了然</span></div>
 
     <AnalyticsMetrics :metrics="metrics" :busy="!stats && !overviewFailed" />
@@ -54,7 +150,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { ArrowRight, Bell, Calendar, Clock, DataAnalysis, Document, Flag, Medal, Trophy, User, VideoPlay } from '@element-plus/icons-vue'
+import { ArrowRight, Bell, Calendar, Clock, DataAnalysis, Document, Medal, Trophy, User, VideoPlay } from '@element-plus/icons-vue'
 import AthleticsTrack from '@/components/AthleticsTrack.vue'
 import AnalyticsDistribution from '@/components/analytics/AnalyticsDistribution.vue'
 import AnalyticsMetrics from '@/components/analytics/AnalyticsMetrics.vue'
@@ -62,6 +158,7 @@ import AnalyticsRanking from '@/components/analytics/AnalyticsRanking.vue'
 import { useUserStore } from '@/stores/user'
 import { get } from '@/utils/request'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
+import { assignedProjectProgress, scoreModeLabel } from '@/utils/projectStatus'
 
 type DashboardStats = {
   totalEvents: number
@@ -76,6 +173,8 @@ const userStore = useUserStore()
 const { shortcut } = useStudentShortcuts()
 const stats = ref<DashboardStats>()
 const overviewFailed = ref(false)
+const draftEventCount = ref(0)
+const pendingRecordCount = ref(0)
 const ranking = ref<RegistrationRanking[]>([])
 const rankingBusy = ref(!userStore.isStudent)
 const rankingFailed = ref(false)
@@ -91,6 +190,12 @@ const workspaceLabel = computed(() => {
   if (userStore.isEventOrganizer) return '赛事组织工作空间'
   if (userStore.isCoach) return '教师工作空间'
   return '我的运动空间'
+})
+const assignedSummaryText = computed(() => {
+  const list = userStore.assignedProjects
+  const pendingEntry = list.filter(p => p.eventStatus !== 2 && p.resultCount === 0).length
+  const unpublished = list.filter(p => p.resultCount > 0 && p.publishedCount < p.resultCount).length
+  return `共 ${list.length} 项 · 待录入 ${pendingEntry} 项 · 成绩未发布 ${unpublished} 项`
 })
 
 const statusColors: Record<number, string> = {
@@ -110,17 +215,38 @@ const metrics = computed(() => [
 
 const shortcuts = computed(() => {
   const entries: { label: string; icon: typeof Trophy; to: RouteLocationRaw }[] = []
-  if (userStore.isStaff) {
+  if (userStore.isSystemAdmin) {
     return [
-      { label: '赛事管理', icon: Trophy, to: { name: 'Events' } },
-      { label: '报名管理', icon: Document, to: { name: 'Registrations' } },
-      { label: '赛程安排', icon: Calendar, to: { name: 'Schedules' } },
-      { label: '对阵管理', icon: Flag, to: { name: 'Matches' } },
-      { label: '成绩管理', icon: Medal, to: { name: 'Results' } },
-      { label: '新闻公告', icon: Bell, to: { name: 'News' } },
+      { label: '赛事总览', icon: Trophy, to: { name: 'Events' } },
+      { label: '系统公告', icon: Bell, to: { name: 'News' } },
       { label: '用户管理', icon: User, to: { name: 'Users' } },
       { label: '统计分析', icon: DataAnalysis, to: { name: 'Statistics' } }
     ]
+  }
+  if (userStore.isEventOrganizer) {
+    return [
+      { label: '赛事管理', icon: Trophy, to: { name: 'Events' } },
+      { label: '报名审核', icon: Document, to: { name: 'Registrations' } },
+      { label: '赛程总览', icon: Calendar, to: { name: 'Schedules' } },
+      { label: '成绩总览', icon: Medal, to: { name: 'Results' } },
+      { label: '赛事资讯', icon: Bell, to: { name: 'News' } },
+      { label: '统计分析', icon: DataAnalysis, to: { name: 'Statistics' } }
+    ]
+  }
+  if (userStore.isCoach) {
+    const teacherEntries: { label: string; icon: typeof Trophy; to: RouteLocationRaw }[] = [
+      { label: '赛事查看', icon: Trophy, to: { name: 'Events' } }
+    ]
+    if (userStore.isCollegeResponsible) {
+      teacherEntries.push({ label: '本院报名审核', icon: Document, to: { name: 'Registrations' } })
+    }
+    teacherEntries.push(
+      { label: '赛程查看', icon: Calendar, to: { name: 'Schedules' } },
+      { label: userStore.isProjectResponsible ? '成绩管理' : '成绩查看', icon: Medal, to: { name: 'Results' } },
+      { label: '新闻公告', icon: Bell, to: { name: 'News' } },
+      { label: '统计分析', icon: DataAnalysis, to: { name: 'Statistics' } }
+    )
+    return teacherEntries
   }
   entries.push(
     { label: '赛事浏览', icon: Trophy, to: shortcut({ name: 'Events' }) },
@@ -133,9 +259,25 @@ const shortcuts = computed(() => {
 
 onMounted(() => {
   void loadStats()
+  if (userStore.isEventOrganizer) void loadOrganizerTodos()
   if (!userStore.isStudent) void loadRanking()
   void loadStatus()
 })
+
+async function loadOrganizerTodos() {
+  const [draftRes, recordRes] = await Promise.allSettled([
+    get<{ total: number }>('/events', { status: 1, size: 1 }),
+    get<{ status: string }[]>('/school-records/manage')
+  ])
+  if (draftRes.status === 'fulfilled') {
+    draftEventCount.value = draftRes.value.data?.total ?? 0
+  }
+  if (recordRes.status === 'fulfilled') {
+    pendingRecordCount.value = (recordRes.value.data || []).filter(
+      r => r.status === 'PENDING' || r.status === 'NEEDS_REVIEW'
+    ).length
+  }
+}
 
 async function loadStats() {
   try {
@@ -186,6 +328,43 @@ async function loadStatus() {
 .welcome-panel p { margin: 0; color: #778b80; line-height: 1.8; font-size: 13px; }
 .welcome-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 24px; font-size: 11px; color: #6f887d; .meta-divider { width: 1px; height: 11px; background: #baccc0; margin: 0 3px; } }
 .welcome-track { position: absolute; width: 350px; right: 22px; top: -17px; color: #4e9981; }
+.assigned-projects-panel { margin-top: 18px; }
+.assigned-project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.assigned-project-card {
+  padding: 14px 16px; border: 1px solid #e1ece8; border-radius: 12px; background: #fbfdfc;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.assigned-project-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  strong { font-size: 15px; color: #223b45; }
+}
+.assigned-project-event { font-size: 12px; color: #718890; margin-top: 2px; }
+.assigned-project-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: #617a82; }
+.assigned-project-actions { display: flex; gap: 14px; padding-top: 6px; border-top: 1px dashed #e2ece8; font-size: 13px; }
+.assigned-action-link {
+  color: #168578; font-weight: 500; text-decoration: none;
+  &:hover { text-decoration: underline; }
+  &.is-secondary { color: #5b727a; font-weight: 400; }
+}
+.todo-card {
+  padding: 14px 16px; border: 1px solid #e1ece8; border-radius: 12px; background: #fbfdfc;
+  display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: inherit;
+  transition: border-color .16s, background-color .16s;
+  &:hover { border-color: #79bfa7; background: #f2f9f7; }
+}
+.todo-card-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  strong { font-size: 15px; color: #223b45; }
+}
+.todo-card-desc { font-size: 12px; color: #6d838b; line-height: 1.5; }
+.college-reminder-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  padding: 12px 16px; border: 1px solid #e1ece8; border-radius: 12px; background: #fbfdfc;
+}
+.college-reminder-text {
+  font-size: 14px; color: #243b48;
+  strong { color: #168578; font-size: 18px; margin: 0 4px; }
+}
 .section-heading { display: flex; align-items: center; gap: 14px; margin-top: 4px; h2 { font-size: 16px; font-weight: 600; margin: 0; color: var(--app-ink, #243b48); } span { color: #8d9ca2; font-size: 11px; } }
 
 .analytics-dashboard-viewer {

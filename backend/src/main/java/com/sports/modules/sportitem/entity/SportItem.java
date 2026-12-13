@@ -92,7 +92,26 @@ public class SportItem extends BaseEntity {
 
     private Boolean requiresMatch;
 
+    @TableField("competition_format")
+    private String competitionFormat;
+
+    public String effectiveFormat() {
+        if (competitionFormat != null && !competitionFormat.isBlank()) {
+            return competitionFormat.trim().toUpperCase();
+        }
+        return needsMatch() ? "KNOCKOUT" : "RANKING";
+    }
+
     public boolean needsMatch() {
+        if (competitionFormat != null && !competitionFormat.isBlank()) {
+            String fmt = competitionFormat.trim().toUpperCase();
+            if ("KNOCKOUT".equals(fmt) || "ROUND_ROBIN".equals(fmt)) {
+                return true;
+            }
+            if ("RANKING".equals(fmt) || "MULTI_PARTY".equals(fmt)) {
+                return false;
+            }
+        }
         return requiresMatch != null ? requiresMatch : "BALL".equals(type) || "WIN_LOSS".equals(scoreType);
     }
 
