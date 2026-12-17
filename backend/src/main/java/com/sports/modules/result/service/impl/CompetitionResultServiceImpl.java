@@ -196,7 +196,13 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteResult(Long id) {
+        if (!SecurityUtils.isTeacher()) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "仅体育项目负责人可删除未发布的成绩");
+        }
         CompetitionResult old = lockExisting(id);
+        if (Boolean.TRUE.equals(old.getPublished())) {
+            throw new BusinessException("已发布的成绩请先撤回发布后再删除");
+        }
         this.update(new LambdaUpdateWrapper<CompetitionResult>().eq(CompetitionResult::getId, id)
                 .set(CompetitionResult::getRegistrationId, null));
         this.removeById(id);
@@ -437,8 +443,10 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
         if (result.getScheduleId() != null) {
             Schedule schedule = scheduleMapper.selectById(result.getScheduleId());
             if (schedule == null || !Objects.equals(schedule.getEventId(), result.getEventId())
-                    || !Objects.equals(schedule.getSportItemId(), result.getSportItemId()) || schedule.getStatus() != 3) {
-                throw new BusinessException("关联赛程须属于该赛事项目且已结束");
+                    || !Objects.equals(schedule.getSportItemId(), result.getSportItemId())
+                    || Integer.valueOf(4).equals(schedule.getStatus())
+                    || !Boolean.TRUE.equals(schedule.getPublished())) {
+                throw new BusinessException("关联赛程须属于该赛事项目且已发布");
             }
         }
         result.setRegistrationId(registration.getId());
@@ -468,6 +476,9 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void changePublication(Long id, boolean published) {
+        if (SecurityUtils.isEventOrganizer() && published) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "成绩发布请由体育项目负责人操作，赛事组织者仅支持撤回已发布成绩");
+        }
         CompetitionResult result = lockExisting(id);
         applyPublication(result, published);
     }
@@ -475,6 +486,9 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void changeProjectPublication(Long eventId, Long sportItemId, boolean published) {
+        if (SecurityUtils.isEventOrganizer() && published) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "成绩发布请由体育项目负责人操作，赛事组织者仅支持撤回已发布成绩");
+        }
         lockScoreEvent(eventId);
         requireProject(eventId, sportItemId);
         projectCoaches.requireAssigned(sportItemId);

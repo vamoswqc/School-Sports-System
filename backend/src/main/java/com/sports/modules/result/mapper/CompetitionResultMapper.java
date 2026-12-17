@@ -27,7 +27,9 @@ public interface CompetitionResultMapper extends BaseMapper<CompetitionResult> {
     @Select("""
             WITH project_scores AS (
               SELECT e.id AS event_id, e.event_name, i.id AS sport_item_id, i.item_name AS sport_item_name,
-                     e.end_date, COUNT(*) OVER (PARTITION BY e.id, i.id) AS published_count,
+                     e.start_date AS event_start_date, e.end_date AS event_end_date,
+                     MAX(COALESCE(r.update_time, r.create_time)) OVER (PARTITION BY e.id, i.id) AS latest_time,
+                     COUNT(*) OVER (PARTITION BY e.id, i.id) AS published_count,
                      CASE WHEN r.result_status = 'NORMAL' THEN r.score END AS best_score,
                      r.score_unit AS best_unit,
                      ROW_NUMBER() OVER (PARTITION BY e.id, i.id
@@ -41,11 +43,12 @@ public interface CompetitionResultMapper extends BaseMapper<CompetitionResult> {
               GROUP BY src.event_id, src.sport_item_id
             )
             SELECT p.event_id, p.event_name, p.sport_item_id, p.sport_item_name, p.published_count,
-                   p.best_score, p.best_unit, t.published_at
+                   p.best_score, p.best_unit, p.event_start_date, p.event_end_date,
+                   COALESCE(t.published_at, p.latest_time) AS published_at
             FROM project_scores p
             LEFT JOIN publication_times t ON t.event_id = p.event_id AND t.sport_item_id = p.sport_item_id
             WHERE p.row_no = 1
-            ORDER BY COALESCE(t.published_at, p.end_date) DESC, p.event_id DESC, p.sport_item_id
+            ORDER BY COALESCE(t.published_at, p.event_end_date) DESC, p.event_id DESC, p.sport_item_id
             """)
     List<PublishedResultVO.Project> listPublishedProjects();
 

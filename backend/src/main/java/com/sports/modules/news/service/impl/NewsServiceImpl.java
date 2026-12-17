@@ -46,6 +46,9 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
         if (SecurityUtils.isSystemAdmin() && input.getEventId() != null) {
             throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅发布平台系统公告，赛事资讯请由赛事组织者发布");
         }
+        if (SecurityUtils.isEventOrganizer() && input.getEventId() == null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "赛事组织者仅发布关联赛事的赛事资讯，平台系统公告请由系统管理员维护");
+        }
         if (input.getEventId() != null && eventService.getById(input.getEventId()) == null) {
             throw new BusinessException("关联赛事不存在");
         }
@@ -54,6 +57,9 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
         if (news == null) throw new BusinessException(ResultCode.NOT_FOUND);
         if (SecurityUtils.isSystemAdmin() && news.getEventId() != null) {
             throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅管理平台系统公告，赛事资讯请由赛事组织者维护");
+        }
+        if (SecurityUtils.isEventOrganizer() && news.getEventId() == null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统公告仅限系统管理员维护，赛事组织者仅可管理赛事资讯");
         }
         news.setTitle(input.getTitle().trim());
         news.setType(input.getType());
@@ -165,6 +171,9 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
         if (SecurityUtils.isSystemAdmin() && news.getEventId() != null) {
             throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅管理平台系统公告，赛事资讯请由赛事组织者维护");
         }
+        if (SecurityUtils.isEventOrganizer() && news.getEventId() == null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统公告仅限系统管理员维护，赛事组织者仅可管理赛事资讯");
+        }
         news.setStatus(STATUS_PUBLISHED);
         if (news.getPublishTime() == null || news.getPublishTime().isBefore(publicationNow())) {
             news.setPublishTime(publicationNow());
@@ -181,6 +190,9 @@ public class NewsServiceImpl extends ServiceImpl<NewsMapper, News> implements Ne
         }
         if (SecurityUtils.isSystemAdmin() && news.getEventId() != null) {
             throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅管理平台系统公告，赛事资讯请由赛事组织者维护");
+        }
+        if (SecurityUtils.isEventOrganizer() && news.getEventId() == null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统公告仅限系统管理员维护，赛事组织者仅可管理赛事资讯");
         }
         news.setStatus(STATUS_OFFLINE);
         this.updateById(news);

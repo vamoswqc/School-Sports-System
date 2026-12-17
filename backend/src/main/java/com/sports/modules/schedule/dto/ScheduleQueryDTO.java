@@ -21,4 +21,6 @@ public class ScheduleQueryDTO {
     private LocalDate toDate;
 
     private boolean latestFirst;
+
+    private boolean onlyMine;
 }

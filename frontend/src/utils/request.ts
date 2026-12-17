@@ -64,12 +64,17 @@ service.interceptors.response.use(
     if (error.response) {
       const status = error.response.status
       switch (status) {
-        case 401:
-          ElMessage.error('登录已过期，请重新登录')
+        case 401: {
           const userStore = useUserStore()
+          const onLoginPage = router.currentRoute.value.path === '/login'
+          const hadToken = !!userStore.token
           userStore.logout()
-          router.push('/login')
+          if (!onLoginPage && hadToken) {
+            ElMessage.error('登录已过期，请重新登录')
+            router.push('/login')
+          }
           break
+        }
         case 403:
           ElMessage.error(error.response.data?.message || '没有权限访问')
           break

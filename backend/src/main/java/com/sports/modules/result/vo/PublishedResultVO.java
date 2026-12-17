@@ -4,6 +4,7 @@ import com.sports.common.result.PageResult;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Data
@@ -27,6 +28,8 @@ public class PublishedResultVO {
         private Long publishedCount;
         private BigDecimal bestScore;
         private String bestUnit;
+        private LocalDate eventStartDate;
+        private LocalDate eventEndDate;
         private LocalDateTime publishedAt;
     }
 }

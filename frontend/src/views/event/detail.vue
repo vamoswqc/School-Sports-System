@@ -109,7 +109,7 @@
           <el-table-column v-if="userStore.isStudent" label="剩余名额" width="90">
             <template #default="{ row }">
               {{ remainingPlaces(row) }}
-              <div v-if="row.collegeRemaining != null">本院 {{ row.collegeRemaining }}</div>
+              <div v-if="row.collegeRemaining != null && eventData.collegeRegistrationEligible !== false">本院 {{ row.collegeRemaining }}</div>
             </template>
           </el-table-column>
           <el-table-column v-else label="报名名额" width="125">
@@ -382,7 +382,8 @@ const registerRules: FormRules = {
 const eventRegistrationStatus = computed(() => userStore.isStudent ? registrationStatus(eventData.value) : undefined)
 const canRegister = computed(() => eventRegistrationStatus.value === '报名中'
   && eventData.value.collegeRegistrationEligible !== false)
-const canOpenRegistrations = computed(() => !!eventData.value.id && userStore.isStaff)
+const canOpenRegistrations = computed(() => !!eventData.value.id
+  && (userStore.isEventOrganizer || (userStore.isCollegeResponsible && eventData.value.participationScope === 'COLLEGE')))
 
 function scoreDescription(item: SportItem) {
   const names: Record<string, string> = { TIME: '计时', DISTANCE: '计距', SCORE: '计分/计数', WIN_LOSS: '胜负' }
@@ -503,14 +504,23 @@ function participationDescription(item: SportItem) {
   return `团队 · 每队 ${size} 人`
 }
 
+function genderMismatchLabel(item: SportItem) {
+  if (!userStore.isStudent || !item.genderLimit) return ''
+  const userGender = userStore.userInfo?.gender === 'M' ? 1 : userStore.userInfo?.gender === 'F' ? 2 : 0
+  if (!userGender || userGender === item.genderLimit) return ''
+  return item.genderLimit === 1 ? '仅限男生' : '仅限女生'
+}
+
 function canRegisterItem(item: SportItem) {
-  return canRegister.value && item.status === 1 && !isFull(item)
+  return canRegister.value && item.status === 1 && !isFull(item) && !genderMismatchLabel(item)
 }
 
 function projectRegistrationLabel(item: SportItem) {
   if (item.status !== 1) return '已停用'
   if (!userStore.isStudent) return '已启用'
-  if (eventRegistrationStatus.value === '报名中' && eventData.value.collegeRegistrationEligible === false) return '本学院暂不可报名'
+  if (eventRegistrationStatus.value === '报名中' && eventData.value.collegeRegistrationEligible === false) return '本学院暂未指定负责教师'
+  const genderMismatch = genderMismatchLabel(item)
+  if (genderMismatch) return genderMismatch
   if (canRegister.value && item.collegeRemaining === 0) return '本学院名额已满'
   if (canRegister.value) return isFull(item) ? '名额已满' : '可报名'
   return eventRegistrationStatus.value ?? '报名已截止'

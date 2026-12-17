@@ -128,8 +128,8 @@ public class ScheduleParticipantService {
         if (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED) {
             throw new BusinessException("赛事开始后才能录入本场成绩");
         }
-        if (!List.of(2, 3).contains(schedule.getStatus())) {
-            throw new BusinessException("请先开始该场次后再录入本场成绩");
+        if (!Boolean.TRUE.equals(schedule.getPublished())) {
+            throw new BusinessException("请先由赛事组织者发布该赛程后再录入本场成绩");
         }
         SportItem item = sportItemService.getById(schedule.getSportItemId());
         if (item == null || !Objects.equals(item.getEventId(), event.getId())) {
@@ -260,6 +260,7 @@ public class ScheduleParticipantService {
             }
         }
         resultService.recalculateRanking(event.getId(), item.getId());
+        jdbcTemplate.update("UPDATE schedule SET status=3 WHERE id=? AND status IN (1,2) AND is_deleted=0", scheduleId);
     }
 
     public void insertParticipants(Long scheduleId, Long eventId, Long sportItemId,

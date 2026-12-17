@@ -246,7 +246,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
         if (item == null || !eventId.equals(item.getEventId())) {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
-        Long collegeId = null;
+        Long collegeId = SecurityUtils.isTeacher() ? requireReviewerCollege(false) : null;
         List<RegistrationVO.CollegeCount> groups = jdbcTemplate.query("""
                         SELECT COALESCE(c.name, r.college, '未填学院') AS academy,
                                SUM(r.status=1) AS pending, SUM(r.status=2) AS approved
@@ -292,6 +292,12 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
                 .orderByDesc(Registration::getCreateTime);
 
         wrapper.orderByDesc(Registration::getId);
+        if (SecurityUtils.isTeacher()) {
+            Long collegeId = requireReviewerCollege(false);
+            wrapper.eq(Registration::getCollegeId, collegeId)
+                    .inSql(Registration::getEventId,
+                            "SELECT id FROM event WHERE participation_scope = 'COLLEGE' AND is_deleted = 0");
+        }
         eventAccess.restrict(wrapper, Registration::getEventId);
         return wrapper;
     }

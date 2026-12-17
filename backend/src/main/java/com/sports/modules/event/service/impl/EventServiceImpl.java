@@ -310,11 +310,7 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
         if (event.getStatus() != ONGOING) {
             throw new BusinessException("只能结束进行中的赛事");
         }
-        Long pending = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM schedule WHERE event_id=? AND status IN (1,2) AND is_deleted=0", Long.class, id);
-        if (pending != null && pending > 0) {
-            throw new BusinessException("请先完成该赛事的未结束赛程");
-        }
+        jdbcTemplate.update("UPDATE schedule SET status=3 WHERE event_id=? AND status IN (1,2) AND is_deleted=0", id);
         event.setStatus(ENDED);
         this.updateById(event);
     }

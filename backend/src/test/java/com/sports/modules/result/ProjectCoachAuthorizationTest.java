@@ -124,6 +124,7 @@ class ProjectCoachAuthorizationTest {
 
     @Test
     void unassignedCoachCannotPublishProjectResults() {
+        loginTeacher(301L);
         SportItem item = new SportItem();
         item.setId(20L);
         item.setEventId(10L);
@@ -240,6 +241,56 @@ class ProjectCoachAuthorizationTest {
         assertEquals("NORMAL", saved.getResultStatus());
         assertEquals(7, saved.getPoints());
         assertFalse(Boolean.TRUE.equals(saved.getPublished()));
+    }
+
+    private void loginOrganizer(Long userId) {
+        LoginUser loginUser = new LoginUser();
+        loginUser.setUserId(userId);
+        loginUser.setUsername("organizer" + userId);
+        loginUser.setRole("EVENT_ADMIN");
+        loginUser.setStatus(1);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities()));
+    }
+
+    @Test
+    void projectCoachCanDeleteUnpublishedResultButNotPublishedResult() {
+        loginTeacher(301L);
+        CompetitionResult draft = result();
+        draft.setId(31L);
+        draft.setPublished(false);
+        when(mapper.selectById(31L)).thenReturn(draft);
+        when(mapper.selectOne(any(), anyBoolean())).thenReturn(draft);
+
+        assertDoesNotThrow(() -> service.deleteResult(31L));
+        verify(mapper).deleteById(argThat((CompetitionResult r) -> Long.valueOf(31L).equals(r.getId())));
+
+        CompetitionResult published = result();
+        published.setId(32L);
+        published.setPublished(true);
+        when(mapper.selectById(32L)).thenReturn(published);
+        when(mapper.selectOne(any(), anyBoolean())).thenReturn(published);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.deleteResult(32L));
+        assertTrue(ex.getMessage().contains("撤回发布"));
+    }
+
+    @Test
+    void eventOrganizerCanWithdrawPublicationButCannotPublish() {
+        loginOrganizer(201L);
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> service.changeProjectPublication(10L, 20L, true)).getCode());
+
+        SportItem item = new SportItem();
+        item.setId(20L);
+        item.setEventId(10L);
+        when(items.getById(20L)).thenReturn(item);
+        CompetitionResult existing = result();
+        existing.setId(33L);
+        existing.setPublished(true);
+        when(mapper.selectOne(any(), anyBoolean())).thenReturn(existing);
+
+        assertDoesNotThrow(() -> service.changeProjectPublication(10L, 20L, false));
     }
 
     private CompetitionResult result() {

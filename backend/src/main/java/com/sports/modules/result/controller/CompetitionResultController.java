@@ -131,14 +131,14 @@ public class CompetitionResultController {
 
     @Operation(summary = "删除成绩")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('EVENT_ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> deleteResult(@PathVariable Long id) {
         competitionResultService.deleteResult(id);
         return Result.success();
     }
 
     @PutMapping("/{id}/publication")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> changePublication(@PathVariable Long id, @RequestParam boolean published) {
         competitionResultService.changePublication(id, published);
         return Result.success();
@@ -153,7 +153,7 @@ public class CompetitionResultController {
     }
 
     @PutMapping("/publication")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> changeProjectPublication(@RequestParam Long eventId, @RequestParam Long sportItemId,
                                                    @RequestParam boolean published) {
         competitionResultService.changeProjectPublication(eventId, sportItemId, published);

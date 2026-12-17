@@ -85,6 +85,9 @@ public class NewsController {
         if (SecurityUtils.isSystemAdmin() && existing.getEventId() != null) {
             throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统管理员仅管理平台系统公告，赛事资讯请由赛事组织者维护");
         }
+        if (SecurityUtils.isEventOrganizer() && existing.getEventId() == null) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "系统公告仅限系统管理员维护，赛事组织者仅可管理赛事资讯");
+        }
         newsService.removeById(id);
         return Result.success();
     }

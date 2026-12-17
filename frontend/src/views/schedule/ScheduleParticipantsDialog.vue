@@ -4,7 +4,7 @@
   </el-button>
   <el-dialog v-model="visible" :title="title || '本场参赛名单'" width="min(780px, 94vw)" append-to-body destroy-on-close>
     <div v-if="canScore" class="mb-10">
-      <el-tag type="info" effect="plain">保存本场成绩后，系统将自动计算本场名次并同步更新项目总成绩（待赛事组织者统一公示）</el-tag>
+      <el-tag type="info" effect="plain">保存本场成绩后，系统将自动计算本场名次并同步更新项目总成绩（未发布，需在成绩管理中发布）</el-tag>
     </div>
     <el-table v-loading="loading" :data="rows" border stripe max-height="420">
       <el-table-column prop="laneNo" label="道次/序号" width="90" align="center" />

@@ -62,7 +62,9 @@
               <el-button v-if="row.status === 1" type="warning" link @click="handleOffline(row)">下架</el-button>
               <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
             </template>
-            <span v-else style="font-size: 12px; color: #909399">赛事资讯（只读）</span>
+            <span v-else style="font-size: 12px; color: #909399">
+              {{ userStore.isSystemAdmin ? '赛事资讯（只读）' : '系统公告（只读）' }}
+            </span>
           </template>
         </el-table-column>
       </el-table>
@@ -94,7 +96,7 @@
           </el-select>
         </el-form-item>
         <el-form-item v-if="userStore.isEventOrganizer" label="关联赛事" prop="eventId">
-          <el-select v-model="formData.eventId" placeholder="请选择（可选）" clearable filterable>
+          <el-select v-model="formData.eventId" placeholder="请选择关联赛事" clearable filterable>
             <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
@@ -156,7 +158,7 @@ const { remember, restore } = useStudentShortcuts()
 const isAdmin = computed(() => userStore.isAdmin)
 
 function canManageNews(row: any) {
-  if (userStore.isEventOrganizer) return true
+  if (userStore.isEventOrganizer) return !!row.eventId
   if (userStore.isSystemAdmin) return !row.eventId
   return false
 }
@@ -192,11 +194,12 @@ const formData = reactive({
   publishTime: ''
 })
 
-const rules: FormRules = {
+const rules = computed<FormRules>(() => ({
   title: [{ required: true, message: '请输入标题', trigger: 'blur' }],
   type: [{ required: true, message: '请选择类型', trigger: 'change' }],
+  eventId: userStore.isEventOrganizer ? [{ required: true, message: '请选择关联赛事', trigger: 'change' }] : [],
   content: [{ required: true, message: '请输入内容', trigger: 'blur' }]
-}
+}))
 
 const showPreview = ref(false)
 const contentEditor = ref<{ textarea?: HTMLTextAreaElement }>()

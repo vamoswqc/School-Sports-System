@@ -43,10 +43,8 @@
               {{ displayTitle(currentRoute.meta, currentRoute.name) }}
             </el-breadcrumb-item>
           </el-breadcrumb>
-          <el-button v-if="returnLabel" :icon="ArrowLeft" size="small" class="shortcut-return"
-            @click="returnToSource">{{ returnLabel }}</el-button>
-          <el-button v-else-if="showHomeReturn" :icon="ArrowLeft" size="small" class="shortcut-return"
-            @click="router.replace({ name: 'Dashboard' })">返回首页</el-button>
+          <el-button v-if="returnLabel && currentRoute.name !== 'StudentResults'" :icon="ArrowLeft" size="small"
+            class="shortcut-return" @click="returnToSource">{{ returnLabel }}</el-button>
         </div>
         <div class="header-right">
           <div class="header-badges">
@@ -151,7 +149,9 @@ const pageDescription = computed(() => ({
   MyRegistrations: '查看我的参赛项目，掌握每一份报名的审核进度。',
   Results: userStore.isEventOrganizer
     ? '跨赛事查看各项目成绩与发布进度，核定校纪录。'
-    : '记录每一次拼搏，管理项目成绩与发布信息。',
+    : userStore.isProjectResponsible
+      ? '记录每一次拼搏，管理负责项目的成绩录入与发布。'
+      : '查看各赛事项目成绩与校纪录。',
   StudentResults: '查看比赛成绩与排名，见证每一次进步。',
   Users: '管理平台账号与学院信息，协同开展校园赛事。',
   Statistics: '从赛事到参与情况，通过数据了解校园体育。',
@@ -205,8 +205,7 @@ function displayTitle(meta?: RouteMeta, routeName?: unknown) {
   if (userStore.isCoach && meta?.viewerTitle) return meta.viewerTitle
   return meta?.title
 }
-const showHomeReturn = computed(() => userStore.isStudent && route.name !== 'Dashboard' && route.name !== 'EventDetail'
-  && !(route.name === 'StudentResults' && route.query.tab === 'published' && route.query.sportItemId))
+// 顶栏仅保留跨页快捷返回（成绩查询页内由榜单头部统一承接返回）
 
 // 根据角色过滤菜单
 const menuRoutes = computed(() => {
@@ -228,8 +227,7 @@ function toggleCollapse() {
 }
 
 function menuTarget(item: RouteRecordRaw) {
-  if (!item.name || item.name === 'Dashboard' || item.path === activeMenu.value) return { path: '/' + item.path }
-  return shortcut({ name: item.name })
+  return { path: '/' + item.path }
 }
 
 function handleCommand(command: string) {
@@ -246,9 +244,9 @@ function handleCommand(command: string) {
         confirmButtonText: '确定',
         cancelButtonText: '取消',
         type: 'warning'
-      }).then(() => {
+      }).then(async () => {
+        await router.push('/login')
         userStore.logout()
-        router.push('/login')
       }).catch(() => {})
       break
   }

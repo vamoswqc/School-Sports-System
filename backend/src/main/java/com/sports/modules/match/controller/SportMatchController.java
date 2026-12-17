@@ -59,8 +59,9 @@ public class SportMatchController {
             @RequestParam(required = false) Long sportItemId,
             @RequestParam(required = false) Long scheduleId,
             @RequestParam(required = false) Integer roundNo,
-            @RequestParam(required = false) Integer status) {
-        return Result.success(sportMatchService.pageMatches(current, size, eventId, sportItemId, scheduleId, roundNo, status));
+            @RequestParam(required = false) Integer status,
+            @RequestParam(defaultValue = "false") boolean onlyMine) {
+        return Result.success(sportMatchService.pageMatches(current, size, eventId, sportItemId, scheduleId, roundNo, status, onlyMine));
     }
 
     @GetMapping("/planning")

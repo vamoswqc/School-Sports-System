@@ -124,7 +124,7 @@
           <el-input v-model="queryParams.location" placeholder="输入场地名称" clearable />
         </el-form-item>
         <el-form-item v-if="!isEmbedded && userStore.isProjectResponsible" label="筛选范围">
-          <el-switch v-model="onlyMine" active-text="只看我负责的项目" />
+          <el-switch v-model="onlyMine" active-text="只看我负责的项目" @change="search" />
         </el-form-item>
         <el-form-item v-if="userStore.isStudent">
           <el-switch v-model="onlyMyEnrolled" active-text="只看我报名的项目" />
@@ -140,7 +140,7 @@
       <div v-if="!userStore.isStudent && !loadFailed" class="management-results-bar">
         <strong>{{ scheduleRangeLabel }}</strong>
         <span class="management-meta" aria-live="polite">
-          {{ loading ? '加载中' : onlyMine ? `本页匹配 ${displayRows.length} 场（总计 ${total} 场）` : `共 ${total} 场赛程` }}
+          {{ loading ? '加载中' : `共 ${total} 场赛程` }}
         </span>
       </div>
 
@@ -183,7 +183,7 @@
               </div>
               <div v-if="usesWorkspace && !row.matchRequired && row.status !== 4" class="agenda-action">
                 <ScheduleParticipantsDialog :schedule-id="row.id" :title="matchDialogTitle(row)"
-                  :status="row.status" :can-score="canScoreHeat(row)" @saved="loadData" />
+                  :status="row.status" :can-score="false" @saved="loadData" />
               </div>
               <div v-if="usesWorkspace && row.matchRequired && row.status !== 4" class="agenda-action management-actions">
                 <RouterLink v-if="userStore.isEventOrganizer || isOwnProject(row.sportItemId)" class="schedule-event-link"
@@ -196,10 +196,10 @@
                   进入赛事编排
                 </RouterLink>
               </div>
-              <ScheduleManagementActions v-if="usesWorkspace && (canPlanEvent || isOwnProject(row.sportItemId))"
+              <ScheduleManagementActions v-if="canPlanEvent"
                 class="agenda-action" :status="row.status" :published="row.published"
-                :can-manage="canPlanEvent" :can-control="isOwnProject(row.sportItemId)"
-                :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
+                :can-manage="canPlanEvent" :can-control="false"
+                :can-start="false" :can-edit="row.projectActive"
                 @edit="handleEdit(row)" @publish="changeSinglePublication(row, true)"
                 @unpublish="changeSinglePublication(row, false)" @start="handleStart(row)"
                 @complete="handleComplete(row)" @remove="handleDelete(row)" />
@@ -254,15 +254,15 @@
             </template>
             <ScheduleParticipantsDialog v-else-if="!row.matchRequired && row.status !== 4"
               :schedule-id="row.id" :title="matchDialogTitle(row)"
-              :status="row.status" :can-score="canScoreHeat(row)" @saved="loadData" />
+              :status="row.status" :can-score="false" @saved="loadData" />
             <RouterLink v-if="userStore.isEventOrganizer && !isEmbedded" class="schedule-event-link" style="margin-left: 8px;"
               :to="{ name: 'EventDetail', params: { id: row.eventId }, query: { tab: 'schedules', sportItemId: row.sportItemId } }">
               去编排
             </RouterLink>
-            <ScheduleManagementActions v-if="canPlanEvent || isOwnProject(row.sportItemId)"
+            <ScheduleManagementActions v-if="canPlanEvent"
               :status="row.status" :published="row.published"
-              :can-manage="canPlanEvent" :can-control="isOwnProject(row.sportItemId)"
-              :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
+              :can-manage="canPlanEvent" :can-control="false"
+              :can-start="false" :can-edit="row.projectActive"
               @edit="handleEdit(row)" @publish="changeSinglePublication(row, true)"
               @unpublish="changeSinglePublication(row, false)" @start="handleStart(row)"
               @complete="handleComplete(row)" @remove="handleDelete(row)" />
@@ -442,6 +442,7 @@ type ScheduleQuery = {
   location: string
   dateRange: DateRange | null
   legacyHistory: boolean
+  onlyMine: boolean
   current: number
   size: number
   view: View
@@ -463,6 +464,7 @@ const embeddedState = reactive<ScheduleQuery>({
   location: '',
   dateRange: null,
   legacyHistory: false,
+  onlyMine: false,
   current: 1,
   size: defaultSize,
   view: 'agenda'
@@ -527,7 +529,6 @@ const planningFailed = ref(false)
 const projectKeyword = ref('')
 let planningRequest = 0
 
-const eventStatusMap = computed(() => new Map(eventOptions.value.map(e => [e.id, e.status])))
 const canPlanEvent = computed(() => isEmbedded.value && canEditSchedules.value && [2, 3].includes(planningEvent.value?.status ?? 0))
 const selectedPlanningProject = computed(() => planningProjects.value.find(project => project.id === applied.value.sportItemId))
 const selectedActiveProject = computed(() => selectedPlanningProject.value?.status === 1)
@@ -547,14 +548,10 @@ const queryParams = reactive({
 })
 
 function filterDisplayRows(rows: ScheduleRow[]) {
-  let list = rows
-  if (!isEmbedded.value && onlyMine.value && userStore.isProjectResponsible) {
-    list = list.filter(row => userStore.managesProject(row.sportItemId))
-  }
   if (userStore.isStudent && onlyMyEnrolled.value) {
-    list = list.filter(row => enrolledProjectKeys.value.has(`${row.eventId}:${row.sportItemId}`))
+    return rows.filter(row => enrolledProjectKeys.value.has(`${row.eventId}:${row.sportItemId}`))
   }
-  return list
+  return rows
 }
 
 const displayRows = computed(() => filterDisplayRows(tableData.value))
@@ -570,7 +567,7 @@ const dayGroups = computed(() => {
 
 const emptyText = computed(() => {
   if (loadFailed.value) return '赛程加载失败，请重新查询'
-  if (onlyMine.value) return '当前筛选范围内暂无我负责项目的赛程'
+  if (applied.value.onlyMine) return '当前筛选范围内暂无我负责项目的赛程'
   if (onlyMyEnrolled.value) return '当前筛选范围内暂无我报名项目的赛程'
   if (selectedDay.value) return `${dayjs(selectedDay.value).format('M月D日')}没有符合条件的赛程`
   if (showingCalendarWeek.value) return '这周没有符合条件的赛程'
@@ -652,6 +649,7 @@ function readQuery(): ScheduleQuery {
     location: typeof query.location === 'string' ? query.location : '',
     dateRange: dates,
     legacyHistory,
+    onlyMine: query.onlyMine === '1' || query.onlyMine === 'true',
     current: queryId(query.current) || 1,
     size: size && pageSizes.includes(size) ? size : defaultSize,
     view
@@ -714,6 +712,7 @@ watch(applied, (state, previous) => {
   queryParams.eventId = state.eventId
   queryParams.sportItemId = state.sportItemId
   queryParams.location = state.location
+  onlyMine.value = state.onlyMine
   dateRange.value = state.dateRange
   if (!previous || eventChanged) {
     if (!eventOptions.value.length || (state.eventId && !eventOptions.value.some(event => event.id === state.eventId))) {
@@ -801,6 +800,7 @@ async function loadWeekSummary() {
       location: state.location || undefined,
       fromDate: calendarWeek.value[0],
       toDate: calendarWeek.value[1],
+      onlyMine: state.onlyMine || undefined,
       current: 1,
       size: 200
     })
@@ -824,6 +824,7 @@ async function loadData() {
       fromDate: state.dateRange?.[0],
       toDate: state.legacyHistory ? dayjs(todayDate).subtract(1, 'day').format('YYYY-MM-DD') : state.dateRange?.[1],
       latestFirst: state.legacyHistory || (!usesWorkspace.value && state.view === 'agenda' && !state.dateRange),
+      onlyMine: state.onlyMine || undefined,
       current: state.current,
       size: state.size
     })
@@ -856,6 +857,7 @@ function search() {
     location: queryParams.location.trim(),
     dateRange: dateRange.value,
     legacyHistory: false,
+    onlyMine: onlyMine.value,
     current: 1
   })
 }
@@ -874,6 +876,7 @@ function updateQuery(state: ScheduleQuery) {
       fromDate: state.dateRange?.[0],
       toDate: state.dateRange?.[1],
       period: state.legacyHistory ? 'history' : !state.dateRange && defaultDates(state.view, state.eventId) ? 'all' : undefined,
+      onlyMine: state.onlyMine ? '1' : undefined,
       current: state.current > 1 ? state.current : undefined,
       size: state.size === defaultSize ? undefined : state.size,
       view: state.view === defaultView ? undefined : state.view
@@ -961,17 +964,8 @@ function matchDialogTitle(row: ScheduleRow) {
 }
 
 function matchActionText(row: ScheduleRow) {
-  if (!userStore.isEventOrganizer) return row.status === 2 ? '录入比分' : '查看对阵'
+  if (!userStore.isEventOrganizer) return row.matchesPublished ? '去成绩管理录分' : '查看对阵'
   return row.matchesPublished || row.status !== 1 ? '查看对阵' : '编排对阵'
-}
-
-function canScoreHeat(row: ScheduleRow) {
-  return isOwnProject(row.sportItemId) && (row.status === 2 || row.status === 3)
-}
-
-function canStartSchedule(row: ScheduleRow) {
-  const status = planningEvent.value?.status ?? eventStatusMap.value.get(row.eventId)
-  return status === 3 && row.projectActive && row.published && (!row.matchRequired || row.matchesPublished)
 }
 
 function outsideEventDates(date: Date) {

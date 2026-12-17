@@ -267,7 +267,27 @@ public class StatisticsController {
             data.put("pendingRegistrations", mine.stream().filter(row -> "PENDING".equals(row.getStatus())).count());
         } else {
             data.put("totalRegistrations", registrationService.count(registrations));
-            data.put("pendingRegistrations", registrationService.count(registrations.eq(Registration::getStatus, 1)));
+            long pendingRegistrations;
+            if (SecurityUtils.isEventOrganizer()) {
+                pendingRegistrations = registrationService.count(new LambdaQueryWrapper<Registration>()
+                        .eq(Registration::getStatus, 1)
+                        .inSql(Registration::getEventId,
+                                "SELECT id FROM event WHERE participation_scope = 'OPEN' AND is_deleted = 0"));
+            } else if (SecurityUtils.isTeacher()) {
+                Long collegeId = SecurityUtils.getLoginUser().getCollegeId();
+                if (colleges.isResponsibleTeacher(SecurityUtils.getUserId(), collegeId, false)) {
+                    pendingRegistrations = registrationService.count(new LambdaQueryWrapper<Registration>()
+                            .eq(Registration::getStatus, 1)
+                            .eq(Registration::getCollegeId, collegeId)
+                            .inSql(Registration::getEventId,
+                                    "SELECT id FROM event WHERE participation_scope = 'COLLEGE' AND is_deleted = 0"));
+                } else {
+                    pendingRegistrations = 0L;
+                }
+            } else {
+                pendingRegistrations = registrationService.count(registrations.eq(Registration::getStatus, 1));
+            }
+            data.put("pendingRegistrations", pendingRegistrations);
         }
 
         if (SecurityUtils.isStudent()) {

@@ -129,11 +129,16 @@
         <el-table-column prop="recorderName" label="记录人" width="100" />
         <el-table-column prop="recordTime" label="记录时间" width="160" />
         <el-table-column prop="id" label="编号" width="72" />
-        <el-table-column label="操作" :width="userStore.isCoach ? 155 : 96" fixed="right">
+        <el-table-column v-if="userStore.isProjectResponsible || userStore.isEventOrganizer" label="操作"
+          :width="userStore.isProjectResponsible ? 185 : 108" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="userStore.managesProject(row.sportItemId)" type="primary" link @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="userStore.managesProject(row.sportItemId) && canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
-            <el-button v-if="userStore.isEventOrganizer" type="danger" link @click="handleDelete(row)">删除</el-button>
+            <template v-if="userStore.managesProject(row.sportItemId)">
+              <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
+              <el-button v-if="!row.published" type="danger" link @click="handleDelete(row)">删除</el-button>
+              <el-button v-if="canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
+            </template>
+            <el-button v-else-if="userStore.isEventOrganizer && row.published" type="warning" link
+              @click="withdrawPublication(row)">撤回发布</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -214,10 +219,10 @@
                 <span v-if="row.winnerName">胜者：{{ row.winnerName }}</span>
               </div>
               <footer class="vs-footer">
-                <el-button v-if="row.status === 2 || row.status === 3" type="primary" link @click="openMatchScoreDialog(row)">
-                  {{ row.status === 2 ? '录入比分' : '修改比分' }}
+                <el-button v-if="canScoreMatch(row)" type="primary" link @click="openMatchScoreDialog(row)">
+                  {{ row.score1 != null && row.score2 != null ? '修改比分' : '录入比分' }}
                 </el-button>
-                <span v-else class="management-meta">待开赛</span>
+                <span v-else class="management-meta">{{ row.eventStatus === 2 ? '待赛事开赛' : '待发布对阵' }}</span>
               </footer>
             </article>
           </div>
@@ -689,15 +694,17 @@ function resetMatchScores() {
   searchMatchScores()
 }
 
+function canScoreMatch(row: any) {
+  return row.status !== 4 && row.matchesPublished !== false && (row.eventStatus === 3 || row.eventStatus === 4)
+}
+
 async function loadMatchScores() {
   matchLoading.value = true
   try {
-    const res = await get('/matches', matchQuery)
+    const res = await get('/matches', { ...matchQuery, onlyMine: true })
     if (res.code === 200) {
-      const managedIds = new Set(userStore.userInfo?.assignedProjectIds || [])
-      const records = (res.data.records || []).filter((r: any) => managedIds.has(r.sportItemId))
-      matchRows.value = records
-      matchTotal.value = res.data.total ?? records.length
+      matchRows.value = res.data.records || []
+      matchTotal.value = res.data.total ?? 0
     }
   } finally {
     matchLoading.value = false
@@ -948,11 +955,25 @@ async function changePublication(published: boolean) {
   }
 }
 
+async function withdrawPublication(row: any) {
+  const confirmed = await ElMessageBox.confirm(
+    `确定撤回「${row.sportItemName || '本项目'}」的成绩发布？撤回后学生端将显示“成绩未发布”。`,
+    '撤回项目成绩',
+    { type: 'warning' }
+  ).then(() => true, () => false)
+  if (!confirmed) return
+  await put('/results/publication', null, {
+    params: { eventId: row.eventId, sportItemId: row.sportItemId, published: false }
+  })
+  ElMessage.success('已撤回发布')
+  await loadData()
+}
+
 async function handleDelete(row: any) {
-  await ElMessageBox.confirm('确定要删除该成绩记录吗？', '提示', { type: 'warning' })
+  await ElMessageBox.confirm('确定要删除该未发布的成绩记录吗？', '提示', { type: 'warning' })
   await del(`/results/${row.id}`)
   ElMessage.success('删除成功')
-  loadData()
+  await Promise.all([loadData(), userStore.fetchUserInfo()])
 }
 
 function canSubmitRecord(row: { published: boolean; resultStatus: string; score: number; sportItemName: string; eventId: number }) {

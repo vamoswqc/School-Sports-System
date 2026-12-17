@@ -156,4 +156,34 @@ class RoleSeparationAuthorizationTest {
         assertEquals(403, ex.getCode());
         assertTrue(ex.getMessage().contains("平台系统公告"));
     }
+
+    @Test
+    void eventOrganizerCannotManageSystemScopedNews() {
+        NewsServiceImpl service = new NewsServiceImpl(eventService, sysUserService);
+        authenticate(2L, "EVENT_ADMIN", null);
+
+        News systemNews = new News();
+        systemNews.setTitle("系统维护通知");
+        systemNews.setType("NOTICE");
+        systemNews.setContent("测试内容");
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.saveNews(null, systemNews, true));
+        assertEquals(403, ex.getCode());
+        assertTrue(ex.getMessage().contains("赛事资讯"));
+    }
+
+    @Test
+    void plainTeacherCannotQueryOrExportRegistrations() {
+        RegistrationServiceImpl service = new RegistrationServiceImpl(
+                eventService, roster, eventAccess, sportItemService, jdbcTemplate, collegeQuota, sysUserService, colleges);
+        ReflectionTestUtils.setField(service, "baseMapper", registrationMapper);
+
+        authenticate(5L, "TEACHER", 1L);
+        when(colleges.isResponsibleTeacher(5L, 1L, false)).thenReturn(false);
+
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> service.pageRegistrations(1, 10, null, null, null)).getCode());
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> service.exportRegistrations(1L, null, null)).getCode());
+    }
 }

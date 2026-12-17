@@ -26,23 +26,36 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button :loading="loading" @click="loadRecords">刷新</el-button>
+          <el-button :icon="Refresh" :loading="loading" @click="loadRecords">刷新</el-button>
         </el-form-item>
       </el-form>
 
       <el-table :data="visibleRows" v-loading="loading" :empty-text="emptyText" :class="{ 'management-table': manage }">
-        <el-table-column label="项目 / 组别" min-width="150">
-          <template #default="{ row }">{{ kinds[row.recordKind] }} · {{ groups[row.genderLimit] }}</template>
-        </el-table-column>
-        <el-table-column label="纪录成绩" min-width="105">
-          <template #default="{ row }"><strong>{{ row.score ?? '—' }} {{ row.unit }}</strong></template>
-        </el-table-column>
-        <el-table-column prop="holder" label="保持者 / 队伍" min-width="150" />
-        <el-table-column prop="achievedOn" label="创纪录日期" width="125" />
-        <el-table-column label="来源赛事" min-width="190">
+        <el-table-column label="项目 / 组别" min-width="170">
           <template #default="{ row }">
-            <div>{{ row.eventName }}</div>
-            <el-tag v-if="row.demo" size="small" type="warning" effect="plain">参考成绩</el-tag>
+            <div class="record-item-cell">
+              <strong class="record-kind">{{ kinds[row.recordKind] }}</strong>
+              <el-tag size="small" effect="plain" type="info">{{ groups[row.genderLimit] }}</el-tag>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="纪录成绩" min-width="125">
+          <template #default="{ row }">
+            <div v-if="row.score != null" class="record-score">
+              <strong>{{ row.score }}</strong>
+              <span v-if="row.unit">{{ row.unit }}</span>
+            </div>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="holder" label="保持者 / 队伍" min-width="140" />
+        <el-table-column prop="achievedOn" label="创纪录日期" width="125" />
+        <el-table-column label="来源赛事" min-width="200">
+          <template #default="{ row }">
+            <div class="record-event-cell">
+              <span>{{ row.eventName }}</span>
+              <el-tag v-if="row.demo" size="small" type="warning" effect="plain">参考成绩</el-tag>
+            </div>
           </template>
         </el-table-column>
         <el-table-column v-if="manage" label="状态" width="110">
@@ -72,6 +85,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElCard, ElMessage, ElMessageBox } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
 import { useUserStore } from '@/stores/user'
@@ -179,5 +193,36 @@ async function review(row: RecordRow, approved: boolean) {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+}
+
+.record-item-cell,
+.record-event-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.record-kind {
+  color: #243b48;
+  font-weight: 600;
+}
+
+.record-score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-score strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #926622;
+}
+
+.record-score span {
+  font-size: 12px;
+  color: #7c8c95;
 }
 </style>

@@ -84,8 +84,8 @@ class StaffWorkspaceAuthorizationTest {
     @ParameterizedTest @ValueSource(strings = {"ADMIN", "EVENT_ADMIN", "TEACHER"})
     void staffCanReadMatchesWorkspace(String role) {
         login(role);
-        context.getBean(SportMatchController.class).pageMatches(1, 10, null, null, null, null, null);
-        verify(matches).pageMatches(1, 10, null, null, null, null, null);
+        context.getBean(SportMatchController.class).pageMatches(1, 10, null, null, null, null, null, false);
+        verify(matches).pageMatches(1, 10, null, null, null, null, null, false);
     }
     @ParameterizedTest @ValueSource(strings = {"ADMIN", "TEACHER", "STUDENT"})
     void onlyEventOrganizerMayReachMatchImporterAndAutoSchedule(String role) {
@@ -114,22 +114,36 @@ class StaffWorkspaceAuthorizationTest {
         context.getBean(ScheduleController.class).saveParticipantScores(10L, scoreList);
         verify(participantService).saveBatchScores(10L, scoreList);
     }
-    @Test void onlyProjectOwnerTeacherCanPublishAndImportResults() {
+    @Test void onlyProjectOwnerTeacherCanPublishAndDeleteAndOrganizerCanWithdraw() {
         login("TEACHER");
         context.getBean(CompetitionResultController.class).changeProjectPublication(1L, 2L, true);
         verify(results).changeProjectPublication(1L, 2L, true);
         context.getBean(CompetitionResultController.class).changePublication(9L, false);
         verify(results).changePublication(9L, false);
+        context.getBean(CompetitionResultController.class).deleteResult(9L);
+        verify(results).deleteResult(9L);
         MockMultipartFile file = new MockMultipartFile("file", new byte[0]);
         context.getBean(CompetitionResultController.class).importResults(file, 1L, 2L);
         verify(results).importResults(1L, 2L, file);
 
-        for (String role : new String[]{"EVENT_ADMIN", "ADMIN", "STUDENT"}) {
+        login("EVENT_ADMIN");
+        context.getBean(CompetitionResultController.class).changeProjectPublication(1L, 2L, false);
+        verify(results).changeProjectPublication(1L, 2L, false);
+        context.getBean(CompetitionResultController.class).changePublication(9L, false);
+        verify(results, times(2)).changePublication(9L, false);
+        assertThrows(AccessDeniedException.class,
+                () -> context.getBean(CompetitionResultController.class).deleteResult(9L));
+        assertThrows(AccessDeniedException.class,
+                () -> context.getBean(CompetitionResultController.class).importResults(file, 1L, 2L));
+
+        for (String role : new String[]{"ADMIN", "STUDENT"}) {
             login(role);
             assertThrows(AccessDeniedException.class,
                     () -> context.getBean(CompetitionResultController.class).changeProjectPublication(1L, 2L, true));
             assertThrows(AccessDeniedException.class,
                     () -> context.getBean(CompetitionResultController.class).changePublication(9L, true));
+            assertThrows(AccessDeniedException.class,
+                    () -> context.getBean(CompetitionResultController.class).deleteResult(9L));
             assertThrows(AccessDeniedException.class,
                     () -> context.getBean(CompetitionResultController.class).importResults(file, 1L, 2L));
         }
@@ -138,6 +152,6 @@ class StaffWorkspaceAuthorizationTest {
         login("STUDENT");
         assertThrows(AccessDeniedException.class, () -> context.getBean(UserController.class).pageUsers(new UserQueryDTO()));
         assertThrows(AccessDeniedException.class, () -> context.getBean(SportMatchController.class)
-                .pageMatches(1, 10, null, null, null, null, null));
+                .pageMatches(1, 10, null, null, null, null, null, false));
     }
 }

@@ -82,6 +82,14 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
             }
         }
         eventAccess.restrict(wrapper, Schedule::getEventId);
+        if (query.isOnlyMine() && SecurityUtils.isTeacher()) {
+            List<Long> owned = projectCoaches.assignedProjectIds(SecurityUtils.getUserId());
+            if (owned.isEmpty()) {
+                wrapper.eq(Schedule::getId, -1L);
+            } else {
+                wrapper.in(Schedule::getSportItemId, owned);
+            }
+        }
         if (SecurityUtils.isStudent()) {
             wrapper.ne(Schedule::getStatus, STATUS_CANCELLED)
                     .apply("(schedule.published=1 OR schedule.status IN (2,3))")
@@ -233,6 +241,18 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
                 throw new BusinessException("已开始或已结束的赛程不能撤回发布");
             }
             List<Long> ids = targets.stream().map(Schedule::getId).toList();
+            String idPlaceholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+            Long scoredMatches = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sport_match WHERE is_deleted=0 AND status<>4 AND (score1 IS NOT NULL OR score2 IS NOT NULL) AND schedule_id IN ("
+                            + idPlaceholders + ")",
+                    Long.class, ids.toArray());
+            Long scoredHeats = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM schedule_participant WHERE (score IS NOT NULL OR result_status<>'NORMAL') AND schedule_id IN ("
+                            + idPlaceholders + ")",
+                    Long.class, ids.toArray());
+            if ((scoredMatches != null && scoredMatches > 0) || (scoredHeats != null && scoredHeats > 0)) {
+                throw new BusinessException("已录入成绩或比分的赛程不能撤回发布");
+            }
             this.update(new LambdaUpdateWrapper<Schedule>().in(Schedule::getId, ids)
                     .set(Schedule::getPublished, false)
                     .set(Schedule::getMatchesPublished, false));
