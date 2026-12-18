@@ -1,59 +1,70 @@
 <template>
-  <div class="page-container">
-    <el-card shadow="never">
-      <!-- 顶部筛选栏与操作 -->
-      <div class="news-toolbar">
-        <div class="news-type-pills" role="group" aria-label="按资讯分类筛选">
-          <button v-for="opt in typeFilters" :key="opt.value" type="button"
-            class="news-type-pill" :aria-pressed="queryParams.type === opt.value"
-            @click="selectNewsType(opt.value)">
-            {{ opt.label }}
-          </button>
-        </div>
-        <div class="news-toolbar-right">
-          <el-input v-model="queryParams.title" placeholder="搜索资讯标题" clearable style="width: 210px"
-            @keyup.enter="searchNews" @clear="searchNews" />
-          <el-select v-if="userStore.isStaff" v-model="queryParams.status" placeholder="全部状态" clearable style="width: 120px"
-            @change="searchNews">
+  <div class="page-container catalog-page">
+    <header class="catalog-heading">
+      <div class="catalog-heading-main">
+        <span class="catalog-heading-icon" aria-hidden="true"><el-icon><Bell /></el-icon></span>
+        <h1>资讯公告</h1>
+      </div>
+      <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="handleAdd">
+        {{ userStore.isSystemAdmin ? '新增系统公告' : '新增赛事资讯' }}
+      </el-button>
+    </header>
+
+    <section class="news-directory" aria-label="资讯列表">
+      <div class="catalog-toolbar news-toolbar">
+        <form class="news-search" aria-label="搜索资讯" @submit.prevent="searchNews">
+          <el-input v-model="queryParams.title" class="news-title-input" aria-label="资讯标题"
+            :prefix-icon="Search" placeholder="搜索资讯标题" clearable @clear="searchNews" />
+          <el-select v-if="userStore.isStaff" v-model="queryParams.status" class="news-status-select"
+            aria-label="发布状态" placeholder="全部发布状态" clearable @change="searchNews">
             <el-option label="草稿" :value="0" />
             <el-option label="已发布" :value="1" />
             <el-option label="已下架" :value="2" />
           </el-select>
-          <el-button type="primary" @click="searchNews">查询</el-button>
-          <el-radio-group v-model="viewMode" size="small" aria-label="视图切换">
-            <el-radio-button value="cards">资讯卡片</el-radio-button>
-            <el-radio-button value="table">列表</el-radio-button>
-          </el-radio-group>
-          <el-button v-if="isAdmin" type="primary" @click="handleAdd">
-            <el-icon><Plus /></el-icon>{{ userStore.isSystemAdmin ? '新增系统公告' : '新增赛事资讯' }}
-          </el-button>
+          <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
+        </form>
+        <el-radio-group v-model="viewMode" class="news-view-toggle" aria-label="资讯视图">
+          <el-radio-button value="cards"><el-icon aria-hidden="true"><Grid /></el-icon>卡片</el-radio-button>
+          <el-radio-button value="table"><el-icon aria-hidden="true"><List /></el-icon>列表</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div class="catalog-results">
+        <div class="catalog-tabs" role="group" aria-label="按资讯分类筛选">
+          <button v-for="opt in typeFilters" :key="opt.value" type="button"
+            class="catalog-tab" :aria-pressed="queryParams.type === opt.value"
+            @click="selectNewsType(opt.value)">
+            {{ opt.label }}
+          </button>
         </div>
+        <span class="catalog-count" aria-live="polite">{{ loading ? '加载中' : '共 ' + total + ' 条资讯' }}</span>
       </div>
 
       <!-- 资讯卡片流 -->
       <div v-if="viewMode === 'cards'" v-loading="loading" class="news-card-stage">
-        <div v-if="tableData.length" class="news-card-grid">
-          <article v-for="row in tableData" :key="row.id" class="news-card"
-            :class="[`is-${(row.type || 'NEWS').toLowerCase()}`, { 'is-pinned': row.isTop === 1 }]"
+        <div v-if="tableData.length" class="catalog-grid">
+          <article v-for="row in tableData" :key="row.id" class="catalog-card news-card"
+            :class="`news-card--${(row.type || 'NEWS').toLowerCase()}`"
             @click="handleView(row)">
             <header class="news-card-head">
               <div class="news-card-tags">
-                <el-tag size="small" :type="getTypeTagType(row.type)" effect="light">{{ row.typeName }}</el-tag>
-                <el-tag v-if="row.isTop === 1" size="small" type="danger" effect="plain">置顶</el-tag>
+                <span class="news-category"><el-icon aria-hidden="true"><component :is="newsTypeIcons[row.type] || Document" /></el-icon>{{ row.typeName }}</span>
+                <span v-if="row.isTop === 1" class="news-pinned"><el-icon aria-hidden="true"><Top /></el-icon>置顶</span>
                 <el-tag v-if="userStore.isStaff && row.status !== 1" size="small" :type="getStatusType(row.status)" effect="plain">
                   {{ row.statusName }}
                 </el-tag>
               </div>
-              <span class="news-card-date">{{ (row.publishTime || row.createTime || '').slice(0, 10) || '未发布' }}</span>
+              <time class="news-card-date" :datetime="(row.publishTime || row.createTime || '').slice(0, 10) || undefined">
+                {{ (row.publishTime || row.createTime || '').slice(0, 10) || '未发布' }}
+              </time>
             </header>
 
-            <h3 class="news-card-title">{{ row.title }}</h3>
+            <h2 class="news-card-title"><button type="button" @click.stop="handleView(row)">{{ row.title }}</button></h2>
             <p class="news-card-excerpt">{{ excerptOf(row.content) }}</p>
 
-            <footer class="news-card-foot" @click.stop>
+            <footer class="catalog-footer news-card-foot" @click.stop>
               <div class="news-card-meta">
                 <span>{{ row.authorName || '体育部' }}</span>
-                <span>· 浏览 {{ row.viewCount ?? 0 }}</span>
+                <span class="news-card-views"><el-icon aria-hidden="true"><View /></el-icon>浏览 {{ row.viewCount ?? 0 }}</span>
               </div>
               <div class="news-card-ops">
                 <template v-if="isAdmin && canManageNews(row)">
@@ -62,12 +73,16 @@
                   <el-button v-if="row.status === 1" type="warning" link size="small" @click="handleOffline(row)">下架</el-button>
                   <el-button type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
                 </template>
-                <el-button type="primary" link size="small" @click="handleView(row)">阅读全文 →</el-button>
+                <button type="button" class="news-read-link" @click="handleView(row)">
+                  阅读全文 <el-icon aria-hidden="true"><ArrowRight /></el-icon>
+                </button>
               </div>
             </footer>
           </article>
         </div>
-        <el-empty v-else-if="!loading" description="暂无资讯公告" />
+        <el-empty v-else-if="!loading" :image-size="80" description="暂无符合条件的资讯">
+          <el-button v-if="queryParams.title || queryParams.type || queryParams.status != null" @click="resetQuery">清除筛选</el-button>
+        </el-empty>
       </div>
 
       <!-- 数据表格 -->
@@ -75,7 +90,7 @@
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column prop="title" label="标题" min-width="200">
           <template #default="{ row }">
-            <el-link type="primary" @click="handleView(row)">{{ row.title }}</el-link>
+            <button class="news-table-title" type="button" @click="handleView(row)">{{ row.title }}</button>
           </template>
         </el-table-column>
         <el-table-column prop="typeName" label="类型" width="100">
@@ -106,16 +121,18 @@
 
       <!-- 分页 -->
       <el-pagination
-        class="mt-20"
+        v-if="total > 0"
+        class="catalog-pagination"
         v-model:current-page="queryParams.current"
         v-model:page-size="queryParams.size"
         :page-sizes="[10, 20, 50, 100]"
         :total="total"
-        layout="total, sizes, prev, pager, next, jumper"
+        :pager-count="5"
+        layout="sizes, prev, pager, next, jumper"
         @size-change="loadData"
         @current-change="loadData"
       />
-    </el-card>
+    </section>
 
     <!-- 新增/编辑弹窗 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="min(800px, calc(100vw - 24px))" destroy-on-close>
@@ -176,7 +193,6 @@
           <span v-if="currentNews.publishTime">发布时间：{{ currentNews.publishTime }}</span>
           <span>浏览量：{{ currentNews.viewCount ?? 0 }}</span>
         </div>
-        <el-divider />
         <NewsBody :content="currentNews.content" />
       </article>
     </el-drawer>
@@ -187,6 +203,7 @@
 import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import NewsBody from './NewsBody.vue'
+import { ArrowRight, Bell, Document, Grid, List, Microphone, Plus, Search, Top, View } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
@@ -208,6 +225,11 @@ const tableData = ref<any[]>([])
 const total = ref(0)
 const eventOptions = ref<any[]>([])
 const viewMode = ref<'cards' | 'table'>('cards')
+const newsTypeIcons: Record<string, typeof Document> = {
+  ANNOUNCEMENT: Microphone,
+  NEWS: Document,
+  NOTICE: Bell
+}
 const typeFilters = [
   { label: '全部资讯', value: '' },
   { label: '公告', value: 'ANNOUNCEMENT' },
@@ -414,155 +436,148 @@ async function handleDelete(row: any) {
 </script>
 
 <style scoped>
+.news-directory {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
 .news-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: #f7fafa;
-  border: 1px solid #e4eeee;
+  gap: 10px 16px;
 }
 
-.news-type-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.news-type-pill {
-  padding: 6px 14px;
-  border-radius: 99px;
-  border: 1px solid #dbe7e7;
-  background: #fff;
-  color: #5b727a;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: border-color .15s, background-color .15s, color .15s;
-}
-
-.news-type-pill:hover {
-  border-color: #96cbc0;
-  color: #168578;
-}
-
-.news-type-pill[aria-pressed='true'] {
-  border-color: #168578;
-  background: #e9f5f2;
-  color: #168578;
-  font-weight: 600;
-}
-
-.news-toolbar-right {
+.news-search {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  flex: 1 1 440px;
+  min-width: 0;
   gap: 10px;
 }
 
-.news-card-stage {
-  min-height: 120px;
-}
-
-.news-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 14px;
-}
-
-.news-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 18px;
-  border: 1px solid #e3eded;
-  border-left: 4px solid #168578;
-  border-radius: 12px;
-  background: #fff;
-  cursor: pointer;
-  transition: transform .16s, border-color .16s, box-shadow .16s;
-}
-
-.news-card.is-news {
-  border-left-color: #4f88b8;
-}
-
-.news-card.is-notice {
-  border-left-color: #c98f32;
-}
-
-.news-card:hover {
-  transform: translateY(-2px);
-  border-color: #9ecfc2;
-  box-shadow: 0 8px 22px rgb(20 68 62 / 7%);
-}
-
-.news-card-head {
-  display: flex;
+.news-title-input { flex: 1 1 200px; min-width: 140px; max-width: 380px; }
+.news-status-select { flex: 0 1 142px; min-width: 122px; }
+.news-view-toggle { flex: none; }
+.news-view-toggle :deep(.el-radio-button__inner) {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.news-card-tags {
-  display: flex;
-  align-items: center;
+  justify-content: center;
+  min-height: 36px;
   gap: 6px;
 }
 
-.news-card-date {
-  font-size: 12px;
-  color: #889ca4;
+.news-card-stage {
+  min-height: 80px;
 }
+
+.news-card {
+  --news-category-ink: #185d53;
+  --news-category-surface: #e4f2ec;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.news-card--news {
+  --news-category-ink: #2d587b;
+  --news-category-surface: #e8f0f8;
+}
+
+.news-card--notice {
+  --news-category-ink: #805001;
+  --news-category-surface: #faf0dc;
+}
+
+.news-card-head, .news-card-tags, .news-card-meta, .news-card-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 9px;
+}
+
+.news-card-head { justify-content: space-between; }
+.news-card-meta, .news-card-date { color: var(--catalog-muted); font-size: 12px; }
+.news-card-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.news-card-ops .el-button + .el-button { margin-left: 0; }
+
+.news-category, .news-pinned, .news-card-views {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.news-category {
+  border-radius: 5px;
+  padding: 4px 7px;
+  color: var(--news-category-ink);
+  background: var(--news-category-surface);
+  font-size: 12px;
+  font-weight: 600;
+}
+.news-pinned { color: #7c4d19; font-size: 12px; }
 
 .news-card-title {
   margin: 0;
-  font-size: 16px;
-  line-height: 1.45;
-  color: #243b48;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.news-card-title button, .news-table-title {
+  display: inline;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--catalog-ink);
+  font: inherit;
   font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.news-card-title button:hover, .news-table-title:hover {
+  color: var(--catalog-accent);
+  text-decoration: underline;
 }
 
 .news-card-excerpt {
   margin: 0;
   font-size: 13px;
-  line-height: 1.65;
-  color: #6b818a;
+  line-height: 1.7;
+  color: var(--catalog-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.news-card-foot {
-  display: flex;
+.news-read-link {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid #edf3f3;
-}
-
-.news-card-meta {
-  font-size: 12px;
-  color: #7c929a;
-  display: flex;
   gap: 4px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: #eaf4ef;
+  color: var(--catalog-accent);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
 }
 
-.news-card-ops {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+.news-read-link:hover { background: #dceee6; }
 
 .news-detail {
-  padding: 4px 6px 20px;
+  padding: 4px 4px 20px;
+  overflow-wrap: anywhere;
 }
 
 .news-detail-tags {
@@ -573,23 +588,29 @@ async function handleDelete(row: any) {
 
 .news-detail-title {
   margin: 0 0 10px;
-  font-size: 21px;
+  font-size: 23px;
   line-height: 1.4;
   color: #243b48;
 }
 
 .news-meta {
-  color: #7d929b;
+  color: #546a73;
   font-size: 13px;
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 8px 16px;
+  padding: 11px 0;
+  margin: 0 0 16px;
+  border-bottom: 1px solid #dce7e6;
 }
 
-.news-content {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.8;
-  font-size: 15px;
+@container (max-width: 470px) {
+  .news-card { padding: 12px; }
+  .news-card-title { font-size: 16px; }
+}
+
+@media (max-width: 540px) {
+  .news-title-input { flex-basis: 100%; max-width: none; }
+  .news-view-toggle { margin-left: auto; }
 }
 </style>

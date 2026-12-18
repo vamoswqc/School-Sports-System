@@ -228,11 +228,6 @@ const pageTitle = computed(() => {
   return String(displayTitle(currentRoute.value.meta, currentRoute.value.name) || '')
 })
 const pageDescription = computed(() => ({
-  News: userStore.isSystemAdmin
-    ? '发布和维护全平台系统公告，及时同步校园体育运行通知。'
-    : userStore.isEventOrganizer
-      ? '发布赛事动态与比赛通知，让校园体育信息及时传达。'
-      : '了解赛事动态，及时获取校园体育新闻与通知。',
   Registrations: userStore.isEventOrganizer
     ? (organizerRegistrationView.value === 'public'
       ? '浏览各赛事已确认的正式参赛名单。'
