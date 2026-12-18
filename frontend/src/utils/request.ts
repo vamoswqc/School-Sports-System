@@ -64,12 +64,17 @@ service.interceptors.response.use(
     if (error.response) {
       const status = error.response.status
       switch (status) {
-        case 401:
-          ElMessage.error('登录已过期，请重新登录')
+        case 401: {
           const userStore = useUserStore()
+          const onLoginPage = router.currentRoute.value.path === '/login'
+          const hadToken = !!userStore.token
           userStore.logout()
-          router.push('/login')
+          if (!onLoginPage && hadToken) {
+            ElMessage.error('登录已过期，请重新登录')
+            router.push('/login')
+          }
           break
+        }
         case 403:
           ElMessage.error(error.response.data?.message || '没有权限访问')
           break
@@ -77,11 +82,16 @@ service.interceptors.response.use(
           ElMessage.error('请求的资源不存在')
           break
         case 500:
-          ElMessage.error('服务器内部错误')
+          ElMessage.error(error.response.data?.message || '服务器内部错误')
+          break
+        case 503:
+          ElMessage.error(error.response.data?.message || '服务暂时不可用，请检查数据库或后端服务')
           break
         default:
           ElMessage.error(error.response.data?.message || '请求失败')
       }
+    } else if (error.code === 'ECONNABORTED') {
+      ElMessage.error('请求超时，请检查后端或数据库服务状态')
     } else {
       ElMessage.error('网络连接失败，请检查网络')
     }

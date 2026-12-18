@@ -59,8 +59,9 @@ public class SportMatchController {
             @RequestParam(required = false) Long sportItemId,
             @RequestParam(required = false) Long scheduleId,
             @RequestParam(required = false) Integer roundNo,
-            @RequestParam(required = false) Integer status) {
-        return Result.success(sportMatchService.pageMatches(current, size, eventId, sportItemId, scheduleId, roundNo, status));
+            @RequestParam(required = false) Integer status,
+            @RequestParam(defaultValue = "false") boolean onlyMine) {
+        return Result.success(sportMatchService.pageMatches(current, size, eventId, sportItemId, scheduleId, roundNo, status, onlyMine));
     }
 
     @GetMapping("/planning")
@@ -73,7 +74,7 @@ public class SportMatchController {
     }
 
     @PutMapping("/publication")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> changePublication(@RequestParam Long eventId, @RequestParam Long sportItemId,
                                           @RequestParam int roundNo, @RequestParam boolean published) {
         sportMatchService.changePublication(eventId, sportItemId, roundNo, published);
@@ -94,20 +95,20 @@ public class SportMatchController {
 
     @Operation(summary = "新增对阵")
     @PostMapping
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Long> create(@Valid @RequestBody SportMatch match) {
         sportMatchService.saveMatch(match);
         return Result.success(match.getId());
     }
 
     @PostMapping("/generate")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Integer> generate(@RequestParam Long scheduleId) {
         return Result.success(sportMatchService.generateMatches(scheduleId));
     }
 
     @GetMapping("/import-template")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public void importTemplate(@RequestParam Long scheduleId, jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
         var rows = sportMatchService.importTemplate(scheduleId);
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -117,22 +118,22 @@ public class SportMatchController {
     }
 
     @PostMapping("/import/preview")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<java.util.List<SportMatchService.ImportPair>> previewImport(@RequestParam Long scheduleId,
             @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
         return Result.success(sportMatchService.previewImport(scheduleId, file));
     }
 
     @PostMapping("/import")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Integer> importMatches(@RequestParam Long scheduleId,
             @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
         return Result.success(sportMatchService.importMatches(scheduleId, file));
     }
 
-    @Operation(summary = "修改对阵")
+    @Operation(summary = "修改对阵与录分")
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody SportMatch match) {
         match.setId(id);
         sportMatchService.updateMatch(match);
@@ -141,7 +142,7 @@ public class SportMatchController {
 
     @Operation(summary = "删除对阵")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> delete(@PathVariable Long id) {
         sportMatchService.deleteMatch(id);
         return Result.success();

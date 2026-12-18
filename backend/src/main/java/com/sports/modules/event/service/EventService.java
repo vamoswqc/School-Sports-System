@@ -75,6 +75,10 @@ public interface EventService extends IService<Event> {
 
     void finishEvent(Long id);
 
+    void closeRegistration(Long id);
+
+    Long cloneEvent(Long id);
+
     void batchChangeStatus(List<Long> ids, String action);
 
     /**

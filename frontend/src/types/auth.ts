@@ -19,6 +19,21 @@ export interface RegisterDTO {
   gender?: string
 }
 
+export interface AssignedProject {
+  id: number
+  eventId: number
+  eventName: string
+  name: string
+  scoreType: string
+  scoreUnit?: string
+  participationMode?: string
+  competitionFormat?: string
+  eventStatus: number
+  approvedCount: number
+  resultCount: number
+  publishedCount: number
+}
+
 // 登录响应
 export interface LoginVO {
   token: string
@@ -32,8 +47,12 @@ export interface LoginVO {
   avatar?: string
   collegeId?: number
   assignedProjectIds?: number[]
+  assignedProjects?: AssignedProject[]
+  historicalProjects?: AssignedProject[]
   collegeResponsible?: boolean
+  hasCollegeReviewAccess?: boolean
   projectResponsible?: boolean
+  hasResultManagementAccess?: boolean
   assignedProjectCount?: number
   studentNo?: string
   college?: string

@@ -26,12 +26,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/dashboard/index.vue'),
         meta: { title: '首页', icon: 'HomeFilled' }
       },
-      // 赛事管理
+      // 赛事中心
       {
         path: 'events',
         name: 'Events',
         component: () => import('@/views/event/list.vue'),
-        meta: { title: '赛事管理', adminTitle: '赛事总览', viewerTitle: '赛事查看', studentTitle: '赛事浏览', icon: 'Trophy' }
+        meta: { title: '赛事中心', icon: 'Trophy' }
       },
       {
         path: 'events/:id',
@@ -39,46 +39,46 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/event/detail.vue'),
         meta: { title: '赛事详情', hidden: true, activeMenu: 'events' }
       },
-      // 运动项目
+      // 运动项目（收归至单赛事工作台，保留直接路由兼容）
       {
         path: 'sport-items',
         name: 'SportItems',
         component: () => import('@/views/sportitem/list.vue'),
-        meta: { title: '赛事项目安排', icon: 'List', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '赛事项目安排', hidden: true, activeMenu: 'events', roles: ['EVENT_ADMIN'] }
       },
-      // 报名管理
+      // 报名中心
       {
         path: 'registrations',
         name: 'Registrations',
         component: () => import('@/views/registration/list.vue'),
-        meta: { title: '报名管理', coachTitle: '本院报名审核', icon: 'Document', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'], collegeReview: true }
+        meta: { title: '报名中心', icon: 'Document', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT'], sidebarRoles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
       },
       {
         path: 'my-registrations',
         name: 'MyRegistrations',
         component: () => import('@/views/registration/my.vue'),
-        meta: { title: '我的报名', icon: 'Tickets', roles: ['STUDENT'] }
+        meta: { title: '我的报名', icon: 'Document', roles: ['STUDENT'] }
       },
-      // 赛程管理
+      // 赛程中心
       {
         path: 'schedules',
         name: 'Schedules',
         component: () => import('@/views/schedule/list.vue'),
-        meta: { title: '赛程安排', viewerTitle: '赛程查看', icon: 'Calendar', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT'] }
+        meta: { title: '赛程中心', icon: 'Calendar', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT'] }
       },
-      // 对阵管理（对抗项目）
+      // 对阵管理（收归至单赛事工作台，保留直接路由兼容）
       {
         path: 'matches',
         name: 'Matches',
         component: () => import('@/views/match/list.vue'),
-        meta: { title: '对阵管理', organizerTitle: '对阵进度', icon: 'Flag', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'], projectReferee: true }
+        meta: { title: '对阵编排', hidden: true, activeMenu: 'events', roles: ['EVENT_ADMIN'] }
       },
-      // 成绩管理
+      // 成绩中心（教师侧统一入口：公示成绩/校纪录，项目负责人额外展示负责项目成绩管理）
       {
         path: 'results',
         name: 'Results',
-        component: () => import('@/views/result/list.vue'),
-        meta: { title: '成绩管理', organizerTitle: '成绩公示', icon: 'Medal', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        component: () => import('@/views/result/center.vue'),
+        meta: { title: '成绩管理', organizerTitle: '成绩总览', coachTitle: '成绩中心', icon: 'Medal', roles: ['EVENT_ADMIN', 'TEACHER'] }
       },
       {
         path: 'results/school-records',
@@ -91,7 +91,7 @@ const routes: RouteRecordRaw[] = [
         path: 'result-query',
         name: 'StudentResults',
         component: () => import('@/views/result/query.vue'),
-        meta: { title: '成绩查询', icon: 'DataLine', roles: ['STUDENT'] }
+        meta: { title: '成绩中心', viewerTitle: '成绩中心', organizerTitle: '全校公示成绩', adminTitle: '成绩中心', icon: 'Medal', roles: ['STUDENT', 'TEACHER', 'EVENT_ADMIN', 'ADMIN'], sidebarRoles: ['STUDENT', 'ADMIN'] }
       },
       {
         path: 'my-results',
@@ -103,26 +103,26 @@ const routes: RouteRecordRaw[] = [
         redirect: to => ({ name: 'StudentResults', query: { ...to.query, tab: 'published' } }),
         meta: { hidden: true }
       },
-      // 新闻公告
+      // 资讯公告
       {
         path: 'news',
         name: 'News',
         component: () => import('@/views/news/list.vue'),
-        meta: { title: '新闻公告', adminTitle: '系统公告', organizerTitle: '赛事资讯', icon: 'Bell' }
+        meta: { title: '资讯公告', icon: 'Bell' }
       },
-      // 用户管理
-      {
-        path: 'users',
-        name: 'Users',
-        component: () => import('@/views/user/list.vue'),
-        meta: { title: '用户管理', icon: 'User', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
-      },
-      // 统计分析
+      // 数据分析
       {
         path: 'statistics',
         name: 'Statistics',
         component: () => import('@/views/statistics/index.vue'),
-        meta: { title: '统计分析', icon: 'DataAnalysis', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '数据分析', icon: 'DataAnalysis', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT'] }
+      },
+      // 用户管理（仅系统管理员）
+      {
+        path: 'users',
+        name: 'Users',
+        component: () => import('@/views/user/list.vue'),
+        meta: { title: '用户管理', icon: 'User', roles: ['ADMIN'] }
       },
       // 个人中心
       {
@@ -175,7 +175,87 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
-  // 所有工作人员使用同一导航；服务端与页面按职责控制修改。
+  if (to.name === 'Registrations') {
+    const view = String(to.query.view || '').toLowerCase()
+    if (userStore.isStudent || userStore.isSystemAdmin) {
+      if (view !== 'public') {
+        next({ name: 'Registrations', query: { ...to.query, view: 'public' }, replace: true })
+        return
+      }
+    } else if (userStore.isCoach) {
+      if (view === 'college' && !userStore.canAccessCollegeReview) {
+        ElMessage.warning('仅学院负责人及有历史审核记录的教师可查看此页面，已为你切换至参赛名单公示')
+        next({ name: 'Registrations', query: { view: 'public' }, replace: true })
+        return
+      }
+      if (view === 'project' && !userStore.canAccessResultManagement) {
+        next({ name: 'Registrations', query: { view: 'public' }, replace: true })
+        return
+      }
+    }
+  }
+
+  if (to.name === 'StudentResults' && userStore.isCoach) {
+    next({
+      name: 'Results',
+      query: { ...to.query, tab: to.query.tab === 'records' ? 'records' : 'published' },
+      replace: true
+    })
+    return
+  }
+
+  const metaTitle = (() => {
+    const meta = to.meta
+    if (to.name === 'Registrations') {
+      const view = String(to.query.view || '').toLowerCase()
+      if (userStore.isStudent || userStore.isSystemAdmin || view === 'public') return '参赛名单公示'
+      if (userStore.isEventOrganizer) return '全校报名审核'
+      if (userStore.isCoach) {
+        const collegeLabel = userStore.isCollegeResponsible ? '本院报名审核' : '学院审核记录'
+        if (view === 'college' && userStore.canAccessCollegeReview) return collegeLabel
+        if (view === 'project' && userStore.canAccessResultManagement) return '负责项目报名'
+        if (userStore.canAccessCollegeReview) return collegeLabel
+        if (userStore.canAccessResultManagement) return '负责项目报名'
+        return '参赛名单公示'
+      }
+    }
+    if (to.name === 'Schedules') {
+      return '赛程中心'
+    }
+    if (to.name === 'Events') {
+      return '赛事中心'
+    }
+    if (to.name === 'News') {
+      return '资讯公告'
+    }
+    if (to.name === 'Statistics') {
+      return '数据分析'
+    }
+    if (to.name === 'StudentResults') {
+      const tab = String(to.query.tab || '').toLowerCase()
+      if (userStore.isStudent) {
+        if (tab === 'published') return '全校公示成绩'
+        if (tab === 'records') return '校纪录'
+        return '我的成绩'
+      }
+      if (tab === 'records') return '校纪录'
+      return '全校公示成绩'
+    }
+    if (to.name === 'Results' && userStore.isCoach) {
+      const tab = String(to.query.tab || '').toLowerCase()
+      if (tab === 'published') return '全校公示成绩'
+      if (tab === 'records') return '校纪录'
+      if (userStore.canAccessResultManagement) return '负责项目成绩'
+      return '全校公示成绩'
+    }
+    if (userStore.isSystemAdmin && meta.adminTitle) return String(meta.adminTitle)
+    if (userStore.isEventOrganizer && meta.organizerTitle) return String(meta.organizerTitle)
+    if (userStore.isCoach && meta.coachTitle) return String(meta.coachTitle)
+    if (userStore.isStudent && meta.studentTitle) return String(meta.studentTitle)
+    if (userStore.isCoach && meta.viewerTitle) return String(meta.viewerTitle)
+    return String(meta.title || '校园体育赛事管理系统')
+  })()
+  document.title = `${metaTitle} - 校园体育赛事管理系统`
 
   // 检查角色权限
   const roles = to.meta.roles as string[] | undefined

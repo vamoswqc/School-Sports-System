@@ -25,13 +25,14 @@ export function useStudentShortcuts() {
       case 'Events': return '返回赛事浏览'
       case 'EventDetail': return '返回赛事详情'
       case 'MyRegistrations': return '返回我的报名'
+      case 'Registrations': return '返回参赛名单公示'
       case 'Schedules': return '返回赛程'
       case 'News': return '返回新闻公告'
       case 'Profile': return '返回个人中心'
       case 'StudentResults':
         if (source.query.tab === 'records') return '返回校纪录'
         if (source.query.tab === 'published') {
-          return source.query.sportItemId ? '返回项目榜单' : '返回公示成绩'
+          return source.query.sportItemId ? '返回项目榜单' : '返回已发布成绩'
         }
         return '返回我的成绩'
       default: return ''

@@ -1,89 +1,169 @@
 <template>
   <section aria-label="我的成绩">
-      <!-- 搜索表单 -->
-      <el-form :inline="true" class="search-form" @submit.prevent="search">
-        <el-form-item label="赛事">
-          <el-select v-model="filters.eventId" class="event-filter" placeholder="全部赛事" clearable filterable
-            @change="filters.sportItemId = undefined">
-            <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="项目">
-          <el-select v-model="filters.sportItemId" class="project-filter" placeholder="全部项目" clearable filterable>
-            <el-option v-for="item in projectOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
-        </el-form-item>
-      </el-form>
+    <!-- 搜索表单 -->
+    <el-form :inline="true" class="search-form" @submit.prevent="search">
+      <el-form-item label="赛事">
+        <el-select v-model="filters.eventId" class="event-filter" placeholder="全部赛事" clearable filterable
+          @change="filters.sportItemId = undefined">
+          <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="项目">
+        <el-select v-model="filters.sportItemId" class="project-filter" placeholder="全部项目" clearable filterable>
+          <el-option v-for="item in projectOptions" :key="item.id" :label="item.name" :value="item.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
+        <el-button @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
 
-      <!-- 成绩统计卡片 -->
-      <el-row :gutter="20" class="mb-20">
-        <el-col :span="6">
-          <el-card shadow="hover" class="stat-card">
-            <div class="stat-value">{{ statistics.totalEvents }}</div>
-            <div class="stat-label">参赛次数</div>
-          </el-card>
-        </el-col>
-        <el-col :span="6">
-          <el-card shadow="hover" class="stat-card gold">
-            <div class="stat-value">{{ statistics.goldMedals }}</div>
-            <div class="stat-label">🥇 金牌</div>
-          </el-card>
-        </el-col>
-        <el-col :span="6">
-          <el-card shadow="hover" class="stat-card silver">
-            <div class="stat-value">{{ statistics.silverMedals }}</div>
-            <div class="stat-label">🥈 银牌</div>
-          </el-card>
-        </el-col>
-        <el-col :span="6">
-          <el-card shadow="hover" class="stat-card bronze">
-            <div class="stat-value">{{ statistics.bronzeMedals }}</div>
-            <div class="stat-label">🥉 铜牌</div>
-          </el-card>
-        </el-col>
-      </el-row>
+    <!-- 交互式荣誉 KPI 卡片 -->
+    <div class="honor-metrics mb-20" role="group" aria-label="按奖牌筛选我的成绩">
+      <button type="button" class="honor-card is-total" :class="{ 'is-active': !medalFilter }"
+        :aria-pressed="!medalFilter" @click="toggleMedalFilter('')">
+        <div class="honor-card-top">
+          <span class="honor-label">已出成绩项目</span>
+          <span class="honor-badge">全部</span>
+        </div>
+        <div class="honor-value">{{ publishedCount }}</div>
+        <div class="honor-sub">共参加 {{ statistics.totalEvents }} 场赛事</div>
+      </button>
 
-      <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" :empty-text="emptyText" border stripe>
-        <el-table-column prop="eventName" label="赛事名称" min-width="150" />
-        <el-table-column prop="sportItemName" label="运动项目" width="120" />
-        <el-table-column label="成绩" width="130">
-          <template #default="{ row }">
-            {{ scoreLabel(row) }}
+      <button type="button" class="honor-card is-gold" :class="{ 'is-active': medalFilter === 'GOLD' }"
+        :aria-pressed="medalFilter === 'GOLD'" @click="toggleMedalFilter('GOLD')">
+        <div class="honor-card-top">
+          <span class="honor-label">🥇 金牌</span>
+          <span class="honor-badge">{{ medalFilter === 'GOLD' ? '筛选中' : '点击筛选' }}</span>
+        </div>
+        <div class="honor-value">{{ statistics.goldMedals }}</div>
+        <div class="honor-sub">占已出成绩 {{ sharePct(statistics.goldMedals) }}</div>
+      </button>
+
+      <button type="button" class="honor-card is-silver" :class="{ 'is-active': medalFilter === 'SILVER' }"
+        :aria-pressed="medalFilter === 'SILVER'" @click="toggleMedalFilter('SILVER')">
+        <div class="honor-card-top">
+          <span class="honor-label">🥈 银牌</span>
+          <span class="honor-badge">{{ medalFilter === 'SILVER' ? '筛选中' : '点击筛选' }}</span>
+        </div>
+        <div class="honor-value">{{ statistics.silverMedals }}</div>
+        <div class="honor-sub">占已出成绩 {{ sharePct(statistics.silverMedals) }}</div>
+      </button>
+
+      <button type="button" class="honor-card is-bronze" :class="{ 'is-active': medalFilter === 'BRONZE' }"
+        :aria-pressed="medalFilter === 'BRONZE'" @click="toggleMedalFilter('BRONZE')">
+        <div class="honor-card-top">
+          <span class="honor-label">🥉 铜牌</span>
+          <span class="honor-badge">{{ medalFilter === 'BRONZE' ? '筛选中' : '点击筛选' }}</span>
+        </div>
+        <div class="honor-value">{{ statistics.bronzeMedals }}</div>
+        <div class="honor-sub">占已出成绩 {{ sharePct(statistics.bronzeMedals) }}</div>
+      </button>
+    </div>
+
+    <!-- 双栏个人成绩可视化 -->
+    <div v-if="records.length" class="analytics-grid my-visual-grid mb-20">
+      <section class="analytics-panel" aria-labelledby="my-rank-dist-title">
+        <header class="analytics-panel-header">
+          <h2 id="my-rank-dist-title">名次与奖牌构成</h2>
+          <span class="analytics-panel-note">点击金/银/铜扇区快速筛选</span>
+        </header>
+        <div class="my-donut-wrap">
+          <div class="my-donut-box">
+            <AnalyticsChart :option="donutOption" :busy="loading" empty-text="暂无成绩分布" @select="onDonutSelect" />
+            <div v-if="donutOption" class="my-donut-center" aria-hidden="true">
+              <strong>{{ medalRate }}%</strong>
+              <span>获奖率</span>
+            </div>
+          </div>
+          <ul class="my-donut-legend" aria-label="名次图例">
+            <li v-for="item in rankSlices" :key="item.key">
+              <button type="button" class="legend-btn" :class="{ 'is-clickable': !!item.medal, 'is-active': !!item.medal && medalFilter === item.medal }"
+                @click="item.medal && toggleMedalFilter(item.medal)">
+                <span class="legend-dot" :style="{ backgroundColor: item.color }"></span>
+                <span class="legend-name">{{ item.name }}</span>
+                <strong>{{ item.value }}</strong>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="analytics-panel" aria-labelledby="my-event-bar-title">
+        <header class="analytics-panel-header">
+          <h2 id="my-event-bar-title">各赛事成绩收获</h2>
+          <span class="analytics-panel-note">点击赛事柱条定位明细</span>
+        </header>
+        <div class="my-bar-box">
+          <AnalyticsChart :option="eventBarOption" :busy="loading" empty-text="暂无赛事收获数据" @select="onEventBarSelect" />
+        </div>
+      </section>
+    </div>
+
+    <!-- 当前筛选提示条 -->
+    <div class="my-results-bar">
+      <div class="my-results-summary">
+        <strong>成绩明细</strong>
+        <span class="my-results-count">共 {{ total }} 条</span>
+        <el-tag v-if="medalFilter" size="small" closable type="warning" effect="light" @close="toggleMedalFilter('')">
+          {{ medalLabelMap[medalFilter] }}
+        </el-tag>
+        <el-tag v-if="appliedEventName" size="small" closable effect="light" @close="clearEventFilter">
+          {{ appliedEventName }}
+        </el-tag>
+        <el-tag v-if="appliedProjectName" size="small" closable type="info" effect="light" @close="clearProjectFilter">
+          {{ appliedProjectName }}
+        </el-tag>
+      </div>
+      <el-button v-if="hasActiveFilter" link type="primary" @click="resetQuery">查看全部</el-button>
+    </div>
+
+    <!-- 数据表格 -->
+    <el-table :data="tableData" v-loading="loading" :empty-text="emptyText" class="my-results-table">
+      <el-table-column prop="eventName" label="赛事名称" min-width="150" />
+      <el-table-column prop="sportItemName" label="运动项目" min-width="120" />
+      <el-table-column label="成绩" width="130">
+        <template #default="{ row }">
+          <el-tag v-if="row.unpublished" type="info" effect="plain">成绩未发布</el-tag>
+          <strong v-else class="my-score-value">{{ scoreLabel(row) }}</strong>
+        </template>
+      </el-table-column>
+      <el-table-column prop="ranking" label="名次" width="108" align="center">
+        <template #default="{ row }">
+          <span v-if="row.unpublished" class="rank-empty">—</span>
+          <span v-else-if="row.ranking >= 1 && row.ranking <= 3" class="rank-pill" :class="`is-rank-${row.ranking}`">
+            第 {{ row.ranking }} 名
+          </span>
+          <span v-else class="rank-number">{{ row.ranking == null ? '—' : '第 ' + row.ranking + ' 名' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="tableData.some(row => row.teamName)" prop="teamName" label="队伍" min-width="140" />
+      <el-table-column prop="createTime" label="记录时间" width="160" />
+      <el-table-column label="操作" min-width="185">
+        <template #default="{ row }">
+          <template v-if="row.unpublished">
+            <el-button type="primary" link @click="handleViewEvent(row)">查看赛事</el-button>
           </template>
-        </el-table-column>
-        <el-table-column prop="ranking" label="名次" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.ranking === 1" type="warning" effect="dark">🥇 第1名</el-tag>
-            <el-tag v-else-if="row.ranking === 2" effect="dark">🥈 第2名</el-tag>
-            <el-tag v-else-if="row.ranking === 3" type="danger" effect="dark">🥉 第3名</el-tag>
-            <span v-else>{{ row.ranking == null ? '—' : '第' + row.ranking + '名' }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column v-if="tableData.some(row => row.teamName)" prop="teamName" label="队伍" min-width="140" />
-        <el-table-column prop="createTime" label="记录时间" width="160" />
-        <el-table-column label="操作" min-width="185">
-          <template #default="{ row }">
+          <template v-else>
             <el-button type="primary" link @click="details = row">查看成绩</el-button>
             <el-button type="primary" link @click="viewLeaderboard(row)">查看项目榜单</el-button>
           </template>
-        </el-table-column>
-      </el-table>
+        </template>
+      </el-table-column>
+    </el-table>
 
-      <!-- 分页 -->
-      <el-pagination
-        v-if="total > 0"
-        class="mt-20"
-        v-model:current-page="queryParams.current"
-        v-model:page-size="queryParams.size"
-        :page-sizes="[10, 20, 50, 100]"
-        :total="total"
-        layout="total, sizes, prev, pager, next, jumper"
-      />
+    <!-- 分页 -->
+    <el-pagination
+      v-if="total > 0"
+      class="mt-20"
+      v-model:current-page="queryParams.current"
+      v-model:page-size="queryParams.size"
+      :page-sizes="[10, 20, 50, 100]"
+      :total="total"
+      layout="total, sizes, prev, pager, next, jumper"
+    />
+
     <el-dialog :model-value="!!details" title="成绩详情" width="560px" @close="details = null">
       <el-descriptions v-if="details" :column="2" border>
         <el-descriptions-item label="赛事">{{ details.eventName || '—' }}</el-descriptions-item>
@@ -106,12 +186,21 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
+import type { EChartsOption } from 'echarts'
 import { get } from '@/utils/request'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
+import AnalyticsChart from '@/components/analytics/AnalyticsChart.vue'
 
 const router = useRouter()
 const { shortcut, remember, restore } = useStudentShortcuts()
 const statusNames: Record<string, string> = { NORMAL: '正常', DNS: '未出赛', DNF: '未完成', DSQ: '取消资格' }
+
+type MedalFilter = '' | 'GOLD' | 'SILVER' | 'BRONZE'
+const medalLabelMap: Record<Exclude<MedalFilter, ''>, string> = {
+  GOLD: '仅看金牌（第1名）',
+  SILVER: '仅看银牌（第2名）',
+  BRONZE: '仅看铜牌（第3名）'
+}
 
 interface PersonalResult {
   id: number
@@ -129,6 +218,7 @@ interface PersonalResult {
   memberNames?: string[]
   scoreText?: string
   remark?: string
+  unpublished?: boolean
 }
 
 const loading = ref(false)
@@ -136,10 +226,19 @@ const records = ref<PersonalResult[]>([])
 const details = ref<PersonalResult | null>(null)
 const failed = ref(false)
 type ResultFilters = { eventId?: number; sportItemId?: number }
-const saved = restore<{ filters: ResultFilters; appliedFilters: ResultFilters; current: number; size: number; detailsId: number | null }>('personalResultView')
+const saved = restore<{
+  filters: ResultFilters
+  appliedFilters: ResultFilters
+  medalFilter?: MedalFilter
+  current: number
+  size: number
+  detailsId: number | null
+}>('personalResultView')
 let detailsToRestore = saved?.detailsId
 const filters = reactive<ResultFilters>({ ...saved?.filters })
 const appliedFilters = ref<ResultFilters>({ ...saved?.appliedFilters })
+const medalFilter = ref<MedalFilter>(saved?.medalFilter ?? '')
+
 const eventOptions = computed(() => Array.from(
   new Map(records.value.map(row => [row.eventId, row.eventName])),
   ([id, name]) => ({ id, name })
@@ -154,14 +253,31 @@ const queryParams = reactive({
   current: saved?.current ?? 1,
   size: saved?.size ?? 10
 })
-const filtered = computed(() => records.value.filter(row =>
-  (!appliedFilters.value.eventId || row.eventId === appliedFilters.value.eventId) &&
-  (!appliedFilters.value.sportItemId || row.sportItemId === appliedFilters.value.sportItemId)
-))
+
+const publishedRecords = computed(() => records.value.filter(row => !row.unpublished))
+const publishedCount = computed(() => publishedRecords.value.length)
+const medalRate = computed(() => {
+  if (!publishedCount.value) return 0
+  const medals = publishedRecords.value.filter(r => r.ranking != null && r.ranking >= 1 && r.ranking <= 3).length
+  return Math.round((medals / publishedCount.value) * 100)
+})
+
+const appliedEventName = computed(() => eventOptions.value.find(e => e.id === appliedFilters.value.eventId)?.name ?? '')
+const appliedProjectName = computed(() => records.value.find(r => r.sportItemId === appliedFilters.value.sportItemId)?.sportItemName ?? '')
+const hasActiveFilter = computed(() => !!medalFilter.value || !!appliedFilters.value.eventId || !!appliedFilters.value.sportItemId)
+
+const filtered = computed(() => records.value.filter(row => {
+  if (appliedFilters.value.eventId && row.eventId !== appliedFilters.value.eventId) return false
+  if (appliedFilters.value.sportItemId && row.sportItemId !== appliedFilters.value.sportItemId) return false
+  if (medalFilter.value === 'GOLD') return !row.unpublished && row.ranking === 1
+  if (medalFilter.value === 'SILVER') return !row.unpublished && row.ranking === 2
+  if (medalFilter.value === 'BRONZE') return !row.unpublished && row.ranking === 3
+  return true
+}))
 const total = computed(() => filtered.value.length)
 const emptyText = computed(() => {
   if (failed.value) return '成绩加载失败，请重新查询'
-  return appliedFilters.value.eventId || appliedFilters.value.sportItemId ? '没有匹配的成绩' : '暂无已公示的个人成绩'
+  return hasActiveFilter.value ? '没有匹配的成绩记录' : '暂无参赛成绩记录'
 })
 const tableData = computed(() => {
   const offset = (queryParams.current - 1) * queryParams.size
@@ -175,19 +291,201 @@ const statistics = reactive({
   bronzeMedals: 0
 })
 
+const rankSlices = computed(() => {
+  const gold = publishedRecords.value.filter(r => r.ranking === 1).length
+  const silver = publishedRecords.value.filter(r => r.ranking === 2).length
+  const bronze = publishedRecords.value.filter(r => r.ranking === 3).length
+  const other = publishedRecords.value.filter(r => !r.ranking || r.ranking > 3).length
+  const pending = records.value.filter(r => r.unpublished).length
+  const list: { key: string; name: string; value: number; color: string; medal?: MedalFilter }[] = [
+    { key: 'gold', name: '金牌（第1名）', value: gold, color: '#c58c2a', medal: 'GOLD' },
+    { key: 'silver', name: '银牌（第2名）', value: silver, color: '#7b8b98', medal: 'SILVER' },
+    { key: 'bronze', name: '铜牌（第3名）', value: bronze, color: '#b46d43', medal: 'BRONZE' },
+    { key: 'other', name: '其他完赛名次', value: other, color: '#168578' },
+    { key: 'pending', name: '待发布成绩', value: pending, color: '#cbd5da' }
+  ]
+  return list.filter(item => item.value > 0)
+})
+
+const donutOption = computed<EChartsOption | null>(() => {
+  if (!rankSlices.value.length) return null
+  return {
+    tooltip: {
+      trigger: 'item',
+      renderMode: 'richText',
+      confine: true,
+      formatter: '{b}\n{c} 项（{d}%）',
+      backgroundColor: '#fff',
+      borderColor: '#e3ebeb',
+      borderWidth: 1,
+      padding: [8, 12],
+      textStyle: { color: '#243b48', fontSize: 12 },
+      extraCssText: 'border-radius:10px;box-shadow:0 8px 28px rgba(24,55,61,.1);'
+    },
+    series: [{
+      name: '成绩分布',
+      type: 'pie',
+      radius: ['62%', '88%'],
+      center: ['50%', '50%'],
+      itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: 4 },
+      label: { show: false },
+      labelLine: { show: false },
+      emphasis: { scaleSize: 5 },
+      data: rankSlices.value.map(item => ({
+        name: item.name,
+        value: item.value,
+        medalKey: item.medal ?? '',
+        itemStyle: { color: item.color }
+      }))
+    }]
+  }
+})
+
+const eventBreakdown = computed(() => {
+  const map = new Map<number, { id: number; name: string; gold: number; silver: number; bronze: number; other: number }>()
+  for (const row of publishedRecords.value) {
+    let bucket = map.get(row.eventId)
+    if (!bucket) {
+      bucket = { id: row.eventId, name: row.eventName || `赛事 ${row.eventId}`, gold: 0, silver: 0, bronze: 0, other: 0 }
+      map.set(row.eventId, bucket)
+    }
+    if (row.ranking === 1) bucket.gold++
+    else if (row.ranking === 2) bucket.silver++
+    else if (row.ranking === 3) bucket.bronze++
+    else bucket.other++
+  }
+  return Array.from(map.values())
+    .sort((a, b) => (b.gold * 100 + b.silver * 10 + b.bronze + b.other) - (a.gold * 100 + a.silver * 10 + a.bronze + a.other))
+    .slice(0, 6)
+})
+
+const eventBarOption = computed<EChartsOption | null>(() => {
+  if (!eventBreakdown.value.length) return null
+  const ordered = [...eventBreakdown.value].reverse()
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: '#fff',
+      borderColor: '#e3ebeb',
+      borderWidth: 1,
+      textStyle: { color: '#243b48', fontSize: 12 },
+      extraCssText: 'border-radius:10px;box-shadow:0 8px 28px rgba(24,55,61,.1);'
+    },
+    legend: {
+      bottom: 0,
+      icon: 'roundRect',
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { color: '#536773', fontSize: 12 }
+    },
+    grid: { left: 8, right: 16, top: 8, bottom: 34, containLabel: true },
+    xAxis: {
+      type: 'value',
+      minInterval: 1,
+      splitLine: { lineStyle: { color: '#edf2f2' } },
+      axisLabel: { color: '#7c8c95', fontSize: 11 }
+    },
+    yAxis: {
+      type: 'category',
+      data: ordered.map(e => e.name.length > 12 ? e.name.slice(0, 12) + '…' : e.name),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: '#3a525c', fontSize: 12 }
+    },
+    series: [
+      { name: '金牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: '#c58c2a', borderRadius: [0, 0, 0, 0] }, data: ordered.map(e => e.gold) },
+      { name: '银牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: '#7b8b98' }, data: ordered.map(e => e.silver) },
+      { name: '铜牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: '#b46d43' }, data: ordered.map(e => e.bronze) },
+      { name: '其他名次', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: '#168578', borderRadius: [0, 4, 4, 0] }, data: ordered.map(e => e.other) }
+    ]
+  }
+})
+
 onMounted(() => {
   void loadData()
   void loadStatistics()
 })
 
+function sharePct(count: number) {
+  if (!publishedCount.value) return '0%'
+  return `${Math.round((count / publishedCount.value) * 100)}%`
+}
+
+function toggleMedalFilter(next: MedalFilter) {
+  medalFilter.value = next && medalFilter.value === next ? '' : next
+  queryParams.current = 1
+}
+
+function onDonutSelect(params: any) {
+  const medalKey = params?.data?.medalKey as MedalFilter | undefined
+  if (medalKey) toggleMedalFilter(medalKey)
+}
+
+function onEventBarSelect(params: any) {
+  const ordered = [...eventBreakdown.value].reverse()
+  const item = typeof params?.dataIndex === 'number' ? ordered[params.dataIndex] : undefined
+  if (!item) return
+  const nextId = appliedFilters.value.eventId === item.id ? undefined : item.id
+  filters.eventId = nextId
+  filters.sportItemId = undefined
+  appliedFilters.value = { eventId: nextId, sportItemId: undefined }
+  queryParams.current = 1
+}
+
+function clearEventFilter() {
+  filters.eventId = undefined
+  filters.sportItemId = undefined
+  appliedFilters.value = { eventId: undefined, sportItemId: undefined }
+  queryParams.current = 1
+}
+
+function clearProjectFilter() {
+  filters.sportItemId = undefined
+  appliedFilters.value = { ...appliedFilters.value, sportItemId: undefined }
+  queryParams.current = 1
+}
+
 async function loadData() {
   if (loading.value) return
   loading.value = true
   try {
-    const res = await get<PersonalResult[]>('/results/my')
-    records.value = res.data || []
+    const [resultRes, regRes] = await Promise.allSettled([
+      get<PersonalResult[]>('/results/my'),
+      get<any[]>('/registrations/my')
+    ])
+    if (resultRes.status !== 'fulfilled') {
+      failed.value = true
+      records.value = []
+      return
+    }
+    const publishedList = resultRes.value.data || []
+    const publishedKeys = new Set(publishedList.map(r => `${r.eventId}:${r.sportItemId}`))
+    const unpublishedPlaceholders: PersonalResult[] = []
+    if (regRes.status === 'fulfilled') {
+      for (const reg of (regRes.value.data || [])) {
+        if (reg.status === 'APPROVED' && [3, 4].includes(reg.eventStatus)
+          && !publishedKeys.has(`${reg.eventId}:${reg.sportItemId}`)) {
+          unpublishedPlaceholders.push({
+            id: -Number(reg.id),
+            eventId: reg.eventId,
+            eventName: reg.eventName,
+            sportItemId: reg.sportItemId,
+            sportItemName: reg.sportItemName,
+            resultStatus: 'NORMAL',
+            score: null,
+            ranking: null,
+            teamName: reg.teamName,
+            createTime: undefined,
+            unpublished: true
+          })
+        }
+      }
+    }
+    records.value = [...publishedList, ...unpublishedPlaceholders]
     if (detailsToRestore != null) {
-      details.value = records.value.find(row => row.id === detailsToRestore) ?? null
+      const found = records.value.find(row => row.id === detailsToRestore)
+      details.value = found && !found.unpublished ? found : null
       detailsToRestore = null
     }
     failed.value = false
@@ -218,6 +516,7 @@ function search() {
 function resetQuery() {
   filters.eventId = undefined
   filters.sportItemId = undefined
+  medalFilter.value = ''
   search()
 }
 
@@ -241,6 +540,7 @@ function rememberResultView() {
   remember('personalResultView', {
     filters: { ...filters },
     appliedFilters: { ...appliedFilters.value },
+    medalFilter: medalFilter.value,
     current: queryParams.current,
     size: queryParams.size,
     detailsId: details.value?.id ?? null
@@ -248,7 +548,7 @@ function rememberResultView() {
 }
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
 .event-filter {
   width: min(250px, 45vw);
 }
@@ -257,32 +557,307 @@ function rememberResultView() {
   width: min(200px, 45vw);
 }
 
-.stat-card {
-  text-align: center;
-  padding: 20px;
+.honor-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 
-.stat-value {
-  font-size: 32px;
-  font-weight: bold;
-  color: #409eff;
+.honor-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid #e4ecec;
+  background: #fbfdfd;
+  overflow: hidden;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: #168578;
+  }
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgb(24 55 61 / 8%);
+  }
+
+  &.is-total {
+    background: linear-gradient(180deg, #f3faf8 0%, #ffffff 100%);
+    border-color: #d3e7e2;
+    &.is-active {
+      border-color: #168578;
+      box-shadow: 0 0 0 2px rgb(22 133 120 / 16%);
+    }
+  }
+
+  &.is-gold {
+    background: linear-gradient(180deg, #fdf8ec 0%, #ffffff 100%);
+    border-color: #ead8ae;
+    &::before { background: #c58c2a; }
+    .honor-value { color: #9a6918; }
+    .honor-badge { color: #9a6918; background: #f6ebd1; }
+    &.is-active {
+      border-color: #c58c2a;
+      box-shadow: 0 0 0 2px rgb(197 140 42 / 22%);
+    }
+  }
+
+  &.is-silver {
+    background: linear-gradient(180deg, #f5f8fa 0%, #ffffff 100%);
+    border-color: #d8e0e6;
+    &::before { background: #748491; }
+    .honor-value { color: #546470; }
+    .honor-badge { color: #546470; background: #e6ecf0; }
+    &.is-active {
+      border-color: #748491;
+      box-shadow: 0 0 0 2px rgb(116 132 145 / 22%);
+    }
+  }
+
+  &.is-bronze {
+    background: linear-gradient(180deg, #fbf4ee 0%, #ffffff 100%);
+    border-color: #ebd3c1;
+    &::before { background: #b46d43; }
+    .honor-value { color: #8f5230; }
+    .honor-badge { color: #8f5230; background: #f3dfd2; }
+    &.is-active {
+      border-color: #b46d43;
+      box-shadow: 0 0 0 2px rgb(180 109 67 / 22%);
+    }
+  }
 }
 
-.stat-label {
-  font-size: 14px;
-  color: #909399;
+.honor-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.honor-label {
+  font-size: 13px;
+  color: #536773;
+  font-weight: 600;
+}
+
+.honor-badge {
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #167b70;
+  background: #e4f2ee;
+}
+
+.honor-value {
   margin-top: 8px;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #167b70;
 }
 
-.stat-card.gold .stat-value {
-  color: #e6a23c;
+.honor-sub {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #7c8c95;
 }
 
-.stat-card.silver .stat-value {
-  color: #909399;
+.my-visual-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 16px;
 }
 
-.stat-card.bronze .stat-value {
-  color: #cd7f32;
+.my-donut-wrap {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 210px;
+}
+
+.my-donut-box {
+  position: relative;
+  height: 185px;
+}
+
+.my-donut-box :deep(.analytics-chart),
+.my-donut-box :deep(.analytics-plot),
+.my-bar-box :deep(.analytics-chart),
+.my-bar-box :deep(.analytics-plot) {
+  height: 100%;
+  min-height: 185px;
+}
+
+.my-bar-box {
+  height: 210px;
+}
+
+.my-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  strong {
+    font-size: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #243b48;
+  }
+  span {
+    margin-top: 2px;
+    font-size: 11px;
+    color: #7c8c95;
+  }
+}
+
+.my-donut-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.legend-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #f8fbfb;
+  color: #4b616d;
+  font-size: 12px;
+  text-align: left;
+  cursor: default;
+  font-family: inherit;
+
+  &.is-clickable {
+    cursor: pointer;
+    &:hover {
+      border-color: #cfe4df;
+      background: #eef7f5;
+    }
+  }
+
+  &.is-active {
+    border-color: #168578;
+    background: #eaf4f2;
+    font-weight: 600;
+  }
+
+  strong {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    color: #243b48;
+  }
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.my-results-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.my-results-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  strong {
+    font-size: 15px;
+    color: #243b48;
+  }
+}
+
+.my-results-count {
+  font-size: 12px;
+  color: #7c8c95;
+}
+
+.my-score-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #243b48;
+}
+
+.rank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+
+  &.is-rank-1 {
+    color: #926622;
+    background: #faf3e0;
+    border: 1px solid #ead4a1;
+  }
+
+  &.is-rank-2 {
+    color: #546470;
+    background: #eef2f5;
+    border: 1px solid #d2dbe2;
+  }
+
+  &.is-rank-3 {
+    color: #965733;
+    background: #f8eee7;
+    border: 1px solid #e6c6b1;
+  }
+}
+
+.rank-number {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #5b6e78;
+}
+
+.rank-empty {
+  color: #98a6ad;
+}
+
+@media (max-width: 960px) {
+  .my-visual-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .honor-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .my-donut-wrap {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -60,10 +60,12 @@ public class CompetitionResultController {
             @RequestParam(defaultValue = "10") Integer size,
             @RequestParam(required = false) Long eventId,
             @RequestParam(required = false) Long sportItemId,
+            @RequestParam(required = false) List<Long> sportItemIds,
             @RequestParam(required = false) Long userId,
-            @RequestParam(required = false) Boolean published) {
+            @RequestParam(required = false) Boolean published,
+            @RequestParam(required = false) String keyword) {
         return Result.success(PageResult.of(competitionResultService.pageResultsVO(
-                current, size, eventId, sportItemId, userId, published)));
+                current, size, eventId, sportItemId, sportItemIds, userId, published, keyword)));
     }
 
     @Operation(summary = "获取成绩排名")
@@ -73,21 +75,22 @@ public class CompetitionResultController {
         return Result.success(competitionResultService.getRankingByEventAndItem(eventId, sportItemId));
     }
 
-    @Operation(summary = "获取学生可浏览的已公示赛事和项目")
+    @Operation(summary = "获取可浏览的已发布赛事和项目")
     @GetMapping("/published/projects")
-    @PreAuthorize("hasRole('STUDENT')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'EVENT_ADMIN', 'SUPER_ADMIN')")
     public Result<List<PublishedResultVO.Project>> listPublishedProjects() {
         return Result.success(competitionResultService.listPublishedProjects());
     }
 
-    @Operation(summary = "分页浏览已公示的项目成绩")
+    @Operation(summary = "分页浏览已发布的项目成绩")
     @GetMapping("/published")
-    @PreAuthorize("hasRole('STUDENT')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'EVENT_ADMIN', 'SUPER_ADMIN')")
     public Result<PageResult<PublishedResultVO>> pagePublishedResults(@RequestParam Long eventId,
             @RequestParam Long sportItemId, @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "20") Integer size) {
+        Long viewerId = SecurityUtils.isStudent() ? SecurityUtils.getUserId() : null;
         return Result.success(PageResult.of(competitionResultService.pagePublishedResults(
-                current, size, eventId, sportItemId, SecurityUtils.getUserId())));
+                current, size, eventId, sportItemId, viewerId)));
     }
 
     @Operation(summary = "获取我的成绩")
@@ -95,6 +98,13 @@ public class CompetitionResultController {
     public Result<List<CompetitionResultVO>> getMyResults() {
         Long userId = SecurityUtils.getUserId();
         return Result.success(competitionResultService.getMyResultsVO(userId));
+    }
+
+    @Operation(summary = "从对抗比分汇总项目成绩")
+    @PostMapping("/sync-from-matches")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Result<Integer> syncFromMatches(@RequestParam Long eventId, @RequestParam Long sportItemId) {
+        return Result.success(competitionResultService.syncFromMatches(eventId, sportItemId));
     }
 
     @Operation(summary = "录入成绩")
@@ -124,14 +134,14 @@ public class CompetitionResultController {
 
     @Operation(summary = "删除成绩")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('EVENT_ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public Result<Void> deleteResult(@PathVariable Long id) {
         competitionResultService.deleteResult(id);
         return Result.success();
     }
 
     @PutMapping("/{id}/publication")
-    @PreAuthorize("hasRole('EVENT_ADMIN')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> changePublication(@PathVariable Long id, @RequestParam boolean published) {
         competitionResultService.changePublication(id, published);
         return Result.success();
@@ -146,7 +156,7 @@ public class CompetitionResultController {
     }
 
     @PutMapping("/publication")
-    @PreAuthorize("hasRole('EVENT_ADMIN')")
+    @PreAuthorize("hasAnyRole('EVENT_ADMIN', 'TEACHER')")
     public Result<Void> changeProjectPublication(@RequestParam Long eventId, @RequestParam Long sportItemId,
                                                    @RequestParam boolean published) {
         competitionResultService.changeProjectPublication(eventId, sportItemId, published);
@@ -194,21 +204,34 @@ public class CompetitionResultController {
     @Operation(summary = "下载成绩导入模板")
     @GetMapping("/template")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
-    public void downloadTemplate(HttpServletResponse response) throws IOException {
-        String fileName = URLEncoder.encode("成绩导入模板.xlsx", StandardCharsets.UTF_8).replaceAll("\\+", "%20");
+    public void downloadTemplate(@RequestParam(required = false) Long eventId,
+                                 @RequestParam(required = false) Long sportItemId,
+                                 HttpServletResponse response) throws IOException {
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setCharacterEncoding("utf-8");
+        if (sportItemId == null) {
+            String fileName = URLEncoder.encode("成绩导入模板.xlsx", StandardCharsets.UTF_8).replaceAll("\\+", "%20");
+            response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + fileName);
+            EasyExcel.write(response.getOutputStream(), ResultImportRow.class)
+                    .sheet("成绩导入")
+                    .doWrite(List.of());
+            return;
+        }
+        CompetitionResultService.ImportTemplate tpl = competitionResultService.buildImportTemplate(eventId, sportItemId);
+        String fileName = URLEncoder.encode(tpl.fileName(), StandardCharsets.UTF_8).replaceAll("\\+", "%20");
         response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + fileName);
-        EasyExcel.write(response.getOutputStream(), ResultImportRow.class)
-                .sheet("成绩导入")
-                .doWrite(List.of());
+        EasyExcel.write(response.getOutputStream())
+                .head(tpl.head())
+                .sheet(tpl.sheetName())
+                .doWrite(tpl.rows());
     }
 
     @Operation(summary = "导入成绩Excel")
     @PostMapping("/import")
     @PreAuthorize("hasRole('TEACHER')")
     public Result<Map<String, Object>> importResults(@RequestParam("file") MultipartFile file,
-                                                     @RequestParam("eventId") Long eventId) {
-        return Result.success("导入完成", competitionResultService.importResults(eventId, file));
+                                                     @RequestParam("eventId") Long eventId,
+                                                     @RequestParam(value = "sportItemId", required = false) Long sportItemId) {
+        return Result.success("导入完成", competitionResultService.importResults(eventId, sportItemId, file));
     }
 }

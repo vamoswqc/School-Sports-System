@@ -36,5 +36,7 @@ public class SportMatchVO {
     private String location;
     private Integer status;
     private String statusName;
+    private Integer eventStatus;
+    private Boolean matchesPublished;
     private String remark;
 }

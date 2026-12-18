@@ -88,9 +88,15 @@ public class Schedule extends BaseEntity {
     private String location;
 
     /**
-     * 裁判
+     * 执裁裁判姓名
      */
     private String referee;
+
+    /**
+     * 执裁裁判教师ID（仅记录展示，非独立登录角色）
+     */
+    @TableField("referee_id")
+    private Long refereeId;
 
     @TableField(exist = false)
     private Long responsibleCoachId;
@@ -99,6 +105,9 @@ public class Schedule extends BaseEntity {
      * 状态（1-未开始 2-进行中 3-已结束）
      */
     private Integer status;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Boolean published;
 
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private Boolean matchesPublished;

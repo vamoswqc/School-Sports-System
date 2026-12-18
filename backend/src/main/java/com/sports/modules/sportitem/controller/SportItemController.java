@@ -40,7 +40,7 @@ public class SportItemController {
 
     public record CoachAssignment(Long responsibleCoachId) {}
 
-    @Operation(summary = "获取可指派的项目裁判教师列表")
+    @Operation(summary = "获取可指派的项目负责人教师列表")
     @GetMapping("/coaches")
     @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<List<com.sports.modules.sportitem.service.ProjectCoachAccess.Coach>> coaches() {
@@ -74,7 +74,7 @@ public class SportItemController {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
         eventAccess.requireVisible(item.getEventId());
-        if (SecurityUtils.isStudent() && !Integer.valueOf(1).equals(item.getStatus())) {
+        if (!SecurityUtils.isAdmin() && !Integer.valueOf(1).equals(item.getStatus())) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         item.setResponsibleCoachName(projectCoaches.coachName(item.getResponsibleCoachId()));
@@ -120,6 +120,7 @@ public class SportItemController {
         }
         validateItem(sportItem);
         if (sportItem.getMaxPerCollege() == null) sportItem.setMaxPerCollege(existing.getMaxPerCollege());
+        if (sportItem.getCompetitionFormat() == null) sportItem.setCompetitionFormat(existing.getCompetitionFormat());
         if (sportItem.getRequiresMatch() == null) sportItem.setRequiresMatch(existing.getRequiresMatch());
         if (sportItem.needsMatch() != existing.needsMatch()
                 && jdbcTemplate.queryForObject("SELECT COUNT(*) FROM schedule WHERE sport_item_id=? AND is_deleted=0",
@@ -151,7 +152,7 @@ public class SportItemController {
         return Result.success();
     }
 
-    @Operation(summary = "指派或改派项目裁判")
+    @Operation(summary = "指派或改派项目负责人")
     @PutMapping("/{id}/responsible-coach")
     @Transactional(rollbackFor = Exception.class)
     @PreAuthorize("hasRole('EVENT_ADMIN')")
@@ -162,7 +163,7 @@ public class SportItemController {
         }
         Event event = eventAccess.lock(existing.getEventId());
         if (event.getStatus() == EventAccess.ENDED || event.getStatus() == EventAccess.CANCELLED) {
-            throw new BusinessException("已结束或已取消的赛事不能改派项目裁判");
+            throw new BusinessException("已结束或已取消的赛事不能改派项目负责人");
         }
         lockItem(id);
         projectCoaches.assign(id, assignment == null ? null : assignment.responsibleCoachId());
@@ -272,6 +273,16 @@ public class SportItemController {
             item.setSortRule("ASC");
         } else if (item.getSortRule() == null) {
             item.setSortRule("DESC");
+        }
+        if (item.getCompetitionFormat() != null && !item.getCompetitionFormat().isBlank()) {
+            String fmt = item.getCompetitionFormat().trim().toUpperCase();
+            if (!List.of("RANKING", "MULTI_PARTY", "KNOCKOUT", "ROUND_ROBIN").contains(fmt)) {
+                throw new BusinessException("请选择有效的比赛赛制");
+            }
+            item.setCompetitionFormat(fmt);
+            item.setRequiresMatch("KNOCKOUT".equals(fmt) || "ROUND_ROBIN".equals(fmt));
+        } else {
+            item.setCompetitionFormat(null);
         }
         if (item.getName() == null || item.getName().isBlank() || item.getName().length() > 100
                 || !List.of("TRACK", "FIELD", "BALL", "WATER", "SWIMMING", "OTHER").contains(item.getType() == null ? "" : item.getType())

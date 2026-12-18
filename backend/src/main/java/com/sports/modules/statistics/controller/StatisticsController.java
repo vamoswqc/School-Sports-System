@@ -58,7 +58,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取概览统计数据")
     @GetMapping("/overview")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT')")
     public Result<Map<String, Object>> getOverview(EventQueryDTO range) {
         Map<String, Object> data = new HashMap<>();
 
@@ -77,7 +77,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取赛事报名人数Top10")
     @GetMapping("/registration-top")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT')")
     public Result<List<Map<String, Object>>> getRegistrationTop(EventQueryDTO range) {
         // 获取所有赛事
         List<Event> events = eventService.list(eventQuery(range));
@@ -107,7 +107,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取成绩分布统计")
     @GetMapping("/score-distribution")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT')")
     public Result<List<Map<String, Object>>> getScoreDistribution(@RequestParam Long eventId) {
         eventAccess.requireVisible(eventId);
         // 获取该赛事的所有成绩
@@ -139,7 +139,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取月度趋势统计")
     @GetMapping("/monthly-trend")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT')")
     public Result<List<Map<String, Object>>> getMonthlyTrend(EventQueryDTO range) {
         List<Map<String, Object>> result = new ArrayList<>();
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM");
@@ -184,7 +184,7 @@ public class StatisticsController {
 
     @Operation(summary = "获取赛事类型分布统计")
     @GetMapping("/type-distribution")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER', 'STUDENT')")
     public Result<List<Map<String, Object>>> getTypeDistribution(EventQueryDTO range) {
         List<Event> events = eventService.list(eventQuery(range));
 
@@ -267,7 +267,27 @@ public class StatisticsController {
             data.put("pendingRegistrations", mine.stream().filter(row -> "PENDING".equals(row.getStatus())).count());
         } else {
             data.put("totalRegistrations", registrationService.count(registrations));
-            data.put("pendingRegistrations", registrationService.count(registrations.eq(Registration::getStatus, 1)));
+            long pendingRegistrations;
+            if (SecurityUtils.isEventOrganizer()) {
+                pendingRegistrations = registrationService.count(new LambdaQueryWrapper<Registration>()
+                        .eq(Registration::getStatus, 1)
+                        .inSql(Registration::getEventId,
+                                "SELECT id FROM event WHERE participation_scope = 'OPEN' AND is_deleted = 0"));
+            } else if (SecurityUtils.isTeacher()) {
+                Long collegeId = SecurityUtils.getLoginUser().getCollegeId();
+                if (colleges.isResponsibleTeacher(SecurityUtils.getUserId(), collegeId, false)) {
+                    pendingRegistrations = registrationService.count(new LambdaQueryWrapper<Registration>()
+                            .eq(Registration::getStatus, 1)
+                            .eq(Registration::getCollegeId, collegeId)
+                            .inSql(Registration::getEventId,
+                                    "SELECT id FROM event WHERE participation_scope = 'COLLEGE' AND is_deleted = 0"));
+                } else {
+                    pendingRegistrations = 0L;
+                }
+            } else {
+                pendingRegistrations = registrationService.count(registrations.eq(Registration::getStatus, 1));
+            }
+            data.put("pendingRegistrations", pendingRegistrations);
         }
 
         if (SecurityUtils.isStudent()) {

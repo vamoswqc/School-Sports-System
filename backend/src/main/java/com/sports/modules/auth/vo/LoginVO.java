@@ -75,8 +75,12 @@ public class LoginVO {
     private String college;
     private Long collegeId;
     private java.util.List<Long> assignedProjectIds;
+    private java.util.List<com.sports.modules.sportitem.service.ProjectCoachAccess.AssignedProject> assignedProjects;
+    private java.util.List<com.sports.modules.sportitem.service.ProjectCoachAccess.AssignedProject> historicalProjects;
     private boolean collegeResponsible;
+    private boolean hasCollegeReviewAccess;
     private boolean projectResponsible;
+    private boolean hasResultManagementAccess;
     private int assignedProjectCount;
 
     /**

@@ -152,7 +152,14 @@ public class AuthServiceImpl implements AuthService {
 
     private LoginVO buildUserVO(SysUser user) {
         boolean isTeacher = "TEACHER".equals(user.getRole());
-        int assignedProjects = isTeacher ? projectCoaches.assignedProjectCount(user.getId()) : 0;
+        java.util.List<com.sports.modules.sportitem.service.ProjectCoachAccess.AssignedProject> assigned =
+                isTeacher ? projectCoaches.assignedProjects(user.getId()) : java.util.List.of();
+        java.util.List<com.sports.modules.sportitem.service.ProjectCoachAccess.AssignedProject> historical =
+                isTeacher ? projectCoaches.historicalProjects(user.getId()) : java.util.List.of();
+        int assignedProjects = assigned.size();
+        boolean collegeLead = isTeacher && colleges.isResponsibleTeacher(user.getId(), user.getCollegeId(), false);
+        boolean hasCollegeReviewAccess = collegeLead
+                || (isTeacher && colleges.hasHistoricalCollegeReviews(user.getId()));
         LoginVO vo = LoginVO.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
@@ -164,8 +171,12 @@ public class AuthServiceImpl implements AuthService {
                 .college(user.getCollege())
                 .collegeId(user.getCollegeId())
                 .assignedProjectIds(isTeacher ? projectCoaches.assignedProjectIds(user.getId()) : java.util.List.of())
-                .collegeResponsible(isTeacher && colleges.isResponsibleTeacher(user.getId(), user.getCollegeId(), false))
+                .assignedProjects(assigned)
+                .historicalProjects(historical)
+                .collegeResponsible(collegeLead)
+                .hasCollegeReviewAccess(hasCollegeReviewAccess)
                 .projectResponsible(assignedProjects > 0)
+                .hasResultManagementAccess(isTeacher && (assignedProjects > 0 || !historical.isEmpty()))
                 .assignedProjectCount(assignedProjects)
                 .department(user.getCollege())
                 .className(user.getClassName())

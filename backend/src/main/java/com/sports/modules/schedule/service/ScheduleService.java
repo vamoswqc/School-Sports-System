@@ -29,6 +29,8 @@ public interface ScheduleService extends IService<Schedule> {
 
     void deleteSchedule(Long id);
 
+    void changePublication(Long eventId, Long sportItemId, Long scheduleId, boolean published);
+
     void startMatch(Long id);
 
     /**

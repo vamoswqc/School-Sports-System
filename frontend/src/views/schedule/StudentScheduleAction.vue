@@ -4,10 +4,10 @@
     查看项目成绩
   </RouterLink>
   <span v-else-if="schedule.status === 3 && publication === 'unpublished'" class="schedule-note">
-    成绩尚未公示
+    成绩未发布
   </span>
   <span v-else-if="schedule.status === 3 && publication === 'unavailable'" class="schedule-note">
-    暂时无法核对公示状态
+    暂时无法核对发布状态
   </span>
   <el-button v-else-if="canOpenProject && openProject" type="primary" link
     @click="openProject(schedule.sportItemId)">查看项目详情</el-button>

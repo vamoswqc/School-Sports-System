@@ -1,15 +1,17 @@
 package com.sports.common.exception;
 
+import com.alibaba.druid.pool.GetConnectionTimeoutException;
 import com.sports.common.result.Result;
 import com.sports.common.result.ResultCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -173,6 +175,13 @@ public class GlobalExceptionHandler {
     public Result<Void> handleAccessDeniedException(AccessDeniedException e) {
         log.warn("权限不足: {}", e.getMessage());
         return Result.error(ResultCode.FORBIDDEN);
+    }
+
+    @ExceptionHandler({DataAccessResourceFailureException.class, GetConnectionTimeoutException.class})
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public Result<Void> handleDatabaseUnavailable(Exception e, HttpServletRequest request) {
+        log.error("数据库不可用: {} - {}", request.getRequestURI(), e.getMessage());
+        return Result.error(503, "数据库连接不可用或响应超时，请检查 MySQL 服务状态后重试");
     }
 
     /**

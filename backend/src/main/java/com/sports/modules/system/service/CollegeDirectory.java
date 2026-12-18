@@ -85,6 +85,18 @@ public class CollegeDirectory {
                 Long.class, collegeId, userId).isEmpty();
     }
 
+    public boolean hasHistoricalCollegeReviews(Long userId) {
+        if (userId == null) return false;
+        return !jdbc.queryForList("""
+                SELECT r.id
+                FROM registration r
+                JOIN event e ON e.id = r.event_id AND e.is_deleted = 0
+                WHERE r.audit_by = ? AND r.is_deleted = 0
+                  AND e.participation_scope = 'COLLEGE' AND e.status IN (2, 3, 4)
+                LIMIT 1
+                """, Long.class, userId).isEmpty();
+    }
+
     public void assignResponsibleTeacher(Long collegeId, Long teacherId) {
         int updated = jdbc.update("""
                 UPDATE college c JOIN sys_user u ON u.id=? AND u.college_id=c.id

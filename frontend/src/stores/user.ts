@@ -13,8 +13,18 @@ export const useUserStore = defineStore('user', () => {
   const isAdmin = computed(() => isSystemAdmin.value || isEventOrganizer.value)
   const isCoach = computed(() => userInfo.value?.role === 'TEACHER')
   const isCollegeResponsible = computed(() => isCoach.value && userInfo.value?.collegeResponsible === true)
+  const canAccessCollegeReview = computed(() =>
+    isEventOrganizer.value
+    || (isCoach.value && (isCollegeResponsible.value || userInfo.value?.hasCollegeReviewAccess === true))
+  )
   const isProjectResponsible = computed(() => isCoach.value && userInfo.value?.projectResponsible === true)
   const assignedProjectCount = computed(() => userInfo.value?.assignedProjectCount ?? 0)
+  const assignedProjects = computed(() => userInfo.value?.assignedProjects || [])
+  const historicalProjects = computed(() => userInfo.value?.historicalProjects || [])
+  const canAccessResultManagement = computed(() =>
+    isEventOrganizer.value
+    || (isCoach.value && (isProjectResponsible.value || userInfo.value?.hasResultManagementAccess === true))
+  )
   const isStaff = computed(() => isAdmin.value || isCoach.value)
   const managesProject = (id?: number | null) => isCoach.value && !!id && (userInfo.value?.assignedProjectIds || []).includes(id)
   const isStudent = computed(() => userInfo.value?.role === 'STUDENT')
@@ -72,8 +82,12 @@ export const useUserStore = defineStore('user', () => {
     isAdmin,
     isCoach,
     isCollegeResponsible,
+    canAccessCollegeReview,
     isProjectResponsible,
     assignedProjectCount,
+    assignedProjects,
+    historicalProjects,
+    canAccessResultManagement,
     isStaff,
     managesProject,
     isStudent,

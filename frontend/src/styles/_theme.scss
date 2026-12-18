@@ -74,6 +74,8 @@ button:focus-visible, a:focus-visible { outline: 3px solid #8bc2bb; outline-offs
 .el-input__wrapper, .el-select__wrapper { min-height: 36px; }
 .el-input__wrapper, .el-select__wrapper, .el-textarea__inner { background-color: #fcfdfd; }
 .el-input__inner::placeholder, .el-select__placeholder.is-transparent { color: #98a6ad; }
+.el-checkbox { --el-checkbox-input-border: 1px solid #96aeb4; --el-checkbox-bg-color: #fff; }
+.el-checkbox__inner { border-color: #96aeb4; }
 .el-form-item__label { color: #536773; font-weight: 500; }
 .el-tag { border-radius: 6px; font-weight: 500; }
 .el-avatar { color: #167b70; background: #e3f1ed; font-weight: 600; }

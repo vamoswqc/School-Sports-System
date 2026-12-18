@@ -30,13 +30,13 @@ public class CollegeController {
     }
 
     @GetMapping("/management")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<List<CollegeDirectory.ManagedEntry>> listForManagement() {
         return Result.success(colleges.listForManagement());
     }
 
     @GetMapping("/{id}/eligible-teachers")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public Result<List<CollegeDirectory.TeacherAccount>> eligibleTeachers(@PathVariable Long id) {
         return Result.success(colleges.eligibleTeachers(id));
     }

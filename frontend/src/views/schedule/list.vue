@@ -1,75 +1,28 @@
 <template>
-  <div class="page-container" :class="{ 'management-page': !userStore.isStudent }">
-    <ScheduleEventPicker v-if="usesWorkspace && !applied.eventId" />
-    <el-card v-if="usesWorkspace && applied.eventId" shadow="never" class="management-panel planning-panel" v-loading="planningLoading">
-      <template #header>
-        <div class="management-heading">
+  <div :class="isEmbedded ? 'management-page embedded-pane' : ['page-container', { 'management-page': !userStore.isStudent }]">
+    <el-card shadow="never" :class="isEmbedded ? 'embedded-card' : { 'management-panel': !userStore.isStudent }">
+      <template v-if="!isEmbedded" #header>
+        <div class="schedule-top-header">
           <div class="management-title">
-            <span class="management-title-icon"><el-icon :size="21"><Calendar /></el-icon></span>
+            <span v-if="!userStore.isStudent" class="management-title-icon"><el-icon :size="21"><Calendar /></el-icon></span>
             <div>
-              <h1>{{ planningEvent?.name || '赛事赛程安排' }}</h1>
-              <div v-if="planningEvent" class="planning-event-meta">
-                <el-tag class="management-status" :type="managementStatusType(planningEvent.status)" round disable-transitions>
-                  {{ registrationStatus(planningEvent) ?? planningEvent.statusName }}
-                </el-tag>
-                <span class="management-meta">{{ eventDateText(planningEvent) }}</span>
-                <span v-if="planningEvent.location" class="management-meta">{{ planningEvent.location }}</span>
-              </div>
+              <h1 v-if="!userStore.isStudent">{{ userStore.isEventOrganizer ? '赛程总览' : '赛程查看' }}</h1>
+              <span v-else class="student-schedule-title">赛程查看</span>
             </div>
           </div>
-          <div class="management-actions">
-            <el-button @click="returnToEventPicker"><el-icon><ArrowLeft /></el-icon>返回赛事选择</el-button>
-            <el-button v-if="planningEvent" @click="router.push(eventLink(planningEvent.id))">赛事详情</el-button>
-          </div>
-        </div>
-      </template>
-      <el-empty v-if="planningFailed" :image-size="78" description="赛事信息加载失败">
-        <el-button @click="loadPlanningEvent(applied.eventId)">重试</el-button>
-      </el-empty>
-      <template v-else-if="planningEvent">
-        <div class="planning-project-heading management-heading">
-          <div>
-            <h2>选择运动项目</h2>
-            <p v-if="planningHint" class="management-heading-note">{{ planningHint }}</p>
-          </div>
-          <el-button v-if="canMaintainProjects" type="primary" plain @click="openEventProjects()">
-            赛事项目安排
-          </el-button>
-        </div>
-        <el-empty v-if="!planningProjects.length && !planningLoading" :image-size="65"
-          :description="'本赛事暂无运动项目'">
-          <el-button v-if="canMaintainProjects" type="primary" @click="openEventProjects(true)">新增项目</el-button>
-        </el-empty>
-        <div v-else-if="planningProjects.length">
-          <el-input v-if="planningProjects.length > 8" v-model="projectKeyword" class="planning-project-search"
-            aria-label="查找运动项目" placeholder="查找运动项目" clearable />
-          <div class="planning-projects" role="group" aria-label="选择要编排的运动项目">
-            <button type="button" class="planning-project" :aria-pressed="!applied.sportItemId" @click="selectPlanningProject(null)">
-              <strong>全部项目</strong>
-              <span>{{ planningProjects.length }} 个项目</span>
-            </button>
-            <button v-for="project in visiblePlanningProjects" :key="project.id" type="button" class="planning-project"
-              :aria-pressed="applied.sportItemId === project.id" @click="selectPlanningProject(project.id)">
-              <strong>{{ project.name }}</strong>
-              <span>{{ project.status !== 1 ? '已停用' : project.participationMode === 'TEAM' ? '团队项目' : '个人项目' }}</span>
-            </button>
-          </div>
-          <p v-if="!visiblePlanningProjects.length" class="management-meta">没有匹配的项目</p>
-        </div>
-      </template>
-    </el-card>
-
-    <el-card v-if="!usesWorkspace || planningEvent" shadow="never" :class="{ 'management-panel': !userStore.isStudent }">
-      <template #header>
-        <span v-if="userStore.isStudent">赛程查看</span>
-        <div v-else class="management-heading">
-          <h2 v-if="usesWorkspace">{{ selectedPlanningProject ? selectedPlanningProject.name + (canEditSchedules ? ' · 场次安排' : ' · 场次进度') : '赛事场次' }}</h2>
-          <div v-else class="management-title">
-            <span class="management-title-icon"><el-icon :size="21"><Calendar /></el-icon></span>
-            <h1>赛程查看</h1>
-          </div>
-          <div class="management-actions">
-            <el-button v-if="!usesWorkspace && eventReturnLabel" @click="router.back()">
+          <div class="management-actions schedule-header-controls">
+            <el-select
+              :model-value="applied.eventId"
+              class="schedule-event-select"
+              placeholder="筛选赛事（全部赛事）"
+              clearable
+              filterable
+              :loading="loadingEvents"
+              @update:model-value="onHeaderEventSelect"
+            >
+              <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+            <el-button v-if="eventReturnLabel" @click="router.back()">
               <el-icon><ArrowLeft /></el-icon>{{ eventReturnLabel }}
             </el-button>
             <el-radio-group v-if="usesWorkspace" :model-value="applied.view"
@@ -77,17 +30,64 @@
               <el-radio-button value="agenda">日程</el-radio-button>
               <el-radio-button value="table">表格</el-radio-button>
             </el-radio-group>
-            <el-button v-if="canPlanEvent" type="primary" :disabled="!selectedActiveProject" @click="handleAdd">
-              <el-icon><Plus /></el-icon>新增赛程
+            <el-button v-if="userStore.isEventOrganizer && applied.eventId" type="primary" plain
+              @click="router.push({ name: 'EventDetail', params: { id: applied.eventId }, query: { tab: 'schedules', sportItemId: applied.sportItemId || undefined } })">
+              进入赛事编排
             </el-button>
           </div>
         </div>
       </template>
+
+      <div v-if="isEmbedded && planningEvent" class="embedded-planning-bar" v-loading="planningLoading">
+        <div class="embedded-planning-top">
+          <div class="management-actions">
+            <el-radio-group :model-value="applied.view" @update:model-value="changeView" aria-label="赛程查看方式">
+              <el-radio-button value="agenda">日程</el-radio-button>
+              <el-radio-button value="table">表格</el-radio-button>
+            </el-radio-group>
+            <el-input v-if="planningProjects.length > 6" v-model="projectKeyword" class="planning-project-search"
+              style="margin-bottom: 0;" aria-label="查找运动项目" placeholder="查找运动项目" clearable />
+          </div>
+          <div v-if="canPlanEvent" class="management-actions">
+            <el-button type="success" plain :disabled="!planningProjects.length" @click="openAutoSchedule">
+              一键排赛程
+            </el-button>
+            <el-button type="primary" plain :disabled="!total" :loading="publicationSaving"
+              @click="changeBatchPublication(true)">
+              {{ selectedPlanningProject ? '发布本项目' : '发布全部赛程' }}
+            </el-button>
+            <el-button :disabled="!total" :loading="publicationSaving"
+              @click="changeBatchPublication(false)">
+              {{ selectedPlanningProject ? '撤回本项目' : '撤回发布' }}
+            </el-button>
+            <el-button type="primary" :disabled="!selectedActiveProject" @click="handleAdd">
+              <el-icon><Plus /></el-icon>新增赛程
+            </el-button>
+          </div>
+        </div>
+        <div v-if="planningProjects.length" class="planning-projects" role="group" aria-label="选择要编排的运动项目">
+          <button type="button" class="planning-project" :aria-pressed="!applied.sportItemId" @click="selectPlanningProject(null)">
+            <strong>全部项目</strong>
+            <span>{{ planningProjects.length }} 个项目</span>
+          </button>
+          <button v-for="project in visiblePlanningProjects" :key="project.id" type="button" class="planning-project"
+            :aria-pressed="applied.sportItemId === project.id" @click="selectPlanningProject(project.id)">
+            <strong>{{ project.name }}</strong>
+            <span>
+              {{ project.status !== 1 ? '已停用' : project.participationMode === 'TEAM' ? '团队项目' : '个人项目' }}
+              <template v-if="isOwnProject(project.id)"> · 我负责</template>
+            </span>
+          </button>
+        </div>
+        <el-empty v-else-if="!planningLoading" :image-size="60" description="本赛事暂无运动项目" />
+      </div>
+
       <div v-if="applied.view === 'agenda'" class="schedule-calendar" aria-label="按日查看赛程">
         <div class="calendar-toolbar">
           <div class="calendar-heading">
             <strong>{{ calendarTitle }}</strong>
             <el-button v-if="!showingCalendarWeek" type="primary" link @click="selectWeek(calendarWeek[0])">查看整周</el-button>
+            <el-button v-if="applied.dateRange" type="primary" link @click="clearDateRange">查看全部日期</el-button>
           </div>
           <el-button-group aria-label="切换赛程日期">
             <el-button size="small" @click="moveWeek(-7)">上一周</el-button>
@@ -96,35 +96,35 @@
           </el-button-group>
         </div>
         <div class="calendar-days" role="group" aria-label="选择比赛日期">
-          <button v-for="day in calendarDays" :key="day.date" class="calendar-day" type="button"
-            :aria-label="`${day.date} ${day.label}`" :aria-pressed="selectedDay === day.date"
+          <button v-for="day in calendarDays" :key="day.date"
+            :class="['calendar-day', { 'has-schedule': day.count > 0 }]" type="button"
+            :aria-label="`${day.date} ${day.label}${day.count ? `，${day.count} 场赛程` : '，暂无赛程'}`"
+            :aria-pressed="selectedDay === day.date"
             :aria-current="day.date === todayDate ? 'date' : undefined"
             @click="selectDay(day.date)">
-            <span>{{ day.label }}</span>
-            <strong>{{ day.shortDate }}</strong>
+            <span class="calendar-day-label">{{ day.label }}</span>
+            <strong class="calendar-day-date">{{ day.shortDate }}</strong>
+            <span v-if="day.count > 0" class="calendar-day-badge">
+              <i class="calendar-day-dot" aria-hidden="true"></i>{{ day.count }} 场
+            </span>
+            <span v-else class="calendar-day-empty">—</span>
           </button>
         </div>
       </div>
       <el-form :inline="userStore.isStudent" :label-position="userStore.isStudent ? 'right' : 'top'"
         :class="userStore.isStudent ? 'search-form' : 'management-filters'" @submit.prevent="search">
-        <el-form-item v-if="!usesWorkspace" label="赛事">
-          <el-select v-model="queryParams.eventId" class="event-filter" placeholder="全部赛事" clearable filterable
-            @change="changeFilterEvent">
-            <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="!usesWorkspace" label="运动项目">
-          <el-select v-model="queryParams.sportItemId" class="item-filter" clearable filterable
-            :disabled="!queryParams.eventId" :placeholder="queryParams.eventId ? '全部项目' : '请先选择赛事'">
-            <el-option v-for="item in filterProjectOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
         <el-form-item label="日期范围" :class="{ 'management-date-range': !userStore.isStudent }">
           <el-date-picker v-model="dateRange" class="date-filter" type="daterange" value-format="YYYY-MM-DD"
             start-placeholder="起始日期不限" end-placeholder="截止日期不限" />
         </el-form-item>
         <el-form-item label="场地">
           <el-input v-model="queryParams.location" placeholder="输入场地名称" clearable />
+        </el-form-item>
+        <el-form-item v-if="!isEmbedded && userStore.isProjectResponsible" label="筛选范围">
+          <el-switch v-model="onlyMine" active-text="只看我负责的项目" @change="search" />
+        </el-form-item>
+        <el-form-item v-if="userStore.isStudent">
+          <el-switch v-model="onlyMyEnrolled" active-text="只看我报名的项目" />
         </el-form-item>
         <el-form-item>
           <div class="management-actions">
@@ -136,7 +136,9 @@
 
       <div v-if="!userStore.isStudent && !loadFailed" class="management-results-bar">
         <strong>{{ scheduleRangeLabel }}</strong>
-        <span class="management-meta" aria-live="polite">{{ loading ? '加载中' : '共 ' + total + ' 场赛程' }}</span>
+        <span class="management-meta" aria-live="polite">
+          {{ loading ? '加载中' : `共 ${total} 场赛程` }}
+        </span>
       </div>
 
       <div v-if="applied.view === 'agenda'" v-loading="loading" class="agenda">
@@ -151,13 +153,11 @@
               <div class="agenda-content">
                 <strong>{{ row.sportItemName || '运动项目' }}<template v-if="row.scheduleName"> · {{ row.scheduleName }}</template></strong>
                 <div class="agenda-meta">
-                  <RouterLink v-if="!usesWorkspace && userStore.isCoach && row.eventName" class="schedule-event-link" :to="eventLink(row.eventId)">
+                  <RouterLink v-if="!isEmbedded && row.eventName" class="schedule-event-link" :to="eventLink(row.eventId)">
                     {{ row.eventName }}
                   </RouterLink>
-                  <el-button v-else-if="!usesWorkspace && row.eventName && applied.eventId !== row.eventId" type="primary" link
-                    @click="filterAgendaEvent(row.eventId)">{{ row.eventName }}</el-button>
-                  <span v-else-if="!usesWorkspace">{{ row.eventName || '赛事' }}</span>
-                  <span v-if="row.responsibleCoachName">项目裁判：{{ row.responsibleCoachName }}</span>
+                  <span v-if="row.responsibleCoachName">项目负责人：{{ row.responsibleCoachName }}</span>
+                  <span v-if="row.referee">执裁裁判：{{ row.referee }}</span>
                   <span v-if="row.roundNo">第 {{ row.roundNo }} 轮</span>
                   <span v-if="row.groupNo">{{ row.groupNo }}</span>
                 </div>
@@ -165,31 +165,56 @@
               <div class="agenda-location">
                 <el-icon v-if="!userStore.isStudent"><Location /></el-icon>{{ row.location || '场地待定' }}
               </div>
-              <el-tag :class="{ 'management-status': !userStore.isStudent }" :type="getStatusType(row.status)"
-                :round="!userStore.isStudent" :disable-transitions="!userStore.isStudent">{{ getStatusName(row.status) }}</el-tag>
+              <div class="agenda-tags">
+                <el-tag v-if="usesWorkspace && row.status === 1" class="management-status"
+                  :type="row.published ? 'success' : 'warning'" round disable-transitions>
+                  {{ row.published ? '已发布' : '草稿' }}
+                </el-tag>
+                <el-tag :class="{ 'management-status': !userStore.isStudent }" :type="getStatusType(row.status)"
+                  :round="!userStore.isStudent" :disable-transitions="!userStore.isStudent">{{ getStatusName(row.status) }}</el-tag>
+              </div>
               <StudentScheduleAction v-if="userStore.isStudent" class="agenda-action"
                 :schedule="row" :publication="publicationFor(row)" />
               <div v-if="!usesWorkspace && row.matchesPublished && row.status !== 4" class="agenda-action">
                 <PublishedMatchList :schedule-id="row.id" :title="matchDialogTitle(row)" />
               </div>
-              <div v-if="usesWorkspace && row.matchRequired && row.status !== 4" class="agenda-action">
-                <RouterLink class="schedule-event-link" :to="matchLink(row)">{{ matchActionText(row) }}</RouterLink>
+              <div v-if="usesWorkspace && !row.matchRequired && row.status !== 4" class="agenda-action">
+                <ScheduleParticipantsDialog :schedule-id="row.id" :title="matchDialogTitle(row)"
+                  :status="row.status" :can-score="false" @saved="loadData" />
               </div>
-              <ScheduleManagementActions v-if="canPlanEvent && isOwnProject(row.sportItemId)" class="agenda-action" :status="row.status"
-                :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
-                @edit="handleEdit(row)" @start="handleStart(row)" @complete="handleComplete(row)" @remove="handleDelete(row)" />
+              <div v-if="usesWorkspace && row.matchRequired && row.status !== 4" class="agenda-action management-actions">
+                <RouterLink v-if="userStore.isEventOrganizer || isOwnProject(row.sportItemId)" class="schedule-event-link"
+                  :to="matchLink(row)">{{ matchActionText(row) }}</RouterLink>
+                <PublishedMatchList v-else-if="row.matchesPublished" :schedule-id="row.id" :title="matchDialogTitle(row)" />
+              </div>
+              <div v-if="usesWorkspace && userStore.isEventOrganizer && !isEmbedded" class="agenda-action">
+                <RouterLink class="schedule-event-link"
+                  :to="{ name: 'EventDetail', params: { id: row.eventId }, query: { tab: 'schedules', sportItemId: row.sportItemId } }">
+                  进入赛事编排
+                </RouterLink>
+              </div>
+              <ScheduleManagementActions v-if="canPlanEvent"
+                class="agenda-action" :status="row.status" :published="row.published"
+                :can-manage="canPlanEvent" :can-control="false"
+                :can-start="false" :can-edit="row.projectActive"
+                @edit="handleEdit(row)" @publish="changeSinglePublication(row, true)"
+                @unpublish="changeSinglePublication(row, false)" @start="handleStart(row)"
+                @complete="handleComplete(row)" @remove="handleDelete(row)" />
             </li>
           </ul>
         </section>
-        <el-empty v-if="!loading && !tableData.length" :image-size="!userStore.isStudent ? 78 : undefined" :description="emptyText">
+        <el-empty v-if="!loading && !displayRows.length" :image-size="!userStore.isStudent ? 78 : undefined" :description="emptyText">
           <el-button v-if="loadFailed && !userStore.isStudent" @click="loadData">重试</el-button>
         </el-empty>
       </div>
-      <el-table v-else class="management-table" :data="tableData" v-loading="loading">
+      <el-table v-else class="management-table" :data="displayRows" v-loading="loading">
         <el-table-column prop="sportItemName" label="项目与场次" min-width="176">
           <template #default="{ row }">
             <strong>{{ row.sportItemName || '运动项目' }}</strong>
-            <div class="management-meta">{{ [row.scheduleName, row.roundNo ? '第 ' + row.roundNo + ' 轮' : '', row.groupNo].filter(Boolean).join(' · ') }}</div>
+            <div class="management-meta">
+              <span v-if="!isEmbedded && row.eventName">{{ row.eventName }} · </span>
+              {{ [row.scheduleName, row.roundNo ? '第 ' + row.roundNo + ' 轮' : '', row.groupNo].filter(Boolean).join(' · ') }}
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="比赛时间" width="132">
@@ -198,26 +223,46 @@
             <div class="management-meta">{{ formatTimeRange(row) }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="92">
+        <el-table-column prop="status" label="赛程状态" width="136">
           <template #default="{ row }">
-            <el-tag class="management-status" :type="getStatusType(row.status)" round disable-transitions>{{ getStatusName(row.status) }}</el-tag>
+            <div class="agenda-tags">
+              <el-tag v-if="usesWorkspace" class="management-status" :type="row.published ? 'success' : 'warning'" round disable-transitions>
+                {{ row.published ? '已发布' : '草稿' }}
+              </el-tag>
+              <el-tag class="management-status" :type="getStatusType(row.status)" round disable-transitions>{{ getStatusName(row.status) }}</el-tag>
+            </div>
           </template>
         </el-table-column>
         <el-table-column prop="location" label="场地" min-width="110" show-overflow-tooltip>
           <template #default="{ row }">{{ row.location || '场地待定' }}</template>
         </el-table-column>
-        <el-table-column prop="responsibleCoachName" label="项目裁判" min-width="125">
+        <el-table-column prop="referee" label="执裁裁判" min-width="110">
+          <template #default="{ row }">{{ row.referee || '待分配' }}</template>
+        </el-table-column>
+        <el-table-column prop="responsibleCoachName" label="项目负责人" min-width="120">
           <template #default="{ row }">{{ row.responsibleCoachName || '未指派' }}</template>
         </el-table-column>
-        <el-table-column v-if="usesWorkspace" label="操作" width="168">
+        <el-table-column v-if="usesWorkspace" label="操作" width="235">
           <template #default="{ row }">
-            <RouterLink v-if="row.matchRequired && row.status !== 4" class="schedule-event-link" :to="matchLink(row)">
-              {{ matchActionText(row) }}
+            <template v-if="row.matchRequired && row.status !== 4">
+              <RouterLink v-if="userStore.isEventOrganizer || isOwnProject(row.sportItemId)" class="schedule-event-link"
+                :to="matchLink(row)">{{ matchActionText(row) }}</RouterLink>
+              <PublishedMatchList v-else-if="row.matchesPublished" :schedule-id="row.id" :title="matchDialogTitle(row)" />
+            </template>
+            <ScheduleParticipantsDialog v-else-if="!row.matchRequired && row.status !== 4"
+              :schedule-id="row.id" :title="matchDialogTitle(row)"
+              :status="row.status" :can-score="false" @saved="loadData" />
+            <RouterLink v-if="userStore.isEventOrganizer && !isEmbedded" class="schedule-event-link" style="margin-left: 8px;"
+              :to="{ name: 'EventDetail', params: { id: row.eventId }, query: { tab: 'schedules', sportItemId: row.sportItemId } }">
+              去编排
             </RouterLink>
-            <ScheduleManagementActions v-if="canPlanEvent && isOwnProject(row.sportItemId)" :status="row.status" :can-start="canStartSchedule(row)" :can-edit="row.projectActive"
-              @edit="handleEdit(row)" @start="handleStart(row)"
+            <ScheduleManagementActions v-if="canPlanEvent"
+              :status="row.status" :published="row.published"
+              :can-manage="canPlanEvent" :can-control="false"
+              :can-start="false" :can-edit="row.projectActive"
+              @edit="handleEdit(row)" @publish="changeSinglePublication(row, true)"
+              @unpublish="changeSinglePublication(row, false)" @start="handleStart(row)"
               @complete="handleComplete(row)" @remove="handleDelete(row)" />
-            <span v-else-if="userStore.isEventOrganizer && !row.matchRequired" class="management-meta">由项目裁判执裁</span>
           </template>
         </el-table-column>
         <template #empty>
@@ -241,7 +286,7 @@
       />
     </el-card>
 
-    <!-- 新增/编辑弹窗（仅项目裁判） -->
+    <!-- 新增/编辑弹窗（仅赛事组织者） -->
     <el-dialog v-if="canEditSchedules" v-model="dialogVisible" :title="dialogTitle" width="min(600px, calc(100vw - 24px))" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="rules" class="management-editor" label-position="top">
         <el-form-item label="所属赛事" prop="eventId">
@@ -272,8 +317,11 @@
         <el-form-item label="场地" prop="location">
           <el-input v-model="formData.location" maxlength="200" placeholder="请输入比赛场地" />
         </el-form-item>
-        <el-form-item label="项目裁判" class="management-editor-wide">
-          <span class="schedule-reference">{{ userStore.userInfo?.realName || '本人' }}（由赛事组织者在项目安排中指派）</span>
+        <el-form-item label="执裁裁判（体育学院/体育部教师）" class="management-editor-wide">
+          <el-select v-model="formData.refereeId" clearable filterable placeholder="自动或手动选择本场执裁教师" style="width: 100%">
+            <el-option v-for="coach in peCoachOptions" :key="coach.id" :value="coach.id"
+              :label="`${coach.name}（${coach.username}）${coach.college ? ' · ' + coach.college : ''}`" />
+          </el-select>
         </el-form-item>
         <el-form-item label="备注" prop="remark" class="management-editor-wide">
           <el-input v-model="formData.remark" type="textarea" :rows="2" placeholder="请输入备注" />
@@ -284,11 +332,51 @@
         <el-button type="primary" :loading="submitLoading" @click="handleSubmit">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- 一键排赛程弹窗（仅赛事组织者） -->
+    <el-dialog v-if="canEditSchedules" v-model="autoDialogVisible" title="一键统筹排赛程" width="min(560px, 94vw)" destroy-on-close>
+      <el-alert type="info" :closable="false" show-icon class="mb-10"
+        title="仅在赛事报名截止且无待审核报名时可执行"
+        description="系统将按各项目规则（个人/团队、计时计距分组预赛、对抗项目首轮随机配对）自动生成草稿赛程与对阵，自动避开场地、选手兼项与执裁裁判时间冲突，并从体育学院/体育部教师中均衡分配执裁裁判。" />
+      <el-form :model="autoForm" label-width="120px">
+        <el-form-item label="每场时长(分钟)">
+          <el-input-number v-model="autoForm.slotMinutes" :min="20" :max="180" :step="5" />
+        </el-form-item>
+        <el-form-item label="场间间隔(分钟)">
+          <el-input-number v-model="autoForm.breakMinutes" :min="0" :max="60" :step="5" />
+        </el-form-item>
+        <el-form-item label="每日排程时段">
+          <el-time-picker v-model="autoForm.dayStart" format="HH:mm" value-format="HH:mm" style="width: 120px" />
+          <span style="margin: 0 8px">至</span>
+          <el-time-picker v-model="autoForm.dayEnd" format="HH:mm" value-format="HH:mm" style="width: 120px" />
+        </el-form-item>
+        <el-form-item label="覆盖已有草稿">
+          <el-switch v-model="autoForm.overwriteDrafts" />
+          <span class="management-meta" style="margin-left: 10px">仅替换未发布且未开赛的草稿赛程，保留已发布场次</span>
+        </el-form-item>
+      </el-form>
+      <div v-if="autoResult" class="auto-result-box">
+        <el-alert type="success" :closable="false" show-icon
+          :title="`已排程 ${autoResult.scheduledItems} 个项目，生成 ${autoResult.schedulesCreated} 场赛程草稿、${autoResult.matchesCreated} 组首轮对阵`" />
+        <div v-if="autoResult.warnings.length" class="mt-10">
+          <strong>提示与微调建议：</strong>
+          <ul><li v-for="w in autoResult.warnings" :key="w">{{ w }}</li></ul>
+        </div>
+        <div v-if="autoResult.skippedItems.length" class="mt-10">
+          <strong>未自动排程项目：</strong>
+          <ul><li v-for="s in autoResult.skippedItems" :key="s.sportItemId">{{ s.sportItemName }}：{{ s.reason }}</li></ul>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="autoDialogVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="autoLoading" @click="submitAutoSchedule">开始自动编排</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, reactive, watch } from 'vue'
+import { computed, onMounted, ref, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import { ArrowLeft, Calendar, Location } from '@element-plus/icons-vue'
@@ -296,13 +384,14 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
-import { managementStatusType, registrationStatus } from '../event/registrationStatus'
-import StudentScheduleAction from './StudentScheduleAction.vue'
-import ScheduleEventPicker from './ScheduleEventPicker.vue'
 import ScheduleManagementActions from './ScheduleManagementActions.vue'
+import ScheduleParticipantsDialog from './ScheduleParticipantsDialog.vue'
 import PublishedMatchList from './PublishedMatchList.vue'
-import { eventDateText, type PlanningEvent } from './planningEvent'
+import { type PlanningEvent } from './planningEvent'
 import { useProjectPublication } from './useProjectPublication'
+
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number }>()
+const isEmbedded = computed(() => !!props.embeddedEventId)
 
 const userStore = useUserStore()
 const route = useRoute()
@@ -310,7 +399,7 @@ const router = useRouter()
 const publicationFor = useProjectPublication()
 type View = 'agenda' | 'table'
 type DateRange = [string, string]
-type ScheduleOption = { id: number; name: string }
+type ScheduleOption = { id: number; name: string; status?: number; participationScope?: string; sportItemCount?: number; startDate?: string; location?: string; participationMode?: string }
 type PlanningProject = ScheduleOption & { status: number; participationMode?: string; responsibleCoachId?: number | null }
 type ScheduleRow = {
   id: number
@@ -318,8 +407,11 @@ type ScheduleRow = {
   sportItemId: number
   responsibleCoachId?: number | null
   responsibleCoachName?: string
+  referee?: string
+  refereeId?: number | null
   projectActive: boolean
   matchRequired: boolean
+  published: boolean
   matchesPublished: boolean
   matchDate: string
   startTime?: string
@@ -333,25 +425,48 @@ type ScheduleRow = {
   remark?: string
   status: number
 }
+type PeCoach = { id: number; name: string; username: string; college?: string }
+type AutoScheduleResult = {
+  schedulesCreated: number
+  matchesCreated: number
+  scheduledItems: number
+  skippedItems: { sportItemId: number; sportItemName: string; reason: string }[]
+  warnings: string[]
+}
 type ScheduleQuery = {
   eventId: number | null
   sportItemId: number | null
   location: string
   dateRange: DateRange | null
   legacyHistory: boolean
+  onlyMine: boolean
   current: number
   size: number
   view: View
 }
 
-const canEditSchedules = computed(() => userStore.isCoach && userStore.isProjectResponsible)
+const canEditSchedules = computed(() => userStore.isEventOrganizer)
 const usesWorkspace = computed(() => userStore.isStaff)
-const defaultView: View = usesWorkspace.value ? 'table' : 'agenda'
+const defaultView: View = 'agenda'
 const defaultSize = usesWorkspace.value ? 10 : 20
 const pageSizes = [10, 20, 50, 100]
 const dateRange = ref<DateRange | null>(null)
 const todayDate = dayjs().format('YYYY-MM-DD')
-const applied = computed<ScheduleQuery>(() => readQuery())
+const onlyMine = ref(false)
+const onlyMyEnrolled = ref(false)
+const enrolledProjectKeys = ref<Set<string>>(new Set())
+const embeddedState = reactive<ScheduleQuery>({
+  eventId: props.embeddedEventId ?? null,
+  sportItemId: queryId(route.query.sportItemId),
+  location: '',
+  dateRange: null,
+  legacyHistory: false,
+  onlyMine: false,
+  current: 1,
+  size: defaultSize,
+  view: 'agenda'
+})
+const applied = computed<ScheduleQuery>(() => (isEmbedded.value ? { ...embeddedState } : readQuery()))
 const eventReturnLabel = computed(() => {
   if (route.name !== 'Schedules') return undefined
   const back = router.options.history.state.back
@@ -365,7 +480,11 @@ const selectedDay = computed(() => {
   const range = applied.value.dateRange
   return range && range[0] === range[1] ? range[0] : undefined
 })
-const calendarWeek = computed(() => weekRange(applied.value.dateRange?.[0] ?? todayDate))
+const calendarWeek = computed(() => {
+  const anchor = applied.value.dateRange?.[0]
+    ?? (isEmbedded.value ? (dayGroups.value[0]?.date ?? planningEvent.value?.startDate ?? todayDate) : todayDate)
+  return weekRange(anchor)
+})
 const showingCalendarWeek = computed(() => applied.value.dateRange?.[0] === calendarWeek.value[0]
   && applied.value.dateRange?.[1] === calendarWeek.value[1])
 const calendarStart = computed(() => dayjs(calendarWeek.value[0]).locale('zh-cn'))
@@ -374,10 +493,24 @@ const calendarTitle = computed(() => {
   const endFormat = end.year() === calendarStart.value.year() ? 'M月D日' : 'YYYY年M月D日'
   return `${calendarStart.value.format('YYYY年M月D日')} – ${end.format(endFormat)}`
 })
+const weekSchedules = ref<ScheduleRow[]>([])
+let weekSummaryRequest = 0
+const weekScheduleCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of filterDisplayRows(weekSchedules.value)) {
+    counts.set(row.matchDate, (counts.get(row.matchDate) ?? 0) + 1)
+  }
+  return counts
+})
 const calendarDays = computed(() => Array.from({ length: 7 }, (_, index) => {
   const day = calendarStart.value.add(index, 'day')
   const date = day.format('YYYY-MM-DD')
-  return { date, label: date === todayDate ? '今天' : day.format('ddd'), shortDate: day.format('M/D') }
+  return {
+    date,
+    label: date === todayDate ? '今天' : day.format('ddd'),
+    shortDate: day.format('M/D'),
+    count: weekScheduleCounts.value.get(date) ?? 0
+  }
 }))
 let scheduleRequest = 0
 const loading = ref(false)
@@ -385,6 +518,7 @@ const loadFailed = ref(false)
 const tableData = ref<ScheduleRow[]>([])
 const total = ref(0)
 const eventOptions = ref<ScheduleOption[]>([])
+const loadingEvents = ref(false)
 const filterProjectOptions = ref<ScheduleOption[]>([])
 const planningEvent = ref<PlanningEvent>()
 const planningProjects = ref<PlanningProject[]>([])
@@ -393,31 +527,18 @@ const planningFailed = ref(false)
 const projectKeyword = ref('')
 let planningRequest = 0
 
-const canMaintainProjects = computed(() => userStore.isEventOrganizer && [1, 2].includes(planningEvent.value?.status ?? 0))
-const canPlanEvent = computed(() => canEditSchedules.value && [2, 3].includes(planningEvent.value?.status ?? 0))
+const canPlanEvent = computed(() =>
+  isEmbedded.value && canEditSchedules.value && [2, 3].includes(props.eventStatus ?? planningEvent.value?.status ?? 0)
+)
 const selectedPlanningProject = computed(() => planningProjects.value.find(project => project.id === applied.value.sportItemId))
-const selectedActiveProject = computed(() => selectedPlanningProject.value?.status === 1 && isOwnProject(selectedPlanningProject.value.id))
+const selectedActiveProject = computed(() => selectedPlanningProject.value?.status === 1)
 function isOwnProject(sportItemId?: number | null) {
-  if (!canEditSchedules.value || !sportItemId) return false
-  const project = planningProjects.value.find(item => item.id === sportItemId)
-  if (!project) return false
-  return project.responsibleCoachId === userStore.userInfo?.userId
+  if (!userStore.isCoach || !sportItemId) return false
+  return userStore.managesProject(sportItemId)
 }
 const visiblePlanningProjects = computed(() => {
   const keyword = projectKeyword.value.trim().toLowerCase()
   return planningProjects.value.filter(project => project.name.toLowerCase().includes(keyword))
-})
-const planningHint = computed(() => {
-  if (userStore.isEventOrganizer) {
-    return planningEvent.value?.status === 1
-      ? '可点击右侧「赛事项目安排」配置项目并指派项目裁判；赛事发布后由各项目裁判安排场次。'
-      : '赛事组织者只读督导视图；具体场次编排、开赛与完赛由各项目裁判负责。'
-  }
-  if (!canPlanEvent.value) return '当前赛事可查阅项目与赛程。'
-  if (applied.value.sportItemId && !selectedPlanningProject.value) return '所选项目不在你负责的项目中，请重新选择。'
-  if (selectedPlanningProject.value && !selectedActiveProject.value) return '该项目已停用，可查阅已有场次。'
-  if (planningProjects.value.length && !selectedPlanningProject.value) return '选择一个本人负责的项目即可新增该项目的赛程。'
-  return ''
 })
 
 const queryParams = reactive({
@@ -426,9 +547,18 @@ const queryParams = reactive({
   sportItemId: null as number | null
 })
 
+function filterDisplayRows(rows: ScheduleRow[]) {
+  if (userStore.isStudent && onlyMyEnrolled.value) {
+    return rows.filter(row => enrolledProjectKeys.value.has(`${row.eventId}:${row.sportItemId}`))
+  }
+  return rows
+}
+
+const displayRows = computed(() => filterDisplayRows(tableData.value))
+
 const dayGroups = computed(() => {
   const groups = new Map<string, ScheduleRow[]>()
-  for (const row of tableData.value) {
+  for (const row of displayRows.value) {
     if (!groups.has(row.matchDate)) groups.set(row.matchDate, [])
     groups.get(row.matchDate)?.push(row)
   }
@@ -437,9 +567,11 @@ const dayGroups = computed(() => {
 
 const emptyText = computed(() => {
   if (loadFailed.value) return '赛程加载失败，请重新查询'
+  if (applied.value.onlyMine) return '当前筛选范围内暂无我负责项目的赛程'
+  if (onlyMyEnrolled.value) return '当前筛选范围内暂无我报名项目的赛程'
   if (selectedDay.value) return `${dayjs(selectedDay.value).format('M月D日')}没有符合条件的赛程`
   if (showingCalendarWeek.value) return '这周没有符合条件的赛程'
-  if (usesWorkspace.value && !applied.value.dateRange && !applied.value.location && !applied.value.legacyHistory) {
+  if (isEmbedded.value && !applied.value.dateRange && !applied.value.location && !applied.value.legacyHistory) {
     return selectedPlanningProject.value ? '该项目暂无赛程' : '本赛事暂无赛程'
   }
   return '没有符合条件的赛程'
@@ -456,12 +588,24 @@ const submitLoading = ref(false)
 const formRef = ref<FormInstance>()
 const editingSchedule = ref<ScheduleRow>()
 const dialogTitle = computed(() => editingSchedule.value ? '编辑赛程' : '新增赛程')
+const peCoachOptions = ref<PeCoach[]>([])
+const publicationSaving = ref(false)
+const autoDialogVisible = ref(false)
+const autoLoading = ref(false)
+const autoResult = ref<AutoScheduleResult | null>(null)
+const autoForm = reactive({
+  slotMinutes: 45,
+  breakMinutes: 15,
+  dayStart: '08:30',
+  dayEnd: '18:00',
+  overwriteDrafts: true
+})
 
 const formData = reactive({
   eventId: null as number | null,
   sportItemId: null as number | null,
   scheduleName: '',
-  responsibleCoachId: null as number | null,
+  refereeId: null as number | null,
   roundNo: 1,
   groupNo: '',
   matchDate: '',
@@ -491,7 +635,7 @@ function readQuery(): ScheduleQuery {
   const fromDate = queryDate(query.fromDate)
   const toDate = queryDate(query.toDate)
   const size = queryId(query.size)
-  const view: View = usesWorkspace.value && query.view === 'agenda' ? 'agenda' : defaultView
+  const view: View = usesWorkspace.value && query.view === 'table' ? 'table' : defaultView
   const explicitRange: DateRange | null = fromDate && toDate && fromDate <= toDate ? [fromDate, toDate] : null
   const legacyHistory = !explicitRange && query.period === 'history'
   let dates = explicitRange
@@ -505,11 +649,36 @@ function readQuery(): ScheduleQuery {
     location: typeof query.location === 'string' ? query.location : '',
     dateRange: dates,
     legacyHistory,
+    onlyMine: query.onlyMine === '1' || query.onlyMine === 'true',
     current: queryId(query.current) || 1,
     size: size && pageSizes.includes(size) ? size : defaultSize,
     view
   }
 }
+
+onMounted(async () => {
+  if (userStore.isStudent) {
+    try {
+      const res = await get<{ eventId: number; sportItemId: number; status: string }[]>('/registrations/my')
+      const keys = new Set<string>()
+      for (const r of (res.data || [])) {
+        if (r.status === 'APPROVED') keys.add(`${r.eventId}:${r.sportItemId}`)
+      }
+      enrolledProjectKeys.value = keys
+    } catch {
+      // ignore
+    }
+  }
+})
+
+watch(() => props.embeddedEventId, id => {
+  if (!id) return
+  embeddedState.eventId = id
+  embeddedState.sportItemId = queryId(route.query.sportItemId)
+  embeddedState.current = 1
+  void loadPlanningEvent(id)
+  void loadData()
+})
 
 function queryDate(value: unknown) {
   return typeof value === 'string' && dayjs(value).format('YYYY-MM-DD') === value ? value : undefined
@@ -525,27 +694,28 @@ function defaultDates(view: View, eventId: number | null): DateRange | null {
 }
 
 watch(applied, (state, previous) => {
+  if (isEmbedded.value) {
+    queryParams.eventId = props.embeddedEventId ?? null
+    queryParams.sportItemId = state.sportItemId
+    queryParams.location = state.location
+    dateRange.value = state.dateRange
+    if (!previous || previous.eventId !== state.eventId) {
+      dialogVisible.value = false
+      projectKeyword.value = ''
+      void loadPlanningEvent(state.eventId)
+    }
+    void loadData()
+    return
+  }
   if (route.name !== 'Schedules') return
   const eventChanged = queryParams.eventId !== state.eventId
   queryParams.eventId = state.eventId
   queryParams.sportItemId = state.sportItemId
   queryParams.location = state.location
+  onlyMine.value = state.onlyMine
   dateRange.value = state.dateRange
-  if (usesWorkspace.value) {
-    if (!previous || previous.eventId !== state.eventId) {
-      dialogVisible.value = false
-      projectKeyword.value = ''
-      tableData.value = []
-      total.value = 0
-      void loadPlanningEvent(state.eventId)
-    }
-    if (!state.eventId) {
-      ++scheduleRequest
-      loading.value = false
-      return
-    }
-  } else if (!previous || eventChanged) {
-    if (!eventOptions.value.length || state.eventId && !eventOptions.value.some(event => event.id === state.eventId)) {
+  if (!previous || eventChanged) {
+    if (!eventOptions.value.length || (state.eventId && !eventOptions.value.some(event => event.id === state.eventId))) {
       void loadEventOptions(state.eventId)
     }
     void loadFilterProjects()
@@ -576,31 +746,13 @@ async function loadPlanningEvent(eventId: number | null) {
   }
 }
 
-function returnToEventPicker() {
-  const back = router.options.history.state.back
-  if (typeof back === 'string') {
-    const previous = router.resolve(back)
-    if (previous.name === 'Schedules' && !queryId(previous.query.eventId)) {
-      router.back()
-      return
-    }
-  }
-  void router.push({ name: 'Schedules' })
-}
-
 function selectPlanningProject(sportItemId: number | null) {
   if (sportItemId === applied.value.sportItemId) return
   void updateQuery({ ...applied.value, sportItemId, current: 1 })
 }
 
-function openEventProjects(create = false) {
-  if (!canMaintainProjects.value || !planningEvent.value) return
-  void router.push({ name: 'SportItems', query: {
-    eventId: planningEvent.value.id, fromSchedule: '1', create: create ? '1' : undefined
-  } })
-}
-
 async function loadEventOptions(eventId: number | null) {
+  loadingEvents.value = true
   try {
     const res = await get<{ records: ScheduleOption[] }>('/events', { size: 100 })
     eventOptions.value = res.data.records || []
@@ -610,6 +762,8 @@ async function loadEventOptions(eventId: number | null) {
     }
   } catch {
     // 请求错误由全局提示处理
+  } finally {
+    loadingEvents.value = false
   }
 }
 
@@ -619,15 +773,60 @@ async function loadFilterProjects() {
   if (!eventId) return
   try {
     const res = await get<ScheduleOption[]>(`/sport-items/event/${eventId}`, { includeInactive: !userStore.isStudent })
-    if (queryParams.eventId === eventId) filterProjectOptions.value = res.data
+    if (queryParams.eventId === eventId) {
+      filterProjectOptions.value = res.data || []
+    }
   } catch {
     // 请求错误由全局提示处理
   }
 }
 
+function onHeaderEventSelect(val: number | string | null | undefined) {
+  const eventId = typeof val === 'number' && val > 0 ? val : null
+  queryParams.eventId = eventId
+  queryParams.sportItemId = null
+  void updateQuery({
+    ...applied.value,
+    eventId,
+    sportItemId: null,
+    dateRange: eventId ? null : defaultDates(applied.value.view, null),
+    current: 1
+  })
+}
+
 function changeFilterEvent() {
   queryParams.sportItemId = null
   void loadFilterProjects()
+}
+
+watch(calendarWeek, () => {
+  if (applied.value.view === 'agenda') void loadWeekSummary()
+})
+
+async function loadWeekSummary() {
+  if (applied.value.view !== 'agenda') return
+  const request = ++weekSummaryRequest
+  if (showingCalendarWeek.value && !loadFailed.value && total.value <= tableData.value.length) {
+    weekSchedules.value = tableData.value
+    return
+  }
+  const state = applied.value
+  try {
+    const res = await get<{ records: ScheduleRow[]; total: number }>('/schedules', {
+      eventId: state.eventId,
+      sportItemId: state.sportItemId,
+      location: state.location || undefined,
+      fromDate: calendarWeek.value[0],
+      toDate: calendarWeek.value[1],
+      onlyMine: state.onlyMine || undefined,
+      current: 1,
+      size: 200
+    })
+    if (request !== weekSummaryRequest || (!isEmbedded.value && route.name !== 'Schedules')) return
+    weekSchedules.value = res.data.records || []
+  } catch {
+    if (request === weekSummaryRequest) weekSchedules.value = []
+  }
 }
 
 async function loadData() {
@@ -643,10 +842,11 @@ async function loadData() {
       fromDate: state.dateRange?.[0],
       toDate: state.legacyHistory ? dayjs(todayDate).subtract(1, 'day').format('YYYY-MM-DD') : state.dateRange?.[1],
       latestFirst: state.legacyHistory || (!usesWorkspace.value && state.view === 'agenda' && !state.dateRange),
+      onlyMine: state.onlyMine || undefined,
       current: state.current,
       size: state.size
     })
-    if (request !== scheduleRequest || route.name !== 'Schedules') return
+    if (request !== scheduleRequest || (!isEmbedded.value && route.name !== 'Schedules')) return
     const lastPage = Math.max(1, Math.ceil(res.data.total / state.size))
     if (state.current > lastPage) {
       void updateQuery({ ...state, current: lastPage })
@@ -654,10 +854,12 @@ async function loadData() {
     }
     tableData.value = res.data.records
     total.value = res.data.total
+    void loadWeekSummary()
   } catch {
     if (request === scheduleRequest) {
       tableData.value = []
       total.value = 0
+      weekSchedules.value = []
       loadFailed.value = true
     }
   } finally {
@@ -673,11 +875,16 @@ function search() {
     location: queryParams.location.trim(),
     dateRange: dateRange.value,
     legacyHistory: false,
+    onlyMine: onlyMine.value,
     current: 1
   })
 }
 
 function updateQuery(state: ScheduleQuery) {
+  if (isEmbedded.value) {
+    Object.assign(embeddedState, state)
+    return Promise.resolve()
+  }
   const to = {
     name: 'Schedules',
     query: {
@@ -687,12 +894,18 @@ function updateQuery(state: ScheduleQuery) {
       fromDate: state.dateRange?.[0],
       toDate: state.dateRange?.[1],
       period: state.legacyHistory ? 'history' : !state.dateRange && defaultDates(state.view, state.eventId) ? 'all' : undefined,
+      onlyMine: state.onlyMine ? '1' : undefined,
       current: state.current > 1 ? state.current : undefined,
       size: state.size === defaultSize ? undefined : state.size,
       view: state.view === defaultView ? undefined : state.view
     }
   }
   return router.resolve(to).fullPath === route.fullPath ? loadData() : router.replace(to)
+}
+
+function clearDateRange() {
+  dateRange.value = null
+  search()
 }
 
 function changeView(value: unknown) {
@@ -727,13 +940,11 @@ function moveWeek(days: number) {
   else selectWeek(date)
 }
 
-function filterAgendaEvent(eventId: number) {
-  void updateQuery({ ...applied.value, eventId, sportItemId: null, current: 1 })
-}
-
 function resetQuery() {
   queryParams.location = ''
-  if (!usesWorkspace.value) {
+  onlyMine.value = false
+  onlyMyEnrolled.value = false
+  if (!isEmbedded.value) {
     queryParams.eventId = null
     changeFilterEvent()
   }
@@ -756,8 +967,13 @@ function eventLink(eventId: number) {
 }
 
 function matchLink(row: ScheduleRow) {
-  return { name: 'Matches', query: {
-    tab: 'arranged', eventId: row.eventId, sportItemId: row.sportItemId, scheduleId: row.id, roundNo: row.roundNo ?? 1
+  if (userStore.isEventOrganizer) {
+    return { name: 'EventDetail', params: { id: row.eventId }, query: {
+      tab: 'matches', sportItemId: row.sportItemId, scheduleId: row.id, roundNo: row.roundNo ?? 1
+    } }
+  }
+  return { name: 'Results', query: {
+    tab: 'matches', eventId: row.eventId, sportItemId: row.sportItemId, scheduleId: row.id
   } }
 }
 
@@ -766,12 +982,10 @@ function matchDialogTitle(row: ScheduleRow) {
 }
 
 function matchActionText(row: ScheduleRow) {
-  if (!canEditSchedules.value) return '查看对阵'
+  const locked = isEmbedded.value && [4, 5].includes(props.eventStatus ?? planningEvent.value?.status ?? 0)
+  if (locked) return '查看对阵'
+  if (!userStore.isEventOrganizer) return row.matchesPublished && row.status !== 3 ? '去成绩管理录分' : '查看对阵'
   return row.matchesPublished || row.status !== 1 ? '查看对阵' : '编排对阵'
-}
-
-function canStartSchedule(row: ScheduleRow) {
-  return planningEvent.value?.status === 3 && row.projectActive && (!row.matchRequired || row.matchesPublished)
 }
 
 function outsideEventDates(date: Date) {
@@ -800,26 +1014,38 @@ function getStatusName(status: number) {
   return map[status] || '未知'
 }
 
+async function ensurePeCoaches() {
+  if (!userStore.isEventOrganizer || peCoachOptions.value.length) return
+  try {
+    peCoachOptions.value = (await get<PeCoach[]>('/schedules/coaches')).data || []
+  } catch {
+    // 错误由全局提示处理
+  }
+}
+
 async function handleAdd() {
   const event = planningEvent.value
   const project = selectedPlanningProject.value
   if (!canPlanEvent.value || !event || project?.status !== 1) return
+  await ensurePeCoaches()
   const day = selectedDay.value && !outsideEventDates(dayjs(selectedDay.value).toDate()) ? selectedDay.value : undefined
   const onlyDate = event.startDate === event.endDate ? event.startDate : undefined
   editingSchedule.value = undefined
   Object.assign(formData, {
-    eventId: event.id, sportItemId: project.id, scheduleName: '', roundNo: 1,
+    eventId: event.id, sportItemId: project.id, scheduleName: '', refereeId: null, roundNo: 1,
     groupNo: '', matchDate: day ?? onlyDate ?? '', startTime: '', endTime: '', location: '', remark: ''
   })
   dialogVisible.value = true
 }
 
 async function handleEdit(row: ScheduleRow) {
+  await ensurePeCoaches()
   editingSchedule.value = row
   Object.assign(formData, {
     eventId: row.eventId,
     sportItemId: row.sportItemId,
     scheduleName: row.scheduleName ?? '',
+    refereeId: row.refereeId ?? null,
     roundNo: row.roundNo ?? 1,
     groupNo: row.groupNo ?? '',
     matchDate: row.matchDate,
@@ -829,6 +1055,75 @@ async function handleEdit(row: ScheduleRow) {
     remark: row.remark ?? ''
   })
   dialogVisible.value = true
+}
+
+function openAutoSchedule() {
+  if (!planningEvent.value) return
+  autoResult.value = null
+  autoDialogVisible.value = true
+}
+
+async function submitAutoSchedule() {
+  if (!planningEvent.value || autoLoading.value) return
+  autoLoading.value = true
+  try {
+    const res = await post<AutoScheduleResult>('/schedules/auto-arrange', {
+      eventId: planningEvent.value.id,
+      slotMinutes: autoForm.slotMinutes,
+      breakMinutes: autoForm.breakMinutes,
+      dayStart: autoForm.dayStart,
+      dayEnd: autoForm.dayEnd,
+      overwriteDrafts: autoForm.overwriteDrafts
+    })
+    autoResult.value = res.data
+    ElMessage.success(`自动编排完成，生成 ${res.data.schedulesCreated} 场赛程草稿`)
+    await loadData()
+  } catch {
+    // 接口错误由全局提示处理
+  } finally {
+    autoLoading.value = false
+  }
+}
+
+async function changeBatchPublication(published: boolean) {
+  if (!planningEvent.value || publicationSaving.value) return
+  const scopeName = selectedPlanningProject.value ? `项目「${selectedPlanningProject.value.name}」` : `赛事「${planningEvent.value.name}」全部`
+  const action = published ? '发布' : '撤回发布'
+  const confirmed = await ElMessageBox.confirm(`确定${action}${scopeName}的赛程吗？`, `${action}赛程`, { type: 'warning' })
+    .then(() => true, () => false)
+  if (!confirmed) return
+  publicationSaving.value = true
+  try {
+    await put('/schedules/publication', null, {
+      params: {
+        eventId: planningEvent.value.id,
+        sportItemId: selectedPlanningProject.value?.id,
+        published
+      }
+    })
+    ElMessage.success(`已${action}赛程`)
+    await loadData()
+  } finally {
+    publicationSaving.value = false
+  }
+}
+
+async function changeSinglePublication(row: ScheduleRow, published: boolean) {
+  if (publicationSaving.value) return
+  const action = published ? '发布' : '撤回发布'
+  const confirmed = await ElMessageBox.confirm(`确定${action}「${row.sportItemName || ''} · ${row.scheduleName || '该场次'}」吗？`, `${action}赛程`, { type: 'warning' })
+    .then(() => true, () => false)
+  if (!confirmed) return
+  publicationSaving.value = true
+  try {
+    await put('/schedules/publication', null, {
+      params: { eventId: row.eventId, scheduleId: row.id, published }
+    })
+    ElMessage.success(`已${action}赛程`)
+    await loadData()
+  } finally {
+    publicationSaving.value = false
+  }
 }
 
 async function handleSubmit() {
@@ -896,6 +1191,29 @@ async function handleDelete(row: ScheduleRow) {
   margin-bottom: 16px;
 }
 
+.embedded-card {
+  border: 0;
+  background: transparent;
+}
+
+.embedded-card :deep(> .el-card__body) {
+  padding: 4px 0 0;
+}
+
+.embedded-planning-bar {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.embedded-planning-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 14px;
+}
+
 .planning-event-meta {
   display: flex;
   flex-wrap: wrap;
@@ -959,6 +1277,24 @@ async function handleDelete(row: ScheduleRow) {
   overflow-wrap: anywhere;
 }
 
+.agenda-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.auto-result-box {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.auto-result-box ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--el-text-color-regular);
+}
+
 .schedule-calendar { margin-bottom: 18px; }
 .calendar-toolbar {
   display: flex;
@@ -980,22 +1316,75 @@ async function handleDelete(row: ScheduleRow) {
   display: grid;
   justify-items: center;
   gap: 4px;
-  padding: 8px 4px;
+  padding: 10px 6px;
   cursor: pointer;
   border: 1px solid var(--el-border-color-light);
-  border-radius: var(--el-border-radius-base);
+  border-radius: 9px;
   background: var(--el-fill-color-lighter);
-  color: var(--el-text-color-regular);
+  color: var(--el-text-color-secondary);
   font: inherit;
   white-space: nowrap;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
-.calendar-day span { font-size: 12px; }
-.calendar-day[aria-current='date'] span { color: var(--el-color-primary); }
-.calendar-day:hover, .calendar-day:focus-visible, .calendar-day[aria-pressed='true'] {
-  color: var(--el-color-primary);
-  border-color: var(--el-color-primary);
+.calendar-day-label { font-size: 12px; }
+.calendar-day-date { font-size: 15px; line-height: 1.25; }
+.calendar-day-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: rgba(15, 118, 110, 0.14);
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
 }
-.calendar-day[aria-pressed='true'] { background: var(--el-color-primary-light-9); }
+.calendar-day-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0f766e;
+}
+.calendar-day-empty {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--el-text-color-placeholder);
+}
+.calendar-day.has-schedule {
+  background: linear-gradient(180deg, #effaf6 0%, #dff3ec 100%);
+  border-color: #5cb49b;
+  color: #0f5e54;
+  box-shadow: 0 2px 6px rgba(15, 118, 110, 0.08);
+}
+.calendar-day.has-schedule .calendar-day-label { color: #0f766e; font-weight: 500; }
+.calendar-day[aria-current='date']:not([aria-pressed='true']) .calendar-day-label {
+  color: #0f766e;
+  font-weight: 600;
+}
+.calendar-day:hover, .calendar-day:focus-visible {
+  color: #0f766e;
+  border-color: #4aa38a;
+}
+.calendar-day[aria-pressed='true'],
+.calendar-day.has-schedule[aria-pressed='true'] {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.22);
+}
+.calendar-day[aria-pressed='true'] .calendar-day-label,
+.calendar-day[aria-pressed='true'] .calendar-day-date,
+.calendar-day[aria-pressed='true'] .calendar-day-empty {
+  color: #fff;
+}
+.calendar-day[aria-pressed='true'] .calendar-day-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.calendar-day[aria-pressed='true'] .calendar-day-dot {
+  background: #fff;
+}
 
 .event-filter { width: min(240px, 60vw); }
 .item-filter { width: min(190px, 60vw); }
@@ -1039,21 +1428,14 @@ async function handleDelete(row: ScheduleRow) {
   gap: 8px;
 }
 
-.management-page .calendar-day {
+.management-page .calendar-day:not(.has-schedule):not([aria-pressed='true']) {
   background: #fff;
   border-color: var(--management-border);
   border-radius: 9px;
 }
 
-.management-page .calendar-day[aria-current='date'] {
-  color: var(--management-accent);
-  border-color: #a6cdbf;
-}
-
-.management-page .calendar-day[aria-pressed='true'] {
-  background: #eaf4f2;
-  color: var(--management-accent);
-  border-color: #81b5a3;
+.management-page .calendar-day[aria-current='date']:not([aria-pressed='true']) {
+  border-color: #7ab8a6;
 }
 
 .management-page .agenda-day h3 {
@@ -1112,6 +1494,31 @@ async function handleDelete(row: ScheduleRow) {
   border-top: 1px solid var(--management-border);
   justify-self: stretch;
   justify-content: flex-end;
+}
+
+.schedule-top-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.student-schedule-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f3c46;
+}
+
+.schedule-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.schedule-event-select {
+  width: min(260px, 72vw);
 }
 
 @media (max-width: 900px) {

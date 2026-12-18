@@ -29,7 +29,7 @@ public class EventAccess {
     private final com.sports.modules.sportitem.service.ProjectCoachAccess projectCoaches;
 
     public void restrict(LambdaQueryWrapper<Event> query) {
-        if (SecurityUtils.isStudent()) query.in(Event::getStatus, REGISTRATION, ONGOING, ENDED);
+        if (!SecurityUtils.isAdmin()) query.in(Event::getStatus, REGISTRATION, ONGOING, ENDED);
     }
 
     public <T> void restrict(LambdaQueryWrapper<T> query, SFunction<T, Long> eventId) {
@@ -45,7 +45,7 @@ public class EventAccess {
     }
 
     private <T> void restrict(LambdaQueryWrapper<T> query, SFunction<T, Long> eventId, boolean competitionManagement) {
-        if (SecurityUtils.isStaff()) {
+        if (SecurityUtils.isAdmin()) {
             return;
         }
         LambdaQueryWrapper<Event> events = new LambdaQueryWrapper<Event>().select(Event::getId);
@@ -63,7 +63,7 @@ public class EventAccess {
         if (event == null) {
             throw new BusinessException(ResultCode.EVENT_NOT_FOUND);
         }
-        if (SecurityUtils.isStudent()
+        if (!SecurityUtils.isAdmin()
                 && !List.of(REGISTRATION, ONGOING, ENDED).contains(event.getStatus())) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }

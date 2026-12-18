@@ -30,6 +30,11 @@ public class CompetitionResultVO {
      * 赛事名称
      */
     private String eventName;
+
+    /**
+     * 赛事状态 (1-草稿 2-报名中 3-进行中 4-已结束 5-已取消)
+     */
+    private Integer eventStatus;
     
     /**
      * 运动项目ID

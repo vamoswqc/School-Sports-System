@@ -1,5 +1,6 @@
 <template>
-  <div class="page-container" :class="{ 'management-page': !userStore.isStudent }">
+  <EventWorkspace v-if="userStore.isEventOrganizer" :event-id="Number(route.params.id)" />
+  <div v-else class="page-container" :class="{ 'management-page': !userStore.isStudent }">
     <el-card shadow="never" v-loading="loading" :class="{ 'management-panel': !userStore.isStudent }">
       <template #header>
         <div v-if="userStore.isStudent" class="card-header">
@@ -7,7 +8,7 @@
           <div class="event-header-actions">
             <el-button v-if="eventData.id" type="primary" plain @click="showProjects">查看项目</el-button>
             <el-button v-if="userStore.isStudent && [3, 4].includes(eventData.status)" type="primary" plain
-              @click="viewPublishedResults()">查看公示</el-button>
+              @click="viewPublishedResults()">查看已发布成绩</el-button>
             <el-button v-if="!returnLabel" @click="goBack">{{ previousPage === 'Schedules' ? '返回赛程' : '返回列表' }}</el-button>
           </div>
         </div>
@@ -29,6 +30,8 @@
               <el-icon><ArrowLeft /></el-icon>{{ previousPage === 'Schedules' ? '返回赛程' : '返回列表' }}
             </el-button>
             <el-button v-if="eventData.id" type="primary" plain @click="showProjects">查看项目</el-button>
+            <el-button v-if="userStore.isCoach && [3, 4].includes(eventData.status)" type="primary" plain
+              @click="viewPublishedResults()">查看公示成绩</el-button>
             <el-button v-if="canOpenRegistrations" type="primary" @click="goToRegistrations()">
               报名名单
             </el-button>
@@ -85,15 +88,15 @@
           <div class="card-header">
             <h2 v-if="!userStore.isStudent" class="event-detail-section">运动项目</h2>
             <span v-else>运动项目</span>
-            <el-button v-if="userStore.isStaff" link type="primary" @click="router.push({ name: 'SportItems', query: { eventId: eventData.id } })">
-              赛事项目安排与指派裁判
+            <el-button v-if="userStore.isEventOrganizer" link type="primary" @click="router.push({ name: 'SportItems', query: { eventId: eventData.id } })">
+              赛事项目安排与指派负责人
             </el-button>
           </div>
         </template>
         <el-input v-model="projectKeyword" class="project-search" placeholder="在本场赛事中查找项目"
           aria-label="在本场赛事中查找项目" clearable />
         <el-table :data="visibleProjects" :empty-text="projectKeyword.trim() ? '未找到匹配的项目' : '暂无运动项目'"
-          :class="{ 'management-table': !userStore.isStudent }" :border="userStore.isStudent" :stripe="userStore.isStudent">
+          :class="{ 'management-table': !userStore.isStudent }">
           <el-table-column label="项目名称" min-width="145">
             <template #default="{ row }">
               <el-button type="primary" link class="project-name" @click="showProject(row)">{{ row.name }}</el-button>
@@ -108,7 +111,7 @@
           <el-table-column v-if="userStore.isStudent" label="剩余名额" width="90">
             <template #default="{ row }">
               {{ remainingPlaces(row) }}
-              <div v-if="row.collegeRemaining != null">本院 {{ row.collegeRemaining }}</div>
+              <div v-if="row.collegeRemaining != null && eventData.collegeRegistrationEligible !== false">本院 {{ row.collegeRemaining }}</div>
             </template>
           </el-table-column>
           <el-table-column v-else label="报名名额" width="125">
@@ -126,7 +129,7 @@
           <el-table-column label="成绩方式" width="155">
             <template #default="{ row }">{{ scoreDescription(row) }}</template>
           </el-table-column>
-          <el-table-column v-if="!userStore.isStudent" label="项目裁判" width="120">
+          <el-table-column v-if="!userStore.isStudent" label="项目负责人" width="120">
             <template #default="{ row }">
               <span>{{ row.responsibleCoachName || '未指派' }}</span>
             </template>
@@ -220,6 +223,8 @@
         </el-button>
         <el-button v-if="activeProject && userStore.isStudent && publicationFor({ eventId: eventData.id, sportItemId: activeProject.id }) === 'published'"
           type="primary" plain @click="viewPublishedResults(activeProject.id)">查看项目成绩</el-button>
+        <el-tag v-else-if="activeProject && userStore.isStudent && [3, 4].includes(eventData.status) && publicationFor({ eventId: eventData.id, sportItemId: activeProject.id }) === 'unpublished'"
+          type="info" effect="plain" style="margin-right: 8px">成绩未发布</el-tag>
         <el-button v-if="activeProject && canRegisterItem(activeProject)" type="primary"
           @click="registerFromProject">报名</el-button>
       </template>
@@ -306,6 +311,7 @@ import StudentScheduleAction from '@/views/schedule/StudentScheduleAction.vue'
 import PublishedMatchList from '@/views/schedule/PublishedMatchList.vue'
 import { useProjectPublication } from '@/views/schedule/useProjectPublication'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
+import EventWorkspace from './EventWorkspace.vue'
 import { managementStatusType, registrationStatus } from './registrationStatus'
 
 const route = useRoute()
@@ -378,7 +384,8 @@ const registerRules: FormRules = {
 const eventRegistrationStatus = computed(() => userStore.isStudent ? registrationStatus(eventData.value) : undefined)
 const canRegister = computed(() => eventRegistrationStatus.value === '报名中'
   && eventData.value.collegeRegistrationEligible !== false)
-const canOpenRegistrations = computed(() => !!eventData.value.id && userStore.isStaff)
+const canOpenRegistrations = computed(() => !!eventData.value.id
+  && (userStore.isEventOrganizer || (userStore.isCollegeResponsible && eventData.value.participationScope === 'COLLEGE')))
 
 function scoreDescription(item: SportItem) {
   const names: Record<string, string> = { TIME: '计时', DISTANCE: '计距', SCORE: '计分/计数', WIN_LOSS: '胜负' }
@@ -403,7 +410,7 @@ function participantCount(item: SportItem, count: number) {
 const availableItems = computed(() => sportItems.value.filter(item => item.status === 1 && !isFull(item)))
 
 watch(() => route.fullPath, async () => {
-  if (route.name !== 'EventDetail') return
+  if (userStore.isEventOrganizer || route.name !== 'EventDetail') return
   const location = route.fullPath
   const saved = restore<{ keyword: string; projectId: number | null }>('eventDetailView')
   const sportItemId = Number(saved ? saved.projectId : route.query.sportItemId)
@@ -432,7 +439,7 @@ async function loadEventDetail() {
     if (request !== detailRequest) return
     eventData.value = res.data
     const [items, schedule] = await Promise.allSettled([
-      get<SportItem[]>(`/sport-items/event/${eventId}`, { includeInactive: !userStore.isStudent }),
+      get<SportItem[]>(`/sport-items/event/${eventId}`, { includeInactive: userStore.isAdmin }),
       get(`/schedules`, { eventId, size: 100 })
     ])
     if (request !== detailRequest) return
@@ -499,14 +506,23 @@ function participationDescription(item: SportItem) {
   return `团队 · 每队 ${size} 人`
 }
 
+function genderMismatchLabel(item: SportItem) {
+  if (!userStore.isStudent || !item.genderLimit) return ''
+  const userGender = userStore.userInfo?.gender === 'M' ? 1 : userStore.userInfo?.gender === 'F' ? 2 : 0
+  if (!userGender || userGender === item.genderLimit) return ''
+  return item.genderLimit === 1 ? '仅限男生' : '仅限女生'
+}
+
 function canRegisterItem(item: SportItem) {
-  return canRegister.value && item.status === 1 && !isFull(item)
+  return canRegister.value && item.status === 1 && !isFull(item) && !genderMismatchLabel(item)
 }
 
 function projectRegistrationLabel(item: SportItem) {
   if (item.status !== 1) return '已停用'
   if (!userStore.isStudent) return '已启用'
-  if (eventRegistrationStatus.value === '报名中' && eventData.value.collegeRegistrationEligible === false) return '本学院暂不可报名'
+  if (eventRegistrationStatus.value === '报名中' && eventData.value.collegeRegistrationEligible === false) return '本学院暂未指定负责教师'
+  const genderMismatch = genderMismatchLabel(item)
+  if (genderMismatch) return genderMismatch
   if (canRegister.value && item.collegeRemaining === 0) return '本学院名额已满'
   if (canRegister.value) return isFull(item) ? '名额已满' : '可报名'
   return eventRegistrationStatus.value ?? '报名已截止'

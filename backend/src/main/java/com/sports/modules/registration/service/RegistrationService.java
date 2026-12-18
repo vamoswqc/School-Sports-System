@@ -17,6 +17,10 @@ public interface RegistrationService extends IService<Registration> {
 
     RegistrationVO.ProjectSummary summarizeProject(Long eventId, Long sportItemId);
 
+    default RegistrationVO.ProjectSummary summarizeProject(Long eventId, Long sportItemId, String scope) {
+        return summarizeProject(eventId, sportItemId);
+    }
+
     /**
      * 学生报名
      */
@@ -37,6 +41,18 @@ public interface RegistrationService extends IService<Registration> {
      */
     IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, String status);
 
+    default IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, String status, String scope) {
+        return pageRegistrations(current, size, eventId, sportItemId, status, scope, null);
+    }
+
+    default IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, String status, String scope, String keyword) {
+        return pageRegistrations(current, size, eventId, sportItemId, null, status, scope, keyword);
+    }
+
+    default IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, List<Long> sportItemIds, String status, String scope, String keyword) {
+        return pageRegistrations(current, size, eventId, sportItemId, status);
+    }
+
     /**
      * 获取我的报名列表
      */
@@ -45,6 +61,10 @@ public interface RegistrationService extends IService<Registration> {
     void reviewBatch(List<Long> ids, String status, String reason);
 
     List<RegistrationVO> exportRegistrations(Long eventId, Long sportItemId, String status);
+
+    default List<RegistrationVO> exportRegistrations(Long eventId, Long sportItemId, String status, String scope) {
+        return exportRegistrations(eventId, sportItemId, status);
+    }
 
     /**
      * 检查是否已报名

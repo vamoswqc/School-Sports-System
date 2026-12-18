@@ -1,79 +1,137 @@
 <template>
-  <section v-loading="loadingCatalog" aria-label="公示成绩">
-    <div v-if="linkedProject" class="board-toolbar">
-      <el-button v-if="scheduleOrigin && !returnLabel" @click="router.back()">{{ scheduleOrigin }}</el-button>
-      <el-button v-if="returnLabel !== '返回公示成绩'" @click="backToOverview">返回公示概览</el-button>
-      <el-button :loading="loadingCatalog" @click="refreshCatalog">刷新</el-button>
-    </div>
+  <section v-loading="loadingCatalog" aria-label="已发布成绩">
+    <EventProjectSplitLayout
+      :events="splitEvents"
+      :loading-events="loadingCatalog"
+      :selected-event-id="selectedEventId"
+      :projects="splitProjects"
+      :loading-projects="loadingCatalog"
+      :selected-project-ids="selectedProjectIds"
+      empty-projects-text="该赛事暂无已发布成绩项目"
+      @select-event="handleSelectEvent"
+      @update:selected-project-ids="handleSelectProjects"
+    >
+      <template #header-actions>
+        <el-button size="small" :icon="Refresh" :loading="loadingCatalog || loadingRows" @click="refreshCatalog">刷新</el-button>
+      </template>
 
-    <template v-else>
-      <el-form :inline="true" class="search-form" @submit.prevent>
-        <el-form-item label="搜索项目">
-          <el-input v-model="keyword" class="project-search" placeholder="输入项目或赛事名称" clearable />
-        </el-form-item>
-        <el-form-item label="赛事">
-          <el-select v-model="eventId" class="event-filter" placeholder="全部赛事" clearable filterable>
-            <el-option v-for="event in events" :key="event.id" :label="event.name" :value="event.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button :loading="loadingCatalog" @click="refreshCatalog">刷新</el-button>
-        </el-form-item>
-      </el-form>
-
-      <div v-if="matchingProjects.length" class="leaderboard-heading">
-        <h2>{{ keyword.trim() || eventId ? '匹配榜单' : '近期公示' }}</h2>
-        <span>{{ matchingProjects.length }} 个项目</span>
-      </div>
-      <div class="project-grid">
-        <article v-for="project in matchingProjects.slice(0, shown)" :key="project.sportItemId" class="project-card">
-          <div class="project-event">{{ project.eventName }}</div>
-          <RouterLink class="project-name" :to="projectLink(project)">{{ project.sportItemName }}</RouterLink>
-          <div class="project-metrics">
-            <div>
-              <div class="metric-label">榜首成绩</div>
-              <strong>{{ displayScore(project.bestScore, project.bestUnit) }}</strong>
+      <template #default="{ selectedSummary }">
+        <!-- 当勾选了单一项目时：直接展示前三名领奖台 + 完整成绩榜 -->
+        <div v-if="activeSingleProject" class="published-board-card">
+          <header class="board-header">
+            <div class="board-header-main">
+              <el-button v-if="currentEventProjects.length > 1" size="small" plain @click="showAllEventProjects">
+                <el-icon><ArrowLeft /></el-icon>全部项目概览
+              </el-button>
+              <div class="board-title-group">
+                <h2>{{ activeSingleProject.sportItemName }} 成绩榜</h2>
+                <span v-if="formatEventDate(activeSingleProject.eventStartDate, activeSingleProject.eventEndDate)" class="board-date-pill">
+                  {{ formatEventDate(activeSingleProject.eventStartDate, activeSingleProject.eventEndDate) }}
+                </span>
+              </div>
             </div>
-            <div>
-              <div class="metric-label">已公示</div>
-              <strong>{{ project.publishedCount }} 条</strong>
-            </div>
-          </div>
-          <div class="project-card-footer">
-            <span v-if="personalByProject.has(project.sportItemId)" class="personal-label">
-              {{ personalSummary(personalByProject.get(project.sportItemId)!) }}
-            </span>
-            <span v-else-if="project.publishedAt">{{ project.publishedAt.slice(0, 10) }} 公示</span>
-            <RouterLink class="view-board" :to="projectLink(project)">查看完整榜单</RouterLink>
-          </div>
-        </article>
-      </div>
-      <el-empty v-if="!loadingCatalog && !matchingProjects.length" :description="emptyText" />
-      <div v-if="matchingProjects.length > shown" class="load-more">
-        <el-button @click="shown += pageSize">查看更多榜单</el-button>
-      </div>
-    </template>
+            <span v-if="!loadingRows && !loadFailed" class="board-count-pill">已发布 {{ total }} 条</span>
+          </header>
 
-    <template v-if="linkedProject">
-      <div v-if="selectedProject" class="leaderboard-heading">
-        <h2>{{ selectedProject.eventName }} · {{ selectedProject.sportItemName }}成绩榜</h2>
-        <span v-if="!loadingRows && !loadFailed">已公示 {{ total }} 条</span>
-      </div>
-      <div v-if="ownResult" class="personal-result"><strong>{{ personalSummary(ownResult) }}</strong></div>
-      <LeaderboardTable v-if="selectedProject || loadingCatalog" :rows="rows" :loading="loadingRows" :empty-text="emptyText" />
-      <el-empty v-else :description="emptyText" />
-      <el-pagination v-if="total > pageSize" class="mt-20" :current-page="current" :page-size="pageSize"
-        :total="total" layout="total, prev, pager, next" @current-change="loadResults" />
-    </template>
+          <div v-if="ownResult" class="personal-result-banner">
+            <span class="personal-badge">我的成绩</span>
+            <strong class="personal-score-value">{{ personalResultValue(ownResult) }}</strong>
+            <span v-if="ownResult.ranking != null" class="personal-rank-pill">第 {{ ownResult.ranking }} 名</span>
+          </div>
+
+          <div v-if="podiumRows.length" class="podium-section" aria-label="前三名领奖台">
+            <article
+              v-for="entry in podiumRows"
+              :key="`${entry.ranking}-${entry.participantName}`"
+              class="podium-card"
+              :class="[`rank-${entry.ranking}`, { 'is-champion': entry.ranking === 1, 'is-mine': entry.mine }]"
+            >
+              <div class="podium-top">
+                <span class="podium-medal">{{ podiumLabel(entry.ranking!) }}</span>
+                <el-tag v-if="entry.mine" size="small" effect="light" type="primary">我参与的</el-tag>
+              </div>
+              <div class="podium-name" :title="entry.participantName">{{ entry.participantName }}</div>
+              <div class="podium-score">
+                <strong>{{ entry.score }}</strong>
+                <span v-if="entry.unit">{{ entry.unit }}</span>
+              </div>
+            </article>
+          </div>
+
+          <LeaderboardTable :rows="rows" :loading="loadingRows" :empty-text="emptyText" />
+          <el-pagination v-if="total > pageSize" class="mt-20" :current-page="current" :page-size="pageSize"
+            :total="total" layout="total, prev, pager, next" @current-change="loadResults" />
+        </div>
+
+        <!-- 多项目或全部赛事时：展示项目成绩榜单卡片网格，点击即展开该项目完整领奖台与成绩榜 -->
+        <div v-else class="published-board-card">
+          <div class="published-toolbar">
+            <div class="published-toolbar-left">
+              <strong>公示成绩榜</strong>
+              <span class="board-count-pill">共 {{ matchingProjects.length }} 个项目</span>
+              <span v-if="selectedEventId && currentEventProjects.length" class="published-scope-hint">
+                {{ selectedSummary }}
+              </span>
+            </div>
+            <el-input v-model="keyword" size="small" class="project-search" placeholder="搜索项目或赛事名称..." clearable />
+          </div>
+
+          <div v-if="matchingProjects.length" class="project-grid">
+            <article
+              v-for="project in matchingProjects.slice(0, shown)"
+              :key="project.sportItemId"
+              class="project-card"
+              :class="{ 'has-personal': personalByProject.has(project.sportItemId) }"
+              tabindex="0"
+              role="button"
+              @click="openProjectInline(project)"
+              @keydown.enter.prevent="openProjectInline(project)"
+            >
+              <div class="project-card-top">
+                <span class="project-event-tag">{{ project.eventName }}</span>
+                <span v-if="cardEventTime(project)" class="project-date">{{ cardEventTime(project) }}</span>
+              </div>
+              <div class="project-name">{{ project.sportItemName }}</div>
+              <div class="project-metrics">
+                <div class="metric-block">
+                  <div class="metric-label">榜首成绩</div>
+                  <strong class="metric-value is-best">{{ displayScore(project.bestScore, project.bestUnit) }}</strong>
+                </div>
+                <div class="metric-block">
+                  <div class="metric-label">已发布</div>
+                  <strong class="metric-value">{{ project.publishedCount }} 条</strong>
+                </div>
+              </div>
+              <div v-if="personalByProject.has(project.sportItemId)" class="project-personal-chip">
+                {{ personalSummary(personalByProject.get(project.sportItemId)!) }}
+              </div>
+              <div class="project-card-footer">
+                <span v-if="project.publishedAt" class="publish-time">{{ project.publishedAt.slice(0, 10) }} 发布</span>
+                <span class="view-board">
+                  查看完整榜单
+                  <el-icon><ArrowRight /></el-icon>
+                </span>
+              </div>
+            </article>
+          </div>
+          <el-empty v-else-if="!loadingCatalog" :image-size="68" :description="emptyText" />
+          <div v-if="matchingProjects.length > shown" class="load-more">
+            <el-button @click="shown += pageSize">查看更多榜单</el-button>
+          </div>
+        </div>
+      </template>
+    </EventProjectSplitLayout>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
+import { ArrowLeft, ArrowRight, Refresh } from '@element-plus/icons-vue'
 import { get } from '@/utils/request'
-import { useStudentShortcuts } from '@/router/studentShortcuts'
+import { useUserStore } from '@/stores/user'
 import LeaderboardTable, { type LeaderboardRow } from './LeaderboardTable.vue'
+import EventProjectSplitLayout, { type SplitEventItem, type SplitProjectItem } from '@/components/EventProjectSplitLayout.vue'
 
 interface PublishedProject {
   eventId: number
@@ -83,6 +141,8 @@ interface PublishedProject {
   publishedCount: number
   bestScore: number | null
   bestUnit?: string
+  eventStartDate?: string
+  eventEndDate?: string
   publishedAt?: string
 }
 
@@ -95,49 +155,105 @@ interface PersonalPlacement {
 }
 
 const route = useRoute()
-const router = useRouter()
-const { shortcut, returnLabel, remember, restore } = useStudentShortcuts()
-const previousPath = router.options.history.state.back
-const previousPage = typeof previousPath === 'string' ? router.resolve(previousPath).name : undefined
-const scheduleOrigin = previousPage === 'Schedules' ? '返回赛程' : previousPage === 'EventDetail' ? '返回赛事' : ''
-const linkedEvent = Number(route.query.eventId) || undefined
-const linkedProject = Number(route.query.sportItemId) || undefined
-const saved = restore<{ keyword: string; eventId: number | null; shown: number }>('publishedOverview')
-const keyword = ref(saved?.keyword ?? (typeof route.query.q === 'string' ? route.query.q : ''))
-const eventId = ref(saved ? saved.eventId ?? undefined : linkedEvent)
+const userStore = useUserStore()
+
+const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const selectedEventId = ref<number | null>(null)
+const selectedProjectIds = ref<number[]>([])
 const catalog = ref<PublishedProject[]>([])
 const personal = ref<PersonalPlacement[]>([])
 const rows = ref<LeaderboardRow[]>([])
 const total = ref(0)
 const pageSize = 20
-const shown = ref(saved?.shown ?? pageSize)
-const current = ref(restore<{ current: number }>('publishedBoardView')?.current ?? 1)
+const shown = ref(pageSize)
+const current = ref(1)
 const loadingRows = ref(false)
 const loadingCatalog = ref(false)
 const loadFailed = ref(false)
 let resultRequest = 0
 
-const events = computed(() => Array.from(
-  new Map(catalog.value.map(project => [project.eventId, project.eventName])),
-  ([id, name]) => ({ id, name })
-))
-const matchingProjects = computed(() => {
-  const query = keyword.value.trim().toLowerCase()
-  return catalog.value.filter(project => (!eventId.value || project.eventId === eventId.value)
-    && (project.sportItemName.toLowerCase().includes(query) || project.eventName.toLowerCase().includes(query)))
-})
-const selectedProject = computed(() => catalog.value.find(project =>
-  project.eventId === linkedEvent && project.sportItemId === linkedProject))
-const personalByProject = computed(() => new Map(personal.value.map(row => [row.sportItemId, row])))
-const ownResult = computed(() => selectedProject.value && personalByProject.value.get(selectedProject.value.sportItemId))
-const emptyText = computed(() => {
-  if (loadFailed.value) return '加载失败，请刷新后重试'
-  if (linkedProject) return '该项目暂无已公示成绩'
-  if (eventId.value && !events.value.some(event => event.id === eventId.value)) return '该赛事暂无已公示成绩'
-  return keyword.value.trim() ? '没有匹配的公示榜单' : '暂无公示榜单'
+const splitEvents = computed<SplitEventItem[]>(() => {
+  const map = new Map<number, { item: SplitEventItem; count: number }>()
+  for (const p of catalog.value) {
+    const existing = map.get(p.eventId)
+    if (existing) {
+      existing.count++
+      existing.item.sportItemCount = existing.count
+      existing.item.subText = `${existing.count} 项已发布` + (p.eventStartDate ? ` · ${p.eventStartDate.slice(5)}` : '')
+    } else {
+      map.set(p.eventId, {
+        count: 1,
+        item: {
+          id: p.eventId,
+          name: p.eventName,
+          sportItemCount: 1,
+          startDate: p.eventStartDate,
+          subText: `1 项已发布` + (p.eventStartDate ? ` · ${p.eventStartDate.slice(5)}` : '')
+        }
+      })
+    }
+  }
+  return Array.from(map.values()).map(v => v.item)
 })
 
-watch([keyword, eventId], () => { shown.value = pageSize })
+const currentEventProjects = computed(() =>
+  selectedEventId.value ? catalog.value.filter(p => p.eventId === selectedEventId.value) : []
+)
+
+const splitProjects = computed<SplitProjectItem[]>(() =>
+  currentEventProjects.value.map(p => ({
+    id: p.sportItemId,
+    name: p.sportItemName,
+    count: p.publishedCount
+  }))
+)
+
+const activeSingleProject = computed(() => {
+  if (!selectedEventId.value || selectedProjectIds.value.length !== 1) return null
+  return currentEventProjects.value.find(p => p.sportItemId === selectedProjectIds.value[0]) || null
+})
+
+const matchingProjects = computed(() => {
+  const query = keyword.value.trim().toLowerCase()
+  const selectedSet = new Set(selectedProjectIds.value)
+  return catalog.value.filter(project => {
+    if (selectedEventId.value) {
+      if (project.eventId !== selectedEventId.value) return false
+      if (selectedProjectIds.value.length > 0 && !selectedSet.has(project.sportItemId)) return false
+    }
+    return !query || project.sportItemName.toLowerCase().includes(query) || project.eventName.toLowerCase().includes(query)
+  })
+})
+
+const personalByProject = computed(() => new Map(personal.value.map(row => [row.sportItemId, row])))
+const ownResult = computed(() => activeSingleProject.value && personalByProject.value.get(activeSingleProject.value.sportItemId))
+const podiumRows = computed(() => {
+  if (current.value !== 1) return []
+  const top = rows.value
+    .filter(row => row.ranking != null && row.ranking >= 1 && row.ranking <= 3 && row.score != null && row.resultStatus === 'NORMAL')
+    .slice(0, 3)
+  if (!top.length) return []
+  if (top.length === 3) return [top[1], top[0], top[2]]
+  return top
+})
+
+const emptyText = computed(() => {
+  if (loadFailed.value) return '加载失败，请刷新后重试'
+  if (activeSingleProject.value) return '该项目成绩未发布'
+  return keyword.value.trim() ? '没有匹配的已发布榜单' : '暂无已发布成绩'
+})
+
+watch(keyword, () => { shown.value = pageSize })
+watch(activeSingleProject, (proj) => {
+  if (proj) {
+    current.value = 1
+    void loadResults(1)
+  } else {
+    rows.value = []
+    total.value = 0
+  }
+})
+
 onMounted(refreshCatalog)
 
 async function refreshCatalog() {
@@ -147,22 +263,64 @@ async function refreshCatalog() {
   try {
     const [catalogResponse, personalResponse] = await Promise.allSettled([
       get<PublishedProject[]>('/results/published/projects'),
-      get<PersonalPlacement[]>('/results/my')
+      userStore.isStudent ? get<PersonalPlacement[]>('/results/my') : Promise.resolve({ data: [] as PersonalPlacement[] })
     ])
     personal.value = personalResponse.status === 'fulfilled' ? personalResponse.value.data : []
     if (catalogResponse.status === 'rejected') {
       loadFailed.value = true
       return
     }
-    catalog.value = catalogResponse.value.data
-    if (linkedProject) await loadResults(current.value)
+    catalog.value = catalogResponse.value.data || []
+
+    const linkedEvent = Number(route.query.eventId) || null
+    const linkedProject = Number(route.query.sportItemId) || null
+    if (linkedEvent && catalog.value.some(p => p.eventId === linkedEvent)) {
+      selectedEventId.value = linkedEvent
+      const items = catalog.value.filter(p => p.eventId === linkedEvent)
+      selectedProjectIds.value = linkedProject && items.some(p => p.sportItemId === linkedProject)
+        ? [linkedProject]
+        : items.map(p => p.sportItemId)
+    } else if (selectedEventId.value === null && splitEvents.value.length) {
+      const firstId = splitEvents.value[0].id
+      selectedEventId.value = firstId
+      selectedProjectIds.value = catalog.value.filter(p => p.eventId === firstId).map(p => p.sportItemId)
+    }
+    if (activeSingleProject.value) {
+      await loadResults(current.value)
+    }
   } finally {
     loadingCatalog.value = false
   }
 }
 
+function handleSelectEvent(eventId: number | null) {
+  selectedEventId.value = eventId
+  shown.value = pageSize
+  if (!eventId) {
+    selectedProjectIds.value = []
+    return
+  }
+  selectedProjectIds.value = catalog.value.filter(p => p.eventId === eventId).map(p => p.sportItemId)
+}
+
+function handleSelectProjects(ids: number[]) {
+  selectedProjectIds.value = ids
+  shown.value = pageSize
+}
+
+function openProjectInline(project: PublishedProject) {
+  selectedEventId.value = project.eventId
+  selectedProjectIds.value = [project.sportItemId]
+}
+
+function showAllEventProjects() {
+  if (!selectedEventId.value) return
+  selectedProjectIds.value = currentEventProjects.value.map(p => p.sportItemId)
+}
+
 async function loadResults(page: number) {
-  if (!selectedProject.value) {
+  const proj = activeSingleProject.value
+  if (!proj) {
     rows.value = []
     total.value = 0
     return
@@ -172,7 +330,7 @@ async function loadResults(page: number) {
   loadFailed.value = false
   try {
     const response = await get<{ records: LeaderboardRow[]; total: number; current: number }>('/results/published', {
-      eventId: linkedEvent, sportItemId: linkedProject, current: page, size: pageSize
+      eventId: proj.eventId, sportItemId: proj.sportItemId, current: page, size: pageSize
     })
     if (request !== resultRequest) return
     rows.value = response.data.records
@@ -189,134 +347,243 @@ async function loadResults(page: number) {
   }
 }
 
-function projectLink(project: PublishedProject) {
-  return shortcut({ name: 'StudentResults', query: {
-    tab: 'published', eventId: project.eventId, sportItemId: project.sportItemId,
-    q: keyword.value.trim() || undefined, fromEventId: eventId.value
-  } })
+function podiumLabel(ranking: number) {
+  if (ranking === 1) return '冠军 · 第 1 名'
+  if (ranking === 2) return '亚军 · 第 2 名'
+  if (ranking === 3) return '季军 · 第 3 名'
+  return `第 ${ranking} 名`
 }
 
-function rememberPublishedView() {
-  if (linkedProject) {
-    remember('publishedBoardView', { current: current.value })
-  } else {
-    remember('publishedOverview', { keyword: keyword.value, eventId: eventId.value ?? null, shown: shown.value })
-  }
+function formatEventDate(start?: string, end?: string) {
+  if (!start && !end) return ''
+  if (!end || start === end) return start || end || ''
+  if (!start) return end
+  return start.slice(0, 4) === end.slice(0, 4) ? `${start} ~ ${end.slice(5)}` : `${start} ~ ${end}`
 }
 
-onBeforeRouteLeave(rememberPublishedView)
-onBeforeRouteUpdate(rememberPublishedView)
-
-function backToOverview() {
-  void router.replace({ name: 'StudentResults', query: {
-    tab: 'published', q: keyword.value.trim() || undefined, eventId: route.query.fromEventId
-  } })
+function cardEventTime(project: PublishedProject) {
+  return formatEventDate(project.eventStartDate, project.eventEndDate) || project.publishedAt?.slice(0, 10) || ''
 }
 
 function displayScore(score: number | null, unit?: string) {
-  return score == null ? '—' : [score, unit].filter(value => value != null && value !== '').join(' ')
+  return score == null ? '—' : `${score}${unit ? ' ' + unit : ''}`
+}
+
+function personalResultValue(row: PersonalPlacement) {
+  const names: Record<string, string> = { DNS: '未出赛', DNF: '未完成', DSQ: '取消资格' }
+  if (row.resultStatus && row.resultStatus !== 'NORMAL') return names[row.resultStatus] || row.resultStatus
+  return displayScore(row.score, row.unit)
 }
 
 function personalSummary(row: PersonalPlacement) {
-  const statusLabels: Record<string, string> = { DNS: '未出赛', DNF: '未完成', DSQ: '取消资格' }
-  const value = statusLabels[row.resultStatus] || displayScore(row.score, row.unit)
-  return '我的成绩 ' + value + (row.ranking == null ? '' : ' · 第 ' + row.ranking + ' 名')
+  const rank = row.ranking != null ? ` · 第 ${row.ranking} 名` : ''
+  return `我的成绩：${personalResultValue(row)}${rank}`
 }
 </script>
 
-<style scoped>
-.event-filter,
-.project-search {
-  width: min(270px, 65vw);
+<style lang="scss" scoped>
+.published-board-card {
+  border: 1px solid #e0ecea;
+  border-radius: 14px;
+  background: #fff;
+  padding: 16px;
+  box-shadow: 0 3px 14px rgb(24 55 61 / 3%);
 }
 
-.board-toolbar,
-.leaderboard-heading,
-.project-card-footer,
-.project-metrics {
+.published-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #edf4f3;
+}
+
+.published-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  strong { font-size: 15px; color: #1b3b44; }
+}
+
+.published-scope-hint { font-size: 12px; color: #6d848c; }
+.project-search { width: 220px; }
+
+.board-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #edf4f3;
+}
+
+.board-header-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.board-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  h2 { margin: 0; font-size: 17px; color: #183640; }
+}
+
+.board-date-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #f1f6f5;
+  color: #5b727a;
+  font-size: 12px;
+}
+
+.board-count-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #edf7f4;
+  color: #147a6d;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.personal-result-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #ebf7f3, #f5fbf9);
+  border: 1px solid #c9e6dc;
+}
+
+.personal-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #168578;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.personal-score-value { font-size: 16px; color: #144d46; }
+.personal-rank-pill { font-size: 13px; font-weight: 600; color: #168578; }
+
+.podium-section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.podium-card {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #e3eeec;
+  background: #fbfefd;
+  &.is-champion {
+    border-color: #e6c678;
+    background: linear-gradient(180deg, #fffdf4 0%, #fff 100%);
+  }
+  &.is-mine { box-shadow: 0 0 0 2px rgba(22, 133, 120, 0.22); }
+}
+
+.podium-top {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-}
-
-.board-toolbar {
-  margin-bottom: 14px;
-}
-
-.leaderboard-heading {
   justify-content: space-between;
-  margin: 4px 0 14px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
-.leaderboard-heading h2 {
-  font-size: 18px;
-  margin: 0;
-}
-
-.leaderboard-heading span,
-.project-event,
-.metric-label,
-.project-card-footer {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
+.podium-medal { font-size: 12px; font-weight: 700; color: #546e76; }
+.podium-card.is-champion .podium-medal { color: #b57a0d; }
+.podium-name { font-size: 15px; font-weight: 650; color: #1d3c46; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podium-score {
+  margin-top: 6px;
+  strong { font-size: 20px; color: #147a6d; }
+  span { margin-left: 4px; font-size: 12px; color: #617a82; }
 }
 
 .project-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
 }
 
 .project-card {
-  padding: 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
-  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #e2eeec;
+  border-radius: 12px;
+  background: #fbfefd;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, transform .15s;
+  &:hover {
+    border-color: #8cc9ba;
+    box-shadow: 0 5px 16px rgb(20 68 62 / 7%);
+    transform: translateY(-1px);
+  }
+  &.has-personal { border-left: 3px solid #168578; }
 }
 
-.project-name {
-  display: inline-block;
-  font-size: 17px;
-  font-weight: 600;
-  margin: 4px 0 12px;
+.project-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
 }
 
-.project-name,
-.view-board,
-.personal-label {
-  color: var(--el-color-primary);
-}
+.project-event-tag { color: #157c6e; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-date { color: #7e939b; flex: none; }
+.project-name { font-size: 16px; font-weight: 650; color: #1a3842; }
 
 .project-metrics {
-  padding: 10px 0;
-  gap: 14px 28px;
-  border-block: 1px solid var(--el-border-color-lighter);
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #f3f9f7;
 }
 
-.project-metrics strong {
-  display: block;
-  margin-top: 3px;
+.metric-label { font-size: 11px; color: #6f868e; }
+.metric-value { font-size: 14px; color: #203d47; &.is-best { color: #147a6d; } }
+
+.project-personal-chip {
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: #e9f6f2;
+  color: #136d62;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .project-card-footer {
-  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #ecf4f2;
+  font-size: 12px;
 }
 
-.view-board {
-  margin-left: auto;
-}
-
-.personal-result {
-  padding: 12px 14px;
-  margin-bottom: 14px;
-  color: var(--el-color-primary-dark-2);
-  background: var(--el-color-primary-light-9);
-  border-radius: 6px;
-}
-
-.load-more {
-  text-align: center;
-  margin-top: 16px;
-}
+.publish-time { color: #7f949c; }
+.view-board { display: inline-flex; align-items: center; gap: 3px; color: #168578; font-weight: 600; }
+.load-more { margin-top: 16px; text-align: center; }
+.mt-20 { margin-top: 16px; }
 </style>

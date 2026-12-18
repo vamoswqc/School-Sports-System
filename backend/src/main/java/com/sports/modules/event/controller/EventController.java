@@ -103,6 +103,19 @@ public class EventController {
         return Result.success();
     }
 
+    @PostMapping("/{id}/close-registration")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
+    public Result<Void> closeRegistration(@PathVariable Long id) {
+        eventService.closeRegistration(id);
+        return Result.success();
+    }
+
+    @PostMapping("/{id}/clone")
+    @PreAuthorize("hasRole('EVENT_ADMIN')")
+    public Result<Long> cloneEvent(@PathVariable Long id) {
+        return Result.success("已复制为新草稿赛事", eventService.cloneEvent(id));
+    }
+
     @PostMapping("/{id}/finish")
     @PreAuthorize("hasRole('EVENT_ADMIN')")
     public Result<Void> finish(@PathVariable Long id) {
