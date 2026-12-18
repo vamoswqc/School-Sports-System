@@ -195,8 +195,8 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         if (SecurityUtils.isTeacher()) {
             Event event = eventAccess.lock(old.getEventId());
             eventAccess.requireCompetitionOperator(event);
-            if (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED) {
-                throw new BusinessException("赛事开始后才能录入或修改比分");
+            if (event.getStatus() != EventAccess.ONGOING) {
+                throw new BusinessException("仅进行中的赛事允许录入或修改比分");
             }
             projectCoaches.requireAssigned(old.getSportItemId());
         } else {
@@ -256,8 +256,8 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         }
         if (first != null) {
             Event event = eventService.getById(match.getEventId());
-            if (event == null || (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED)) {
-                throw new BusinessException("赛事开始后才能录入或修改比分");
+            if (event == null || event.getStatus() != EventAccess.ONGOING) {
+                throw new BusinessException("仅进行中的赛事允许录入或修改比分");
             }
             if (!Boolean.TRUE.equals(schedule.getMatchesPublished())) {
                 throw new BusinessException("请先由赛事组织者发布本轮对阵后再录入比分");
@@ -395,8 +395,8 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         requireOrganizer();
         Event event = eventAccess.lock(eventId);
         eventAccess.requireCompetitionOperator(event);
-        if (!List.of(EventAccess.REGISTRATION, EventAccess.ONGOING, EventAccess.ENDED).contains(event.getStatus())) {
-            throw new BusinessException("只能处理已发布赛事的对阵");
+        if (!List.of(EventAccess.REGISTRATION, EventAccess.ONGOING).contains(event.getStatus())) {
+            throw new BusinessException("只能处理未结束且已发布赛事的对阵");
         }
         SportItem item = sportItemService.getById(sportItemId);
         if (item == null || !item.needsMatch() || !Objects.equals(item.getEventId(), eventId) || roundNo < 1) {

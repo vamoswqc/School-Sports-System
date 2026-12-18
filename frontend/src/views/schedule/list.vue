@@ -2,17 +2,26 @@
   <div :class="isEmbedded ? 'management-page embedded-pane' : ['page-container', { 'management-page': !userStore.isStudent }]">
     <el-card shadow="never" :class="isEmbedded ? 'embedded-card' : { 'management-panel': !userStore.isStudent }">
       <template v-if="!isEmbedded" #header>
-        <div v-if="userStore.isStudent" class="student-schedule-header">
-          <span>赛程查看</span>
-        </div>
-        <div v-else class="management-heading">
+        <div class="schedule-top-header">
           <div class="management-title">
-            <span class="management-title-icon"><el-icon :size="21"><Calendar /></el-icon></span>
+            <span v-if="!userStore.isStudent" class="management-title-icon"><el-icon :size="21"><Calendar /></el-icon></span>
             <div>
-              <h1>{{ userStore.isEventOrganizer ? '赛程总览' : '赛程查看' }}</h1>
+              <h1 v-if="!userStore.isStudent">{{ userStore.isEventOrganizer ? '赛程总览' : '赛程查看' }}</h1>
+              <span v-else class="student-schedule-title">赛程查看</span>
             </div>
           </div>
-          <div class="management-actions">
+          <div class="management-actions schedule-header-controls">
+            <el-select
+              :model-value="applied.eventId"
+              class="schedule-event-select"
+              placeholder="筛选赛事（全部赛事）"
+              clearable
+              filterable
+              :loading="loadingEvents"
+              @update:model-value="onHeaderEventSelect"
+            >
+              <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
             <el-button v-if="eventReturnLabel" @click="router.back()">
               <el-icon><ArrowLeft /></el-icon>{{ eventReturnLabel }}
             </el-button>
@@ -104,18 +113,6 @@
       </div>
       <el-form :inline="userStore.isStudent" :label-position="userStore.isStudent ? 'right' : 'top'"
         :class="userStore.isStudent ? 'search-form' : 'management-filters'" @submit.prevent="search">
-        <el-form-item v-if="!isEmbedded" label="赛事">
-          <el-select v-model="queryParams.eventId" class="event-filter" placeholder="全部赛事" clearable filterable
-            @change="changeFilterEvent">
-            <el-option v-for="item in eventOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="!isEmbedded" label="运动项目">
-          <el-select v-model="queryParams.sportItemId" class="item-filter" clearable filterable
-            :disabled="!queryParams.eventId" :placeholder="queryParams.eventId ? '全部项目' : '请先选择赛事'">
-            <el-option v-for="item in filterProjectOptions" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
         <el-form-item label="日期范围" :class="{ 'management-date-range': !userStore.isStudent }">
           <el-date-picker v-model="dateRange" class="date-filter" type="daterange" value-format="YYYY-MM-DD"
             start-placeholder="起始日期不限" end-placeholder="截止日期不限" />
@@ -393,7 +390,7 @@ import PublishedMatchList from './PublishedMatchList.vue'
 import { type PlanningEvent } from './planningEvent'
 import { useProjectPublication } from './useProjectPublication'
 
-const props = defineProps<{ embeddedEventId?: number }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
 
 const userStore = useUserStore()
@@ -402,7 +399,7 @@ const router = useRouter()
 const publicationFor = useProjectPublication()
 type View = 'agenda' | 'table'
 type DateRange = [string, string]
-type ScheduleOption = { id: number; name: string; status?: number }
+type ScheduleOption = { id: number; name: string; status?: number; participationScope?: string; sportItemCount?: number; startDate?: string; location?: string; participationMode?: string }
 type PlanningProject = ScheduleOption & { status: number; participationMode?: string; responsibleCoachId?: number | null }
 type ScheduleRow = {
   id: number
@@ -521,6 +518,7 @@ const loadFailed = ref(false)
 const tableData = ref<ScheduleRow[]>([])
 const total = ref(0)
 const eventOptions = ref<ScheduleOption[]>([])
+const loadingEvents = ref(false)
 const filterProjectOptions = ref<ScheduleOption[]>([])
 const planningEvent = ref<PlanningEvent>()
 const planningProjects = ref<PlanningProject[]>([])
@@ -529,7 +527,9 @@ const planningFailed = ref(false)
 const projectKeyword = ref('')
 let planningRequest = 0
 
-const canPlanEvent = computed(() => isEmbedded.value && canEditSchedules.value && [2, 3].includes(planningEvent.value?.status ?? 0))
+const canPlanEvent = computed(() =>
+  isEmbedded.value && canEditSchedules.value && [2, 3].includes(props.eventStatus ?? planningEvent.value?.status ?? 0)
+)
 const selectedPlanningProject = computed(() => planningProjects.value.find(project => project.id === applied.value.sportItemId))
 const selectedActiveProject = computed(() => selectedPlanningProject.value?.status === 1)
 function isOwnProject(sportItemId?: number | null) {
@@ -752,6 +752,7 @@ function selectPlanningProject(sportItemId: number | null) {
 }
 
 async function loadEventOptions(eventId: number | null) {
+  loadingEvents.value = true
   try {
     const res = await get<{ records: ScheduleOption[] }>('/events', { size: 100 })
     eventOptions.value = res.data.records || []
@@ -761,6 +762,8 @@ async function loadEventOptions(eventId: number | null) {
     }
   } catch {
     // 请求错误由全局提示处理
+  } finally {
+    loadingEvents.value = false
   }
 }
 
@@ -770,10 +773,25 @@ async function loadFilterProjects() {
   if (!eventId) return
   try {
     const res = await get<ScheduleOption[]>(`/sport-items/event/${eventId}`, { includeInactive: !userStore.isStudent })
-    if (queryParams.eventId === eventId) filterProjectOptions.value = res.data
+    if (queryParams.eventId === eventId) {
+      filterProjectOptions.value = res.data || []
+    }
   } catch {
     // 请求错误由全局提示处理
   }
+}
+
+function onHeaderEventSelect(val: number | string | null | undefined) {
+  const eventId = typeof val === 'number' && val > 0 ? val : null
+  queryParams.eventId = eventId
+  queryParams.sportItemId = null
+  void updateQuery({
+    ...applied.value,
+    eventId,
+    sportItemId: null,
+    dateRange: eventId ? null : defaultDates(applied.value.view, null),
+    current: 1
+  })
 }
 
 function changeFilterEvent() {
@@ -964,7 +982,9 @@ function matchDialogTitle(row: ScheduleRow) {
 }
 
 function matchActionText(row: ScheduleRow) {
-  if (!userStore.isEventOrganizer) return row.matchesPublished ? '去成绩管理录分' : '查看对阵'
+  const locked = isEmbedded.value && [4, 5].includes(props.eventStatus ?? planningEvent.value?.status ?? 0)
+  if (locked) return '查看对阵'
+  if (!userStore.isEventOrganizer) return row.matchesPublished && row.status !== 3 ? '去成绩管理录分' : '查看对阵'
   return row.matchesPublished || row.status !== 1 ? '查看对阵' : '编排对阵'
 }
 
@@ -1474,6 +1494,31 @@ async function handleDelete(row: ScheduleRow) {
   border-top: 1px solid var(--management-border);
   justify-self: stretch;
   justify-content: flex-end;
+}
+
+.schedule-top-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.student-schedule-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f3c46;
+}
+
+.schedule-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.schedule-event-select {
+  width: min(260px, 72vw);
 }
 
 @media (max-width: 900px) {

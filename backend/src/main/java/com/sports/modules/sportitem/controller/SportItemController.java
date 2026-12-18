@@ -74,7 +74,7 @@ public class SportItemController {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
         eventAccess.requireVisible(item.getEventId());
-        if (SecurityUtils.isStudent() && !Integer.valueOf(1).equals(item.getStatus())) {
+        if (!SecurityUtils.isAdmin() && !Integer.valueOf(1).equals(item.getStatus())) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
         item.setResponsibleCoachName(projectCoaches.coachName(item.getResponsibleCoachId()));

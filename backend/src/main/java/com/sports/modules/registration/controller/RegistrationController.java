@@ -80,22 +80,27 @@ public class RegistrationController {
 
     @Operation(summary = "分页查询报名列表")
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public Result<PageResult<RegistrationVO>> pageRegistrations(
             @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "10") Integer size,
             @RequestParam(required = false) Long eventId,
             @RequestParam(required = false) Long sportItemId,
-            @RequestParam(required = false) String status) {
-        return Result.success(PageResult.of(registrationService.pageRegistrations(current, size, eventId, sportItemId, status)));
+            @RequestParam(required = false) List<Long> sportItemIds,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String keyword) {
+        return Result.success(PageResult.of(registrationService.pageRegistrations(current, size, eventId, sportItemId, sportItemIds, status, scope, keyword)));
     }
 
     public record BatchReview(List<Long> ids, String status, String reason) {}
 
     @GetMapping("/project-summary")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
-    public Result<RegistrationVO.ProjectSummary> summarizeProject(@RequestParam Long eventId, @RequestParam Long sportItemId) {
-        return Result.success(registrationService.summarizeProject(eventId, sportItemId));
+    @PreAuthorize("hasAnyRole('STUDENT', 'SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    public Result<RegistrationVO.ProjectSummary> summarizeProject(@RequestParam Long eventId,
+                                                                  @RequestParam Long sportItemId,
+                                                                  @RequestParam(required = false) String scope) {
+        return Result.success(registrationService.summarizeProject(eventId, sportItemId, scope));
     }
 
     @PostMapping("/batch-review")
@@ -108,9 +113,11 @@ public class RegistrationController {
     @GetMapping("/export")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public void export(@RequestParam Long eventId, @RequestParam(required = false) Long sportItemId,
-                       @RequestParam(required = false) String status, HttpServletResponse response) throws IOException {
+                       @RequestParam(required = false) String status,
+                       @RequestParam(required = false) String scope,
+                       HttpServletResponse response) throws IOException {
         eventAccess.requireVisible(eventId);
-        List<RegistrationVO> records = registrationService.exportRegistrations(eventId, sportItemId, status);
+        List<RegistrationVO> records = registrationService.exportRegistrations(eventId, sportItemId, status, scope);
         List<List<String>> headings = List.of("赛事", "项目", "报名人", "学号", "院系", "状态", "审核意见", "队名", "队伍人数", "成员")
                 .stream().map(List::of).toList();
         List<List<String>> rows = records.stream().map(row -> List.of(

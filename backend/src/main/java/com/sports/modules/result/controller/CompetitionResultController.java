@@ -60,10 +60,12 @@ public class CompetitionResultController {
             @RequestParam(defaultValue = "10") Integer size,
             @RequestParam(required = false) Long eventId,
             @RequestParam(required = false) Long sportItemId,
+            @RequestParam(required = false) List<Long> sportItemIds,
             @RequestParam(required = false) Long userId,
-            @RequestParam(required = false) Boolean published) {
+            @RequestParam(required = false) Boolean published,
+            @RequestParam(required = false) String keyword) {
         return Result.success(PageResult.of(competitionResultService.pageResultsVO(
-                current, size, eventId, sportItemId, userId, published)));
+                current, size, eventId, sportItemId, sportItemIds, userId, published, keyword)));
     }
 
     @Operation(summary = "获取成绩排名")
@@ -73,21 +75,22 @@ public class CompetitionResultController {
         return Result.success(competitionResultService.getRankingByEventAndItem(eventId, sportItemId));
     }
 
-    @Operation(summary = "获取学生可浏览的已发布赛事和项目")
+    @Operation(summary = "获取可浏览的已发布赛事和项目")
     @GetMapping("/published/projects")
-    @PreAuthorize("hasRole('STUDENT')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'EVENT_ADMIN', 'SUPER_ADMIN')")
     public Result<List<PublishedResultVO.Project>> listPublishedProjects() {
         return Result.success(competitionResultService.listPublishedProjects());
     }
 
     @Operation(summary = "分页浏览已发布的项目成绩")
     @GetMapping("/published")
-    @PreAuthorize("hasRole('STUDENT')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'EVENT_ADMIN', 'SUPER_ADMIN')")
     public Result<PageResult<PublishedResultVO>> pagePublishedResults(@RequestParam Long eventId,
             @RequestParam Long sportItemId, @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "20") Integer size) {
+        Long viewerId = SecurityUtils.isStudent() ? SecurityUtils.getUserId() : null;
         return Result.success(PageResult.of(competitionResultService.pagePublishedResults(
-                current, size, eventId, sportItemId, SecurityUtils.getUserId())));
+                current, size, eventId, sportItemId, viewerId)));
     }
 
     @Operation(summary = "获取我的成绩")

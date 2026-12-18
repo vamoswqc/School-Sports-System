@@ -30,6 +30,8 @@
               <el-icon><ArrowLeft /></el-icon>{{ previousPage === 'Schedules' ? '返回赛程' : '返回列表' }}
             </el-button>
             <el-button v-if="eventData.id" type="primary" plain @click="showProjects">查看项目</el-button>
+            <el-button v-if="userStore.isCoach && [3, 4].includes(eventData.status)" type="primary" plain
+              @click="viewPublishedResults()">查看公示成绩</el-button>
             <el-button v-if="canOpenRegistrations" type="primary" @click="goToRegistrations()">
               报名名单
             </el-button>
@@ -437,7 +439,7 @@ async function loadEventDetail() {
     if (request !== detailRequest) return
     eventData.value = res.data
     const [items, schedule] = await Promise.allSettled([
-      get<SportItem[]>(`/sport-items/event/${eventId}`, { includeInactive: !userStore.isStudent }),
+      get<SportItem[]>(`/sport-items/event/${eventId}`, { includeInactive: userStore.isAdmin }),
       get(`/schedules`, { eventId, size: 100 })
     ])
     if (request !== detailRequest) return

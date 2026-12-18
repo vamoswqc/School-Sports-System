@@ -26,6 +26,13 @@
           </div>
           <span class="todo-card-desc">补充运动项目、指派负责人并发布报名</span>
         </RouterLink>
+        <RouterLink class="todo-card" :to="{ name: 'Events', query: { stage: 'PENDING_SCHEDULE' } }">
+          <div class="todo-card-top">
+            <strong>待排程发布赛事</strong>
+            <el-tag size="small" :type="pendingScheduleCount > 0 ? 'warning' : 'info'">{{ pendingScheduleCount }} 场</el-tag>
+          </div>
+          <span class="todo-card-desc">报名已截止，需审定名单、排赛程并发布开赛</span>
+        </RouterLink>
         <RouterLink class="todo-card" :to="{ name: 'Registrations', query: { status: 'PENDING' } }">
           <div class="todo-card-top">
             <strong>待审核报名</strong>
@@ -63,10 +70,10 @@
           当前待审核本院报名 <strong>{{ stats?.pendingRegistrations ?? 0 }}</strong> 条
         </div>
         <div class="assigned-project-actions" style="border-top: 0; padding-top: 0;">
-          <RouterLink class="assigned-action-link" :to="{ name: 'Registrations', query: { status: 'PENDING' } }">
+          <RouterLink class="assigned-action-link" :to="{ name: 'Registrations', query: { view: 'college', status: 'PENDING' } }">
             去审核本院报名
           </RouterLink>
-          <RouterLink class="assigned-action-link is-secondary" :to="{ name: 'Registrations' }">
+          <RouterLink class="assigned-action-link is-secondary" :to="{ name: 'Registrations', query: { view: 'college' } }">
             查看全部本院名单
           </RouterLink>
         </div>
@@ -96,8 +103,12 @@
           </div>
           <div class="assigned-project-actions">
             <RouterLink class="assigned-action-link"
-              :to="{ name: 'Results', query: { eventId: String(project.eventId), sportItemId: String(project.id) } }">
+              :to="{ name: 'Results', query: { tab: 'manage', eventId: String(project.eventId), sportItemId: String(project.id) } }">
               录入与发布成绩
+            </RouterLink>
+            <RouterLink class="assigned-action-link is-secondary"
+              :to="{ name: 'Registrations', query: { view: 'project', eventId: String(project.eventId), sportItemId: String(project.id) } }">
+              查看项目报名
             </RouterLink>
             <RouterLink class="assigned-action-link is-secondary"
               :to="{ name: 'Schedules', query: { eventId: String(project.eventId), sportItemId: String(project.id) } }">
@@ -174,6 +185,7 @@ const { shortcut } = useStudentShortcuts()
 const stats = ref<DashboardStats>()
 const overviewFailed = ref(false)
 const draftEventCount = ref(0)
+const pendingScheduleCount = ref(0)
 const pendingRecordCount = ref(0)
 const ranking = ref<RegistrationRanking[]>([])
 const rankingBusy = ref(!userStore.isStudent)
@@ -217,42 +229,42 @@ const shortcuts = computed(() => {
   const entries: { label: string; icon: typeof Trophy; to: RouteLocationRaw }[] = []
   if (userStore.isSystemAdmin) {
     return [
-      { label: '赛事总览', icon: Trophy, to: { name: 'Events' } },
-      { label: '系统公告', icon: Bell, to: { name: 'News' } },
-      { label: '用户管理', icon: User, to: { name: 'Users' } },
-      { label: '统计分析', icon: DataAnalysis, to: { name: 'Statistics' } }
+      { label: '赛事中心', icon: Trophy, to: { name: 'Events' } },
+      { label: '报名中心', icon: Document, to: { name: 'Registrations', query: { view: 'public' } } },
+      { label: '赛程中心', icon: Calendar, to: { name: 'Schedules' } },
+      { label: '成绩中心', icon: Medal, to: { name: 'StudentResults', query: { tab: 'published' } } },
+      { label: '资讯公告', icon: Bell, to: { name: 'News' } },
+      { label: '数据分析', icon: DataAnalysis, to: { name: 'Statistics' } },
+      { label: '用户管理', icon: User, to: { name: 'Users' } }
     ]
   }
   if (userStore.isEventOrganizer) {
     return [
-      { label: '赛事管理', icon: Trophy, to: { name: 'Events' } },
-      { label: '报名审核', icon: Document, to: { name: 'Registrations' } },
-      { label: '赛程总览', icon: Calendar, to: { name: 'Schedules' } },
-      { label: '成绩总览', icon: Medal, to: { name: 'Results' } },
-      { label: '赛事资讯', icon: Bell, to: { name: 'News' } },
-      { label: '统计分析', icon: DataAnalysis, to: { name: 'Statistics' } }
+      { label: '赛事中心', icon: Trophy, to: { name: 'Events' } },
+      { label: '报名中心', icon: Document, to: { name: 'Registrations', query: { view: 'all' } } },
+      { label: '赛程中心', icon: Calendar, to: { name: 'Schedules' } },
+      { label: '成绩中心', icon: Medal, to: { name: 'Results' } },
+      { label: '资讯公告', icon: Bell, to: { name: 'News' } },
+      { label: '数据分析', icon: DataAnalysis, to: { name: 'Statistics' } }
     ]
   }
   if (userStore.isCoach) {
-    const teacherEntries: { label: string; icon: typeof Trophy; to: RouteLocationRaw }[] = [
-      { label: '赛事查看', icon: Trophy, to: { name: 'Events' } }
+    return [
+      { label: '赛事中心', icon: Trophy, to: { name: 'Events' } },
+      { label: '报名中心', icon: Document, to: { name: 'Registrations' } },
+      { label: '赛程中心', icon: Calendar, to: { name: 'Schedules' } },
+      { label: '成绩中心', icon: Medal, to: { name: 'Results' } },
+      { label: '资讯公告', icon: Bell, to: { name: 'News' } },
+      { label: '数据分析', icon: DataAnalysis, to: { name: 'Statistics' } }
     ]
-    if (userStore.isCollegeResponsible) {
-      teacherEntries.push({ label: '本院报名审核', icon: Document, to: { name: 'Registrations' } })
-    }
-    teacherEntries.push(
-      { label: '赛程查看', icon: Calendar, to: { name: 'Schedules' } },
-      { label: userStore.isProjectResponsible ? '成绩管理' : '成绩查看', icon: Medal, to: { name: 'Results' } },
-      { label: '新闻公告', icon: Bell, to: { name: 'News' } },
-      { label: '统计分析', icon: DataAnalysis, to: { name: 'Statistics' } }
-    )
-    return teacherEntries
   }
   entries.push(
-    { label: '赛事浏览', icon: Trophy, to: shortcut({ name: 'Events' }) },
+    { label: '赛事中心', icon: Trophy, to: shortcut({ name: 'Events' }) },
     { label: '我的报名', icon: Document, to: shortcut({ name: 'MyRegistrations' }) },
-    { label: '赛程查看', icon: Calendar, to: shortcut({ name: 'Schedules' }) },
-    { label: '成绩查询', icon: Medal, to: shortcut({ name: 'StudentResults' }) }
+    { label: '赛程中心', icon: Calendar, to: shortcut({ name: 'Schedules' }) },
+    { label: '我的成绩', icon: Medal, to: shortcut({ name: 'StudentResults', query: { tab: 'mine' } }) },
+    { label: '资讯公告', icon: Bell, to: shortcut({ name: 'News' }) },
+    { label: '数据分析', icon: DataAnalysis, to: shortcut({ name: 'Statistics' }) }
   )
   return entries
 })
@@ -265,12 +277,16 @@ onMounted(() => {
 })
 
 async function loadOrganizerTodos() {
-  const [draftRes, recordRes] = await Promise.allSettled([
+  const [draftRes, pendingScheduleRes, recordRes] = await Promise.allSettled([
     get<{ total: number }>('/events', { status: 1, size: 1 }),
+    get<{ total: number }>('/events', { stage: 'PENDING_SCHEDULE', size: 1 }),
     get<{ status: string }[]>('/school-records/manage')
   ])
   if (draftRes.status === 'fulfilled') {
     draftEventCount.value = draftRes.value.data?.total ?? 0
+  }
+  if (pendingScheduleRes.status === 'fulfilled') {
+    pendingScheduleCount.value = pendingScheduleRes.value.data?.total ?? 0
   }
   if (recordRes.status === 'fulfilled') {
     pendingRecordCount.value = (recordRes.value.data || []).filter(

@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @Data
 public class ScheduleQueryDTO {
@@ -11,6 +12,7 @@ public class ScheduleQueryDTO {
     private Integer size = 10;
     private Long eventId;
     private Long sportItemId;
+    private List<Long> sportItemIds;
     private String matchDate;
     private String location;
 

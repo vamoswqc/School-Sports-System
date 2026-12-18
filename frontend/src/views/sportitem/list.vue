@@ -26,7 +26,7 @@
             <el-button @click="resetQuery">重置</el-button>
           </el-form-item>
         </el-form>
-        <el-button v-if="userStore.isEventOrganizer" type="primary" @click="handleAdd">
+        <el-button v-if="canAddEmbeddedItem" type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增项目
         </el-button>
       </div>
@@ -83,10 +83,10 @@
               </div>
             </dl>
 
-            <footer v-if="userStore.isEventOrganizer" class="project-card-footer">
-              <el-button type="primary" link @click="openAssignCoach(row)">指派负责人</el-button>
-              <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
-              <el-dropdown trigger="click" @command="cmd => handleItemCommand(row, String(cmd))">
+            <footer v-if="canAssignCoachForRow(row) || canEditRow(row)" class="project-card-footer">
+              <el-button v-if="canAssignCoachForRow(row)" type="primary" link @click="openAssignCoach(row)">指派负责人</el-button>
+              <el-button v-if="canEditRow(row)" type="primary" link @click="handleEdit(row)">编辑</el-button>
+              <el-dropdown v-if="canEditRow(row)" trigger="click" @command="cmd => handleItemCommand(row, String(cmd))">
                 <el-button link class="more-op-btn">更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
@@ -99,7 +99,7 @@
           </article>
         </div>
         <el-empty v-else-if="!loading" :image-size="72" description="暂无运动项目">
-          <el-button v-if="userStore.isEventOrganizer" type="primary" @click="handleAdd">新增项目</el-button>
+          <el-button v-if="canAddEmbeddedItem" type="primary" @click="handleAdd">新增项目</el-button>
         </el-empty>
       </div>
 
@@ -234,8 +234,32 @@ import { ArrowDown } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
 
-const props = defineProps<{ embeddedEventId?: number }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
+
+function resolveEventStatus(eventId?: number | null) {
+  if (isEmbedded.value && props.eventStatus != null) return props.eventStatus
+  if (!eventId) return undefined
+  return eventOptions.value.find(event => event.id === eventId)?.status
+}
+
+const canAddEmbeddedItem = computed(() => {
+  if (!userStore.isEventOrganizer) return false
+  if (!isEmbedded.value) return true
+  return [1, 2].includes(props.eventStatus ?? 0)
+})
+
+function canEditRow(row: any) {
+  if (!userStore.isEventOrganizer) return false
+  const status = resolveEventStatus(row?.eventId)
+  return status == null ? !isEmbedded.value : [1, 2].includes(status)
+}
+
+function canAssignCoachForRow(row: any) {
+  if (!userStore.isEventOrganizer) return false
+  const status = resolveEventStatus(row?.eventId)
+  return status == null ? !isEmbedded.value : [1, 2, 3].includes(status)
+}
 
 const userStore = useUserStore()
 const route = useRoute()

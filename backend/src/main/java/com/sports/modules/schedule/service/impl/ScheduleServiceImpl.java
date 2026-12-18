@@ -69,8 +69,13 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
         Page<Schedule> page = new Page<>(Objects.requireNonNullElse(query.getCurrent(), 1),
                 Objects.requireNonNullElse(query.getSize(), 10));
         LambdaQueryWrapper<Schedule> wrapper = new LambdaQueryWrapper<>();
+        List<Long> validItemIds = query.getSportItemIds() == null ? List.of() : query.getSportItemIds().stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
         wrapper.eq(query.getEventId() != null, Schedule::getEventId, query.getEventId())
-                .eq(query.getSportItemId() != null, Schedule::getSportItemId, query.getSportItemId())
+                .eq(query.getSportItemId() != null && validItemIds.isEmpty(), Schedule::getSportItemId, query.getSportItemId())
+                .in(!validItemIds.isEmpty(), Schedule::getSportItemId, validItemIds)
                 .ge(query.getFromDate() != null, Schedule::getMatchDate, query.getFromDate())
                 .le(query.getToDate() != null, Schedule::getMatchDate, query.getToDate())
                 .like(StringUtils.hasText(query.getLocation()), Schedule::getLocation, query.getLocation());
@@ -223,8 +228,8 @@ public class ScheduleServiceImpl extends ServiceImpl<ScheduleMapper, Schedule> i
     public void changePublication(Long eventId, Long sportItemId, Long scheduleId, boolean published) {
         requireOrganizer();
         Event event = eventAccess.lock(eventId);
-        if (!List.of(EventAccess.REGISTRATION, EventAccess.ONGOING, EventAccess.ENDED).contains(event.getStatus())) {
-            throw new BusinessException("只能操作已发布赛事的赛程");
+        if (!List.of(EventAccess.REGISTRATION, EventAccess.ONGOING).contains(event.getStatus())) {
+            throw new BusinessException("只能操作未结束且已发布赛事的赛程");
         }
         List<Schedule> targets = this.list(new LambdaQueryWrapper<Schedule>()
                 .eq(Schedule::getEventId, eventId)

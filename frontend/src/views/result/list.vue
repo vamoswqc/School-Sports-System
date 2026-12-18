@@ -1,11 +1,268 @@
 <template>
-  <div :class="isEmbedded ? 'management-page embedded-pane' : 'page-container management-page'">
-    <el-card shadow="never" :class="isEmbedded ? 'embedded-card' : 'management-panel'">
-      <el-tabs v-if="userStore.isProjectResponsible" v-model="activeTab" class="mb-10" @tab-change="onTabChange">
+  <div :class="isCompactHost ? 'management-page embedded-pane' : 'page-container management-page'">
+    <div v-if="!isEmbedded && userStore.isProjectResponsible" class="result-role-tabs-wrap">
+      <el-tabs v-model="activeTab" class="result-role-tabs" @tab-change="onTabChange">
         <el-tab-pane label="项目总成绩" name="scores" />
         <el-tab-pane label="对抗场次比分" name="matches" />
       </el-tabs>
+    </div>
 
+    <!-- 独立页面「项目总成绩」：统一左赛事列 + 右项目多选 + 同步榜单 -->
+    <template v-if="!isEmbedded && activeTab === 'scores'">
+      <EventProjectSplitLayout
+        :events="splitEvents"
+        :loading-events="loadingEvents"
+        :selected-event-id="queryParams.eventId"
+        :projects="splitProjects"
+        :loading-projects="loadingProjects"
+        :selected-project-ids="selectedProjectIds"
+        empty-projects-text="该赛事暂无关联运动项目"
+        @select-event="handleSplitSelectEvent"
+        @update:selected-project-ids="handleSplitProjectIdsChange"
+      >
+        <template #default="{ selectedSummary }">
+          <div class="score-split-board">
+            <div class="score-board-toolbar">
+              <div class="score-toolbar-left">
+                <strong>成绩榜单</strong>
+                <span class="score-count-pill">共 {{ total }} 条</span>
+                <span v-if="queryParams.eventId && sportItemOptions.length" class="score-scope-hint">
+                  {{ selectedSummary }}
+                </span>
+              </div>
+              <div class="score-toolbar-right">
+                <div class="score-pub-pills" role="group" aria-label="按发布状态筛选">
+                  <button type="button" class="score-pub-pill" :class="{ 'is-active': queryParams.published === undefined }"
+                    @click="setPublishedFilter(undefined)">全部</button>
+                  <button type="button" class="score-pub-pill" :class="{ 'is-active': queryParams.published === true }"
+                    @click="setPublishedFilter(true)">已发布</button>
+                  <button type="button" class="score-pub-pill" :class="{ 'is-active': queryParams.published === false }"
+                    @click="setPublishedFilter(false)">未发布</button>
+                </div>
+                <el-input v-model="keyword" class="score-search-input" size="small" clearable
+                  placeholder="搜姓名、学号、队名、学院..."
+                  @input="onKeywordInput" @clear="onKeywordClear" />
+                <el-radio-group v-model="scoreViewMode" size="small" aria-label="成绩展示视图">
+                  <el-radio-button value="cards">卡片</el-radio-button>
+                  <el-radio-button value="table">表格</el-radio-button>
+                </el-radio-group>
+              </div>
+            </div>
+
+            <div class="mb-10 score-action-bar score-action-bar-split">
+              <div class="score-action-left">
+                <el-button v-if="userStore.isProjectResponsible" type="primary" size="small" :disabled="!managedProjects.length" @click="handleAdd">
+                  <el-icon><Plus /></el-icon>录入成绩
+                </el-button>
+                <el-button type="success" size="small" plain @click="handleExport">
+                  <el-icon><Download /></el-icon>导出成绩
+                </el-button>
+                <el-button v-if="userStore.isProjectResponsible" type="warning" size="small" plain :disabled="!managedProjects.length" @click="handleImport">
+                  <el-icon><Upload /></el-icon>导入成绩
+                </el-button>
+                <el-button v-if="canSyncSelectedProject" type="primary" size="small" plain :loading="syncingMatches" @click="syncFromMatches()">
+                  从对抗比分汇总成绩
+                </el-button>
+                <el-button v-if="userStore.isProjectResponsible" type="primary" size="small" :disabled="!canPublishSelectedProject"
+                  @click="openPublication">发布成绩</el-button>
+                <el-button size="small" @click="router.push({ name: 'SchoolRecordManagement' })">校纪录管理</el-button>
+              </div>
+            </div>
+
+            <!-- 榜单卡片视图（多项目自动分组，单项目直接平铺） -->
+            <div v-if="scoreViewMode === 'cards'" v-loading="loading" class="score-card-stage">
+              <template v-if="tableData.length">
+                <div v-if="shouldGroupScores" class="score-groups">
+                  <section v-for="group in groupedScores" :key="group.key" class="score-group">
+                    <header class="score-group-head">
+                      <div class="score-group-title">
+                        <strong>{{ group.sportItemName }}</strong>
+                        <span v-if="!queryParams.eventId" class="score-group-event">{{ group.eventName }}</span>
+                        <span class="score-group-count">{{ group.rows.length }} 条</span>
+                      </div>
+                      <button v-if="group.eventId && group.sportItemId" type="button" class="score-drill-btn"
+                        @click="focusSingleScoreProject(group.eventId, group.sportItemId)">
+                        只看此项 →
+                      </button>
+                    </header>
+                    <div class="score-card-grid">
+                      <article v-for="row in group.rows" :key="row.id" class="score-card"
+                        :class="[row.ranking && row.ranking <= 3 ? `is-rank-${row.ranking}` : '', { 'is-unpublished': !row.published }]">
+                        <header class="score-card-head">
+                          <div class="score-rank-badge">
+                            <span v-if="row.ranking === 1">🥇 第 1 名</span>
+                            <span v-else-if="row.ranking === 2">🥈 第 2 名</span>
+                            <span v-else-if="row.ranking === 3">🥉 第 3 名</span>
+                            <span v-else-if="row.ranking != null">第 {{ row.ranking }} 名</span>
+                            <span v-else>待排定名次</span>
+                          </div>
+                          <el-tag size="small" :type="row.published ? 'success' : 'warning'" round>
+                            {{ row.published ? '已发布' : '未发布' }}
+                          </el-tag>
+                        </header>
+                        <div class="score-card-main">
+                          <div class="score-contestant">
+                            <strong>{{ row.teamName || row.userName || '—' }}</strong>
+                            <span>
+                              <template v-if="row.teamName && row.userName && row.teamName !== row.userName">{{ row.userName }} · </template>
+                              {{ row.studentNo || '—' }}
+                              <template v-if="row.college"> · {{ row.college }}</template>
+                            </span>
+                          </div>
+                          <div class="score-readout">
+                            <span v-if="row.resultStatus && row.resultStatus !== 'NORMAL'" class="score-status-text">
+                              {{ statusNames[row.resultStatus] }}
+                            </span>
+                            <template v-else-if="row.score != null">
+                              <strong>{{ row.score }}</strong>
+                              <small v-if="row.unit">{{ row.unit }}</small>
+                            </template>
+                            <span v-else>{{ row.scoreText || '—' }}</span>
+                          </div>
+                        </div>
+                        <div class="score-card-meta">
+                          <el-tag v-if="row.isWin === 1" size="small" type="success" effect="plain">胜</el-tag>
+                          <el-tag v-else-if="row.isWin === 0" size="small" type="danger" effect="plain">负</el-tag>
+                          <span v-if="row.points != null && row.points > 0">积分 {{ row.points }}</span>
+                          <span v-if="row.scoreText && row.score != null">{{ row.scoreText }}</span>
+                        </div>
+                        <footer v-if="canEditScoreRow(row) || canWithdrawRow(row)" class="score-card-foot">
+                          <template v-if="canEditScoreRow(row)">
+                            <el-button type="primary" link size="small" @click="handleEdit(row)">编辑成绩</el-button>
+                            <el-button v-if="!row.published" type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
+                            <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
+                          </template>
+                          <el-button v-else-if="canWithdrawRow(row)" type="warning" link size="small"
+                            @click="withdrawPublication(row)">撤回发布</el-button>
+                        </footer>
+                      </article>
+                    </div>
+                  </section>
+                </div>
+
+                <div v-else class="score-card-grid">
+                  <article v-for="row in tableData" :key="row.id" class="score-card"
+                    :class="[row.ranking && row.ranking <= 3 ? `is-rank-${row.ranking}` : '', { 'is-unpublished': !row.published }]">
+                    <header class="score-card-head">
+                      <div class="score-rank-badge">
+                        <span v-if="row.ranking === 1">🥇 第 1 名</span>
+                        <span v-else-if="row.ranking === 2">🥈 第 2 名</span>
+                        <span v-else-if="row.ranking === 3">🥉 第 3 名</span>
+                        <span v-else-if="row.ranking != null">第 {{ row.ranking }} 名</span>
+                        <span v-else>待排定名次</span>
+                      </div>
+                      <el-tag size="small" :type="row.published ? 'success' : 'warning'" round>
+                        {{ row.published ? '已发布' : '未发布' }}
+                      </el-tag>
+                    </header>
+                    <div class="score-card-main">
+                      <div class="score-contestant">
+                        <strong>{{ row.teamName || row.userName || '—' }}</strong>
+                        <span>
+                          <template v-if="row.teamName && row.userName && row.teamName !== row.userName">{{ row.userName }} · </template>
+                          {{ row.studentNo || '—' }}
+                          <template v-if="row.college"> · {{ row.college }}</template>
+                        </span>
+                      </div>
+                      <div class="score-readout">
+                        <span v-if="row.resultStatus && row.resultStatus !== 'NORMAL'" class="score-status-text">
+                          {{ statusNames[row.resultStatus] }}
+                        </span>
+                        <template v-else-if="row.score != null">
+                          <strong>{{ row.score }}</strong>
+                          <small v-if="row.unit">{{ row.unit }}</small>
+                        </template>
+                        <span v-else>{{ row.scoreText || '—' }}</span>
+                      </div>
+                    </div>
+                    <div class="score-card-meta">
+                      <span class="score-meta-project">{{ row.sportItemName || '—' }}</span>
+                      <el-tag v-if="row.isWin === 1" size="small" type="success" effect="plain">胜</el-tag>
+                      <el-tag v-else-if="row.isWin === 0" size="small" type="danger" effect="plain">负</el-tag>
+                      <span v-if="row.points != null && row.points > 0">积分 {{ row.points }}</span>
+                      <span v-if="row.scoreText && row.score != null">{{ row.scoreText }}</span>
+                    </div>
+                    <footer v-if="canEditScoreRow(row) || canWithdrawRow(row)" class="score-card-foot">
+                      <template v-if="canEditScoreRow(row)">
+                        <el-button type="primary" link size="small" @click="handleEdit(row)">编辑成绩</el-button>
+                        <el-button v-if="!row.published" type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
+                        <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
+                      </template>
+                      <el-button v-else-if="canWithdrawRow(row)" type="warning" link size="small"
+                        @click="withdrawPublication(row)">撤回发布</el-button>
+                    </footer>
+                  </article>
+                </div>
+              </template>
+              <el-empty v-else-if="!loading" :image-size="68" description="所选项目暂无成绩记录" />
+            </div>
+
+            <!-- 数据表格视图 -->
+            <el-table v-else :data="tableData" v-loading="loading" class="management-table">
+              <el-table-column label="参赛者 / 队伍" min-width="145">
+                <template #default="{ row }">
+                  <strong>{{ row.teamName || row.userName || '—' }}</strong>
+                  <div v-if="row.teamName && row.userName && row.teamName !== row.userName" class="result-row-name">
+                    {{ row.userName }}
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="成绩" width="120">
+                <template #default="{ row }">
+                  <span v-if="row.resultStatus && row.resultStatus !== 'NORMAL'">{{ statusNames[row.resultStatus] }}</span>
+                  <strong v-else-if="row.score != null">{{ row.score }}{{ row.unit ? ' ' + row.unit : '' }}</strong>
+                  <span v-else>{{ row.scoreText || '—' }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="ranking" label="名次" width="84">
+                <template #default="{ row }">
+                  <el-tag v-if="row.ranking === 1" type="warning">🥇 第1名</el-tag>
+                  <el-tag v-else-if="row.ranking === 2" type="info">🥈 第2名</el-tag>
+                  <el-tag v-else-if="row.ranking === 3" type="danger">🥉 第3名</el-tag>
+                  <span v-else>{{ row.ranking == null ? '—' : '第' + row.ranking + '名' }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="发布状态" width="106">
+                <template #default="{ row }">
+                  <el-tag :type="row.published ? 'success' : 'warning'">{{ row.published ? '已发布' : '未发布' }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="shouldGroupScores" prop="sportItemName" label="运动项目" min-width="120" />
+              <el-table-column v-if="!queryParams.eventId" prop="eventName" label="赛事名称" min-width="140" show-overflow-tooltip />
+              <el-table-column prop="scoreText" label="说明 / 比分" min-width="120" show-overflow-tooltip />
+              <el-table-column prop="studentNo" label="学号" width="115" />
+              <el-table-column v-if="showScoreActionColumn" label="操作"
+                :width="userStore.isProjectResponsible ? 185 : 98" fixed="right">
+                <template #default="{ row }">
+                  <template v-if="canEditScoreRow(row)">
+                    <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
+                    <el-button v-if="!row.published" type="danger" link @click="handleDelete(row)">删除</el-button>
+                    <el-button v-if="canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
+                  </template>
+                  <el-button v-else-if="canWithdrawRow(row)" type="warning" link
+                    @click="withdrawPublication(row)">撤回发布</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+
+            <el-pagination
+              v-if="total > queryParams.size"
+              class="mt-20"
+              v-model:current-page="queryParams.current"
+              v-model:page-size="queryParams.size"
+              :page-sizes="[10, 20, 50, 100]"
+              :total="total"
+              layout="total, sizes, prev, pager, next"
+              @size-change="loadData"
+              @current-change="loadData"
+            />
+          </div>
+        </template>
+      </EventProjectSplitLayout>
+    </template>
+
+    <!-- 嵌入式工作台或对抗场次比分视图 -->
+    <el-card v-else shadow="never" :class="isCompactHost ? 'embedded-card' : 'management-panel'">
       <template v-if="activeTab === 'scores'">
       <div v-if="isEmbedded && sportItemOptions.length" class="assigned-quick-bar">
         <span class="assigned-quick-label">本赛事项目</span>
@@ -38,6 +295,20 @@
         </div>
       </div>
 
+      <div v-if="!isEmbedded && userStore.isCoach && userStore.historicalProjects.length" class="assigned-quick-bar">
+        <span class="assigned-quick-label">曾经负责的项目（历史回看）</span>
+        <div class="assigned-quick-list">
+          <button v-for="project in userStore.historicalProjects" :key="`hist-${project.id}`" type="button"
+            class="assigned-quick-chip"
+            :class="{ 'is-active': queryParams.eventId === project.eventId && queryParams.sportItemId === project.id }"
+            @click="selectAssignedProject(project)">
+            <span class="chip-title">{{ project.name }}</span>
+            <span class="chip-event">{{ project.eventName }}</span>
+            <el-tag size="small" type="info" effect="plain">历史负责</el-tag>
+          </button>
+        </div>
+      </div>
+
       <!-- 搜索表单 -->
       <el-form :inline="true" class="search-form" @submit.prevent="search">
         <el-form-item v-if="!isEmbedded" label="赛事">
@@ -49,43 +320,109 @@
         <el-form-item label="运动项目">
           <el-select v-model="queryParams.sportItemId" class="result-item-filter"
             :placeholder="queryParams.eventId ? '全部项目' : '请先选择赛事'"
-            :disabled="!queryParams.eventId" :loading="loadingProjects" clearable filterable>
+            :disabled="!queryParams.eventId" :loading="loadingProjects" clearable filterable @change="search">
             <el-option v-for="item in sportItemOptions" :key="item.id" :label="item.name" :value="item.id" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="userStore.isStaff" label="发布状态">
-          <el-select v-model="queryParams.published" class="result-status-filter" placeholder="全部状态" clearable>
+          <el-select v-model="queryParams.published" class="result-status-filter" placeholder="全部状态" clearable @change="search">
             <el-option label="已发布" :value="true" />
             <el-option label="成绩未发布" :value="false" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit" :loading="loading">查询</el-button>
           <el-button @click="resetQuery">重置</el-button>
         </el-form-item>
       </el-form>
 
       <!-- 操作按钮 -->
-      <div class="mb-10">
-        <el-button v-if="userStore.isProjectResponsible" type="primary" :disabled="!managedProjects.length" @click="handleAdd">
-          <el-icon><Plus /></el-icon>录入成绩
-        </el-button>
-        <el-button type="success" @click="handleExport">
-          <el-icon><Download /></el-icon>导出成绩
-        </el-button>
-        <el-button v-if="userStore.isProjectResponsible" type="warning" :disabled="!managedProjects.length" @click="handleImport">
-          <el-icon><Upload /></el-icon>导入成绩
-        </el-button>
-        <el-button v-if="canSyncSelectedProject" type="primary" plain :loading="syncingMatches" @click="syncFromMatches()">
-          从对抗比分汇总成绩
-        </el-button>
-        <el-button v-if="userStore.isProjectResponsible" type="primary" :disabled="!canPublishSelectedProject"
-          @click="openPublication">发布成绩</el-button>
-        <el-button @click="router.push({ name: 'SchoolRecordManagement' })">校纪录管理</el-button>
+      <div class="mb-10 score-action-bar">
+        <div class="score-action-left">
+          <el-button v-if="userStore.isProjectResponsible" type="primary" :disabled="!managedProjects.length" @click="handleAdd">
+            <el-icon><Plus /></el-icon>录入成绩
+          </el-button>
+          <el-button type="success" @click="handleExport">
+            <el-icon><Download /></el-icon>导出成绩
+          </el-button>
+          <el-button v-if="userStore.isProjectResponsible" type="warning" :disabled="!managedProjects.length" @click="handleImport">
+            <el-icon><Upload /></el-icon>导入成绩
+          </el-button>
+          <el-button v-if="canSyncSelectedProject" type="primary" plain :loading="syncingMatches" @click="syncFromMatches()">
+            从对抗比分汇总成绩
+          </el-button>
+          <el-button v-if="userStore.isProjectResponsible" type="primary" :disabled="!canPublishSelectedProject"
+            @click="openPublication">发布成绩</el-button>
+          <el-button @click="router.push({ name: 'SchoolRecordManagement' })">校纪录管理</el-button>
+        </div>
+        <el-radio-group v-model="scoreViewMode" size="small" aria-label="成绩展示视图">
+          <el-radio-button value="cards">榜单卡片</el-radio-button>
+          <el-radio-button value="table">数据表格</el-radio-button>
+        </el-radio-group>
+      </div>
+
+      <!-- 榜单卡片视图 -->
+      <div v-if="scoreViewMode === 'cards'" v-loading="loading" class="score-card-stage">
+        <div v-if="tableData.length" class="score-card-grid">
+          <article v-for="row in tableData" :key="row.id" class="score-card"
+            :class="[row.ranking && row.ranking <= 3 ? `is-rank-${row.ranking}` : '', { 'is-unpublished': !row.published }]">
+            <header class="score-card-head">
+              <div class="score-rank-badge">
+                <span v-if="row.ranking === 1">🥇 第 1 名</span>
+                <span v-else-if="row.ranking === 2">🥈 第 2 名</span>
+                <span v-else-if="row.ranking === 3">🥉 第 3 名</span>
+                <span v-else-if="row.ranking != null">第 {{ row.ranking }} 名</span>
+                <span v-else>待排定名次</span>
+              </div>
+              <el-tag size="small" :type="row.published ? 'success' : 'warning'" round>
+                {{ row.published ? '已发布' : '未发布' }}
+              </el-tag>
+            </header>
+
+            <div class="score-card-main">
+              <div class="score-contestant">
+                <strong>{{ row.teamName || row.userName || '—' }}</strong>
+                <span>
+                  <template v-if="row.teamName && row.userName && row.teamName !== row.userName">{{ row.userName }} · </template>
+                  {{ row.studentNo || '—' }}
+                </span>
+              </div>
+              <div class="score-readout">
+                <span v-if="row.resultStatus && row.resultStatus !== 'NORMAL'" class="score-status-text">
+                  {{ statusNames[row.resultStatus] }}
+                </span>
+                <template v-else-if="row.score != null">
+                  <strong>{{ row.score }}</strong>
+                  <small v-if="row.unit">{{ row.unit }}</small>
+                </template>
+                <span v-else>{{ row.scoreText || '—' }}</span>
+              </div>
+            </div>
+
+            <div class="score-card-meta">
+              <span class="score-meta-project">{{ row.sportItemName || '—' }}</span>
+              <span v-if="!isEmbedded">{{ row.eventName || '—' }}</span>
+              <el-tag v-if="row.isWin === 1" size="small" type="success" effect="plain">胜</el-tag>
+              <el-tag v-else-if="row.isWin === 0" size="small" type="danger" effect="plain">负</el-tag>
+              <span v-if="row.points != null && row.points > 0">积分 {{ row.points }}</span>
+              <span v-if="row.scoreText && row.score != null">{{ row.scoreText }}</span>
+            </div>
+
+            <footer v-if="canEditScoreRow(row) || canWithdrawRow(row)" class="score-card-foot">
+              <template v-if="canEditScoreRow(row)">
+                <el-button type="primary" link size="small" @click="handleEdit(row)">编辑成绩</el-button>
+                <el-button v-if="!row.published" type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
+                <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
+              </template>
+              <el-button v-else-if="canWithdrawRow(row)" type="warning" link size="small"
+                @click="withdrawPublication(row)">撤回发布</el-button>
+            </footer>
+          </article>
+        </div>
+        <el-empty v-else-if="!loading" description="暂无符合条件的成绩记录" />
       </div>
 
       <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" class="management-table">
+      <el-table v-else :data="tableData" v-loading="loading" class="management-table">
         <el-table-column label="参赛者 / 队伍" min-width="150">
           <template #default="{ row }">
             <strong>{{ row.teamName || row.userName || '—' }}</strong>
@@ -129,15 +466,15 @@
         <el-table-column prop="recorderName" label="记录人" width="100" />
         <el-table-column prop="recordTime" label="记录时间" width="160" />
         <el-table-column prop="id" label="编号" width="72" />
-        <el-table-column v-if="userStore.isProjectResponsible || userStore.isEventOrganizer" label="操作"
+        <el-table-column v-if="showScoreActionColumn" label="操作"
           :width="userStore.isProjectResponsible ? 185 : 108" fixed="right">
           <template #default="{ row }">
-            <template v-if="userStore.managesProject(row.sportItemId)">
+            <template v-if="canEditScoreRow(row)">
               <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
               <el-button v-if="!row.published" type="danger" link @click="handleDelete(row)">删除</el-button>
               <el-button v-if="canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
             </template>
-            <el-button v-else-if="userStore.isEventOrganizer && row.published" type="warning" link
+            <el-button v-else-if="canWithdrawRow(row)" type="warning" link
               @click="withdrawPublication(row)">撤回发布</el-button>
           </template>
         </el-table-column>
@@ -415,23 +752,44 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, FormInstance, FormRules, UploadInstance } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
 import service from '@/utils/request'
 import LeaderboardTable, { type LeaderboardRow } from './LeaderboardTable.vue'
+import EventProjectSplitLayout, { type SplitEventItem, type SplitProjectItem } from '@/components/EventProjectSplitLayout.vue'
 import type { AssignedProject } from '@/types/auth'
 import { assignedProjectProgress, scoreModeLabel } from '@/utils/projectStatus'
 
-const props = defineProps<{ embeddedEventId?: number }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; inCenter?: boolean }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
+const isCompactHost = computed(() => isEmbedded.value || !!props.inCenter)
+
+function isRowEventOngoing(row: any) {
+  const status = row?.eventStatus ?? props.eventStatus
+  return status == null ? !isEmbedded.value : status === 3
+}
+
+function canEditScoreRow(row: any) {
+  return userStore.managesProject(row.sportItemId) && isRowEventOngoing(row)
+}
+
+function canWithdrawRow(row: any) {
+  return userStore.isEventOrganizer && row.published && isRowEventOngoing(row)
+}
+
+const showScoreActionColumn = computed(() => {
+  if (isEmbedded.value && props.eventStatus != null && props.eventStatus !== 3) return false
+  return userStore.isProjectResponsible || userStore.isEventOrganizer
+})
 
 const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
 const activeTab = ref<'scores' | 'matches'>('scores')
+const scoreViewMode = ref<'cards' | 'table'>('cards')
 const syncingMatches = ref(false)
 const matchLoading = ref(false)
 const matchRows = ref<any[]>([])
@@ -450,12 +808,64 @@ const editingMatch = ref<any>(null)
 const matchScoreForm = reactive({ score1: 0 as number | null, score2: 0 as number | null, remark: '' })
 const statusNames: Record<string, string> = { NORMAL: '正常', DNS: '未出赛', DNF: '未完成', DSQ: '取消资格' }
 const loading = ref(false)
+const loadingEvents = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
 const eventOptions = ref<any[]>([])
 const entryProjects = ref<any[]>([])
 const sportItemOptions = ref<any[]>([])
+const selectedProjectIds = ref<number[]>([])
+const keyword = ref('')
+let keywordTimer: number | undefined
 const loadingProjects = ref(false)
+
+const splitEvents = computed<SplitEventItem[]>(() =>
+  eventOptions.value.map(ev => ({
+    id: ev.id,
+    name: ev.name,
+    status: ev.status,
+    sportItemCount: entryProjects.value.filter(p => p.eventId === ev.id).length
+  }))
+)
+
+const splitProjects = computed<SplitProjectItem[]>(() =>
+  sportItemOptions.value.map(p => ({
+    id: p.id,
+    name: p.name,
+    participationMode: p.participationMode,
+    badge: !userStore.isEventOrganizer && userStore.managesProject(p.id) ? '我负责' : undefined
+  }))
+)
+
+const isAllSplitProjectsSelected = computed(() =>
+  sportItemOptions.value.length > 0 && selectedProjectIds.value.length === sportItemOptions.value.length
+)
+
+const shouldGroupScores = computed(() => {
+  if (isEmbedded.value) return !queryParams.sportItemId
+  return !queryParams.eventId || selectedProjectIds.value.length !== 1
+})
+
+const groupedScores = computed(() => {
+  const map = new Map<string, { key: string; eventId: number; eventName: string; sportItemId: number; sportItemName: string; rows: any[] }>()
+  for (const r of tableData.value) {
+    const key = `${r.eventId}-${r.sportItemId}`
+    let g = map.get(key)
+    if (!g) {
+      g = {
+        key,
+        eventId: r.eventId,
+        eventName: r.eventName || '—',
+        sportItemId: r.sportItemId,
+        sportItemName: r.sportItemName || '运动项目',
+        rows: []
+      }
+      map.set(key, g)
+    }
+    g.rows.push(r)
+  }
+  return Array.from(map.values())
+})
 
 const queryParams = reactive({
   current: 1,
@@ -605,9 +1015,25 @@ function applyScoreRouteFilters(query: typeof route.query) {
   if (eventId) {
     queryParams.eventId = eventId
     sportItemOptions.value = entryProjects.value.filter(project => project.eventId === eventId)
-    queryParams.sportItemId = sportItemId && sportItemOptions.value.some(p => p.id === sportItemId) ? sportItemId : null
+    if (sportItemId && sportItemOptions.value.some(p => p.id === sportItemId)) {
+      queryParams.sportItemId = sportItemId
+      selectedProjectIds.value = [sportItemId]
+    } else {
+      queryParams.sportItemId = null
+      selectedProjectIds.value = sportItemOptions.value.map(p => p.id)
+    }
+  } else if (!isEmbedded.value && eventOptions.value.length && queryParams.eventId === null) {
+    const firstEventId = eventOptions.value[0].id
+    queryParams.eventId = firstEventId
+    sportItemOptions.value = entryProjects.value.filter(project => project.eventId === firstEventId)
+    selectedProjectIds.value = sportItemOptions.value.map(p => p.id)
+    queryParams.sportItemId = selectedProjectIds.value.length === 1 ? selectedProjectIds.value[0] : null
   }
 }
+
+onUnmounted(() => {
+  if (keywordTimer) window.clearTimeout(keywordTimer)
+})
 
 onMounted(async () => {
   await loadEventOptions()
@@ -640,6 +1066,7 @@ watch(() => props.embeddedEventId, id => {
 
 watch(() => route.query, query => {
   if (isEmbedded.value || route.name !== 'Results' || !userStore.isProjectResponsible) return
+  if (query.tab === 'published' || query.tab === 'records') return
   if (query.tab === 'matches') {
     activeTab.value = 'matches'
     matchQuery.eventId = readRouteId(query.eventId)
@@ -654,6 +1081,61 @@ watch(() => route.query, query => {
   }
 })
 
+function handleSplitSelectEvent(eventId: number | null) {
+  queryParams.eventId = eventId
+  queryParams.current = 1
+  if (!eventId) {
+    sportItemOptions.value = []
+    selectedProjectIds.value = []
+    queryParams.sportItemId = null
+    void loadData()
+    return
+  }
+  sportItemOptions.value = entryProjects.value.filter(project => project.eventId === eventId)
+  selectedProjectIds.value = sportItemOptions.value.map(p => p.id)
+  queryParams.sportItemId = selectedProjectIds.value.length === 1 ? selectedProjectIds.value[0] : null
+  void loadData()
+}
+
+function handleSplitProjectIdsChange(ids: number[]) {
+  selectedProjectIds.value = ids
+  queryParams.sportItemId = ids.length === 1 ? ids[0] : null
+  queryParams.current = 1
+  if (queryParams.eventId && sportItemOptions.value.length > 0 && ids.length === 0) {
+    tableData.value = []
+    total.value = 0
+    return
+  }
+  void loadData()
+}
+
+function focusSingleScoreProject(eventId: number, sportItemId: number) {
+  queryParams.eventId = eventId
+  sportItemOptions.value = entryProjects.value.filter(project => project.eventId === eventId)
+  selectedProjectIds.value = [sportItemId]
+  queryParams.sportItemId = sportItemId
+  queryParams.current = 1
+  void loadData()
+}
+
+function setPublishedFilter(val: boolean | undefined) {
+  if (queryParams.published === val) return
+  queryParams.published = val
+  search()
+}
+
+function onKeywordInput() {
+  if (keywordTimer) window.clearTimeout(keywordTimer)
+  keywordTimer = window.setTimeout(() => {
+    search()
+  }, 240)
+}
+
+function onKeywordClear() {
+  if (keywordTimer) window.clearTimeout(keywordTimer)
+  search()
+}
+
 function selectEmbeddedProject(sportItemId: number | null) {
   queryParams.sportItemId = sportItemId
   search()
@@ -664,6 +1146,7 @@ function selectAssignedProject(project: AssignedProject) {
   queryParams.eventId = project.eventId
   sportItemOptions.value = entryProjects.value.filter(item => item.eventId === project.eventId)
   queryParams.sportItemId = project.id
+  selectedProjectIds.value = [project.id]
   search()
 }
 
@@ -695,7 +1178,7 @@ function resetMatchScores() {
 }
 
 function canScoreMatch(row: any) {
-  return row.status !== 4 && row.matchesPublished !== false && (row.eventStatus === 3 || row.eventStatus === 4)
+  return row.status !== 4 && row.matchesPublished !== false && row.eventStatus === 3
 }
 
 async function loadMatchScores() {
@@ -764,20 +1247,46 @@ async function syncFromMatches(eventId = queryParams.eventId, sportItemId = quer
 }
 
 async function loadEventOptions() {
-  const res = await get('/results/entry-projects')
-  if (res.code === 200) {
-    entryProjects.value = res.data || []
-    eventOptions.value = Array.from(new Map(entryProjects.value.map(project => [project.eventId, {
-      id: project.eventId, name: project.eventName, status: project.eventStatus, endDate: project.endDate
-    }])).values())
+  loadingEvents.value = true
+  try {
+    const res = await get('/results/entry-projects')
+    if (res.code === 200) {
+      entryProjects.value = res.data || []
+      eventOptions.value = Array.from(new Map(entryProjects.value.map(project => [project.eventId, {
+        id: project.eventId, name: project.eventName, status: project.eventStatus, endDate: project.endDate
+      }])).values())
+    }
+  } finally {
+    loadingEvents.value = false
   }
 }
 
 async function loadData() {
+  if (!isEmbedded.value && queryParams.eventId && sportItemOptions.value.length > 0 && selectedProjectIds.value.length === 0) {
+    tableData.value = []
+    total.value = 0
+    return
+  }
   const request = ++listRequest
   loading.value = true
   try {
-    const res = await get('/results', { ...queryParams })
+    const params: Record<string, any> = {
+      current: queryParams.current,
+      size: queryParams.size,
+      eventId: queryParams.eventId || undefined,
+      published: queryParams.published,
+      keyword: keyword.value.trim() || undefined
+    }
+    if (isEmbedded.value) {
+      params.sportItemId = queryParams.sportItemId || undefined
+    } else if (queryParams.eventId && selectedProjectIds.value.length > 0 && !isAllSplitProjectsSelected.value) {
+      if (selectedProjectIds.value.length === 1) {
+        params.sportItemId = selectedProjectIds.value[0]
+      } else {
+        params.sportItemIds = selectedProjectIds.value.join(',')
+      }
+    }
+    const res = await get('/results', params)
     if (request === listRequest && res.code === 200) {
       tableData.value = res.data.records
       total.value = res.data.total
@@ -796,6 +1305,7 @@ async function changeQueryEvent() {
   queryParams.sportItemId = null
   await loadEventOptions()
   sportItemOptions.value = entryProjects.value.filter(project => project.eventId === queryParams.eventId)
+  search()
 }
 
 function search() {
@@ -1306,10 +1816,290 @@ async function submitImport() {
 }
 </style>
 
-<style scoped>
+<style lang="scss" scoped>
 .form-tip {
   margin-left: 10px;
   color: #94a3b8;
   font-size: 12px;
+}
+
+.score-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.score-kpi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px 16px;
+  border: 1px solid #e3eded;
+  border-radius: 12px;
+  background: #fbfdfd;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color .16s, transform .16s, box-shadow .16s;
+  &:hover { border-color: #9ecfc2; transform: translateY(-1px); box-shadow: 0 4px 14px rgb(20 68 62 / 6%); }
+  &.is-active { border-color: #168578; background: #edf7f4; }
+  &.is-success .kpi-value { color: #28765d; }
+  &.is-warning .kpi-value { color: #b7802c; }
+  &.is-gold .kpi-value { color: #a1701e; }
+  .kpi-label { font-size: 12px; color: #6c828a; }
+  .kpi-value { font-size: 24px; line-height: 1.2; font-weight: 700; color: #243b48; }
+  .kpi-sub { font-size: 11px; color: #8c9fa6; }
+}
+
+.score-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.score-action-left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.score-card-stage {
+  min-height: 120px;
+}
+
+.score-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.score-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #e3eded;
+  border-radius: 12px;
+  background: #fff;
+  transition: border-color .16s, box-shadow .16s;
+  &:hover { border-color: #9ecfc2; box-shadow: 0 6px 18px rgb(20 68 62 / 6%); }
+  &.is-rank-1 { border-top: 3px solid #d49a2a; background: linear-gradient(180deg, #fffcf2 0%, #fff 40%); }
+  &.is-rank-2 { border-top: 3px solid #8a9ba8; }
+  &.is-rank-3 { border-top: 3px solid #c97d5d; }
+  &.is-unpublished { border-left: 3px solid #d49a3a; }
+}
+
+.score-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.score-rank-badge {
+  font-size: 13px;
+  font-weight: 700;
+  color: #36505a;
+}
+
+.score-card-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.score-contestant {
+  min-width: 0;
+  strong { display: block; font-size: 16px; color: #243b48; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  span { display: block; font-size: 12px; color: #7e939b; margin-top: 2px; }
+}
+
+.score-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f1f8f6;
+  border: 1px solid #d7ebe5;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+  strong { font-size: 20px; font-weight: 800; color: #167b70; }
+  small { font-size: 11px; color: #567d76; font-weight: 600; }
+}
+
+.score-status-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #b0565c;
+}
+
+.score-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: #748b94;
+}
+
+.score-meta-project {
+  font-weight: 600;
+  color: #3b5863;
+}
+
+.score-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid #edf3f3;
+}
+
+.result-role-tabs-wrap {
+  margin-bottom: 12px;
+  padding: 0 16px;
+  border: 1px solid #e0ecea;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.result-role-tabs :deep(.el-tabs__header) {
+  margin-bottom: 0;
+}
+
+.score-split-board {
+  border: 1px solid #e0ecea;
+  border-radius: 14px;
+  background: #fff;
+  padding: 16px;
+  box-shadow: 0 3px 14px rgb(24 55 61 / 3%);
+}
+
+.score-board-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #edf4f3;
+}
+
+.score-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  strong { font-size: 15px; color: #1b3b44; }
+}
+
+.score-count-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #edf7f4;
+  color: #147a6d;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.score-scope-hint {
+  font-size: 12px;
+  color: #6d848c;
+}
+
+.score-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.score-pub-pills {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f2f7f6;
+  border: 1px solid #dfeae8;
+}
+
+.score-pub-pill {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #567078;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  &.is-active {
+    background: #168578;
+    color: #fff;
+    font-weight: 600;
+  }
+}
+
+.score-search-input {
+  width: 210px;
+}
+
+.score-action-bar-split {
+  margin-bottom: 14px;
+}
+
+.score-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.score-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #e2eeec;
+}
+
+.score-group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  strong { font-size: 14px; color: #1b3b44; }
+}
+
+.score-group-event { font-size: 12px; color: #6f868e; }
+.score-group-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eef5f4;
+  color: #4e6972;
+  font-size: 11px;
+}
+
+.score-drill-btn {
+  border: 0;
+  background: transparent;
+  color: #168578;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  &:hover { text-decoration: underline; }
+}
+
+@media (max-width: 820px) {
+  .score-search-input { width: 165px; }
 }
 </style>

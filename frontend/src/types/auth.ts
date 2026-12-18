@@ -48,8 +48,11 @@ export interface LoginVO {
   collegeId?: number
   assignedProjectIds?: number[]
   assignedProjects?: AssignedProject[]
+  historicalProjects?: AssignedProject[]
   collegeResponsible?: boolean
+  hasCollegeReviewAccess?: boolean
   projectResponsible?: boolean
+  hasResultManagementAccess?: boolean
   assignedProjectCount?: number
   studentNo?: string
   college?: string

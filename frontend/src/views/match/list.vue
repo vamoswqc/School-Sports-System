@@ -62,7 +62,7 @@
             {{ [scopedSchedule.scheduleName, scopedSchedule.matchDate, scopedSchedule.startTime, scopedSchedule.location].filter(Boolean).join(' · ') }}
           </div>
         </div>
-        <el-button v-if="userStore.isEventOrganizer" type="primary" @click="handleAdd">
+        <el-button v-if="canManageMatches" type="primary" @click="handleAdd">
           <el-icon><Plus /></el-icon>新增对阵
         </el-button>
       </div>
@@ -100,13 +100,13 @@
               <span>{{ row.location || '场地待定' }}</span>
             </div>
 
-            <footer v-if="(userStore.isEventOrganizer && row.status === 1) || (userStore.managesProject(row.sportItemId) && (row.status === 2 || row.status === 3))"
+            <footer v-if="canEditMatchRow(row) || canScoreMatchRow(row)"
               class="vs-footer">
-              <template v-if="userStore.isEventOrganizer">
-                <el-button v-if="row.status === 1" type="primary" link @click="handleEdit(row)">编辑</el-button>
-                <el-button v-if="row.status === 1" type="danger" link @click="handleDelete(row)">删除</el-button>
+              <template v-if="canEditMatchRow(row)">
+                <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
+                <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
               </template>
-              <el-button v-else-if="userStore.managesProject(row.sportItemId) && (row.status === 2 || row.status === 3)"
+              <el-button v-else-if="canScoreMatchRow(row)"
                 type="primary" link @click="handleEdit(row)">录入比分</el-button>
             </footer>
           </article>
@@ -190,8 +190,19 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post, put, del } from '@/utils/request'
 import MatchPlanningPanel from './MatchPlanningPanel.vue'
 
-const props = defineProps<{ embeddedEventId?: number }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
+const canManageMatches = computed(() =>
+  userStore.isEventOrganizer && (!isEmbedded.value || [2, 3].includes(props.eventStatus ?? 0))
+)
+function canEditMatchRow(row: any) {
+  const status = row?.eventStatus ?? props.eventStatus
+  return userStore.isEventOrganizer && row.status === 1 && (status == null || [2, 3].includes(status))
+}
+function canScoreMatchRow(row: any) {
+  const status = row?.eventStatus ?? props.eventStatus
+  return userStore.managesProject(row.sportItemId) && (row.status === 2 || row.status === 3) && status === 3
+}
 
 const userStore = useUserStore()
 const route = useRoute()
@@ -269,6 +280,11 @@ watch(() => props.embeddedEventId, id => {
   planningRevision.value++
   void loadItems(id, queryItemOptions)
 }, { immediate: true })
+
+watch(() => props.eventStatus, () => {
+  planningRevision.value++
+  if (view.value === 'arranged') void loadData()
+})
 
 watch(() => route.fullPath, () => {
   if (isEmbedded.value || route.name !== 'Matches') return

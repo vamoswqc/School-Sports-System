@@ -25,6 +25,7 @@ export function useStudentShortcuts() {
       case 'Events': return '返回赛事浏览'
       case 'EventDetail': return '返回赛事详情'
       case 'MyRegistrations': return '返回我的报名'
+      case 'Registrations': return '返回参赛名单公示'
       case 'Schedules': return '返回赛程'
       case 'News': return '返回新闻公告'
       case 'Profile': return '返回个人中心'

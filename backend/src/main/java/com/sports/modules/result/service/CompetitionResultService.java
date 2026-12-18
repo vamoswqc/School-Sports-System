@@ -25,10 +25,18 @@ public interface CompetitionResultService extends IService<CompetitionResult> {
      */
     IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId, Long userId, Boolean published);
 
+    default IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId, List<Long> sportItemIds, Long userId, Boolean published, String keyword) {
+        return pageResults(current, size, eventId, sportItemId, userId, published);
+    }
+
     /**
      * 分页查询成绩（返回VO）
      */
     IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId, Long userId, Boolean published);
+
+    default IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId, List<Long> sportItemIds, Long userId, Boolean published, String keyword) {
+        return pageResultsVO(current, size, eventId, sportItemId, userId, published);
+    }
 
     /**
      * 根据赛事和项目获取成绩排名

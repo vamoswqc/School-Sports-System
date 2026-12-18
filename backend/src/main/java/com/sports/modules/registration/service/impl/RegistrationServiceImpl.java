@@ -17,6 +17,7 @@ import com.sports.modules.registration.mapper.RegistrationMapper;
 import com.sports.modules.registration.service.RegistrationService;
 import com.sports.modules.registration.vo.RegistrationVO;
 import com.sports.modules.sportitem.entity.SportItem;
+import com.sports.modules.sportitem.service.ProjectCoachAccess;
 import com.sports.modules.sportitem.service.SportItemService;
 import com.sports.modules.system.entity.SysUser;
 import com.sports.modules.system.service.SysUserService;
@@ -53,6 +54,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
     private final com.sports.modules.registration.service.CollegeQuota collegeQuota;
     private final SysUserService sysUserService;
     private final CollegeDirectory colleges;
+    private final ProjectCoachAccess projectCoaches;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -234,37 +236,124 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
 
     @Override
     public IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, String status) {
-        Page<Registration> page = new Page<>(current, size);
+        return pageRegistrations(current, size, eventId, sportItemId, status, null, null);
+    }
 
-        return convertToVOPage(this.page(page, managementQuery(eventId, sportItemId, status)));
+    @Override
+    public IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, String status, String scope) {
+        return pageRegistrations(current, size, eventId, sportItemId, status, scope, null);
+    }
+
+    @Override
+    public IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, String status, String scope, String keyword) {
+        return pageRegistrations(current, size, eventId, sportItemId, null, status, scope, keyword);
+    }
+
+    @Override
+    public IPage<RegistrationVO> pageRegistrations(Integer current, Integer size, Long eventId, Long sportItemId, List<Long> sportItemIds, String status, String scope, String keyword) {
+        Page<Registration> page = new Page<>(current, size);
+        String normalizedScope = parseScope(scope);
+        LambdaQueryWrapper<Registration> query = managementQuery(eventId, sportItemId, sportItemIds, status, normalizedScope, keyword);
+        if (query == null) {
+            return new Page<RegistrationVO>(current, size).setRecords(List.of()).setTotal(0);
+        }
+        boolean publicView = "PUBLIC".equals(normalizedScope);
+        boolean readOnlyView = publicView || (SecurityUtils.isTeacher() && "PROJECT".equals(normalizedScope));
+        return convertToVOPage(this.page(page, query), publicView, readOnlyView);
     }
 
     @Override
     public RegistrationVO.ProjectSummary summarizeProject(Long eventId, Long sportItemId) {
+        return summarizeProject(eventId, sportItemId, null);
+    }
+
+    @Override
+    public RegistrationVO.ProjectSummary summarizeProject(Long eventId, Long sportItemId, String scope) {
         Event event = eventAccess.requireVisible(eventId);
         SportItem item = sportItemService.getById(sportItemId);
         if (item == null || !eventId.equals(item.getEventId())) {
             throw new BusinessException(ResultCode.SPORT_ITEM_NOT_FOUND);
         }
-        Long collegeId = SecurityUtils.isTeacher() ? requireReviewerCollege(false) : null;
+        String normalizedScope = parseScope(scope);
+        Long collegeId = null;
+        Long auditedByUserId = null;
+        boolean approvedOnly = false;
+        if ("PUBLIC".equals(normalizedScope)) {
+            collegeId = null;
+            approvedOnly = true;
+        } else if (SecurityUtils.isStudent() || SecurityUtils.isSystemAdmin()) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        } else if (SecurityUtils.isTeacher()) {
+            if ("COLLEGE".equals(normalizedScope)) {
+                TeacherRegistrationScope teacherScope = teacherRegistrationScope();
+                if (teacherScope.collegeLead() && teacherScope.collegeId() != null) {
+                    collegeId = teacherScope.collegeId();
+                } else if (teacherScope.hasHistoricalCollegeReviews()) {
+                    auditedByUserId = SecurityUtils.getUserId();
+                } else {
+                    throw new BusinessException(ResultCode.FORBIDDEN);
+                }
+            } else if ("PROJECT".equals(normalizedScope)) {
+                TeacherRegistrationScope teacherScope = teacherRegistrationScope();
+                if (!teacherScope.managedProjectIds().contains(sportItemId)) {
+                    return emptySummary(event, item);
+                }
+                collegeId = null;
+            } else {
+                TeacherRegistrationScope teacherScope = teacherRegistrationScope();
+                if (teacherScope.managedProjectIds().contains(sportItemId)) {
+                    collegeId = null;
+                } else if (teacherScope.collegeLead() && teacherScope.collegeId() != null) {
+                    collegeId = teacherScope.collegeId();
+                } else if (teacherScope.hasHistoricalCollegeReviews()) {
+                    auditedByUserId = SecurityUtils.getUserId();
+                } else if (teacherScope.collegeId() != null) {
+                    collegeId = teacherScope.collegeId();
+                    approvedOnly = true;
+                } else {
+                    return emptySummary(event, item);
+                }
+            }
+        }
+        String statusSql = approvedOnly ? "r.status = 2" : "r.status IN (1,2)";
         List<RegistrationVO.CollegeCount> groups = jdbcTemplate.query("""
                         SELECT COALESCE(c.name, r.college, '未填学院') AS academy,
                                SUM(r.status=1) AS pending, SUM(r.status=2) AS approved
                         FROM registration r LEFT JOIN college c ON c.id=r.college_id
-                        WHERE r.event_id=? AND r.sport_item_id=? AND r.is_deleted=0 AND r.status IN (1,2)
+                        WHERE r.event_id=? AND r.sport_item_id=? AND r.is_deleted=0 AND\s""" + statusSql + "\n" + """
                           AND (? IS NULL OR r.college_id=?)
+                          AND (? IS NULL OR r.audit_by=?)
                         GROUP BY academy ORDER BY academy
                         """, (row, index) -> new RegistrationVO.CollegeCount(row.getString("academy"),
-                        row.getInt("pending"), row.getInt("approved")), eventId, sportItemId, collegeId, collegeId);
+                        row.getInt("pending"), row.getInt("approved")),
+                eventId, sportItemId, collegeId, collegeId, auditedByUserId, auditedByUserId);
         return new RegistrationVO.ProjectSummary(event.getRegEndDate(),
                 item.getMaxPerCollege() == null ? 0 : item.getMaxPerCollege(), "TEAM".equals(item.getParticipationMode()),
                 groups.stream().mapToInt(RegistrationVO.CollegeCount::pending).sum(),
                 groups.stream().mapToInt(RegistrationVO.CollegeCount::approved).sum(), groups);
     }
 
+    private RegistrationVO.ProjectSummary emptySummary(Event event, SportItem item) {
+        return new RegistrationVO.ProjectSummary(event.getRegEndDate(),
+                item.getMaxPerCollege() == null ? 0 : item.getMaxPerCollege(), "TEAM".equals(item.getParticipationMode()),
+                0, 0, List.of());
+    }
+
     @Override
     public List<RegistrationVO> exportRegistrations(Long eventId, Long sportItemId, String status) {
-        return convertToVOList(this.list(managementQuery(eventId, sportItemId, status)));
+        return exportRegistrations(eventId, sportItemId, status, null);
+    }
+
+    @Override
+    public List<RegistrationVO> exportRegistrations(Long eventId, Long sportItemId, String status, String scope) {
+        String normalizedScope = parseScope(scope);
+        LambdaQueryWrapper<Registration> query = managementQuery(eventId, sportItemId, status, normalizedScope, null);
+        if (query == null) {
+            return List.of();
+        }
+        boolean publicView = "PUBLIC".equals(normalizedScope);
+        boolean readOnlyView = publicView || (SecurityUtils.isTeacher() && "PROJECT".equals(normalizedScope));
+        return convertToVOList(this.list(query), publicView, readOnlyView);
     }
 
     @Override
@@ -283,20 +372,132 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
                 .forEach(row -> reviewRegistration(row.getId(), status, reason));
     }
 
-    private LambdaQueryWrapper<Registration> managementQuery(Long eventId, Long sportItemId, String status) {
+    private record TeacherRegistrationScope(Long collegeId, boolean collegeLead,
+                                            boolean hasHistoricalCollegeReviews, List<Long> managedProjectIds) {}
+
+    private TeacherRegistrationScope teacherRegistrationScope() {
+        Long userId = SecurityUtils.getUserId();
+        Long collegeId = SecurityUtils.getLoginUser().getCollegeId();
+        boolean collegeLead = colleges.isResponsibleTeacher(userId, collegeId, false);
+        boolean hasHistorical = !collegeLead && colleges.hasHistoricalCollegeReviews(userId);
+        List<Long> managedProjectIds = projectCoaches.managedOrHistoricalProjectIds(userId);
+        return new TeacherRegistrationScope(collegeId, collegeLead, hasHistorical,
+                managedProjectIds == null ? List.of() : managedProjectIds);
+    }
+
+    private String parseScope(String scope) {
+        if (scope == null || scope.isBlank()) return null;
+        return switch (scope.trim().toUpperCase()) {
+            case "PUBLIC" -> "PUBLIC";
+            case "COLLEGE" -> "COLLEGE";
+            case "PROJECT" -> "PROJECT";
+            default -> throw new BusinessException("报名查询范围无效");
+        };
+    }
+
+    private LambdaQueryWrapper<Registration> managementQuery(Long eventId, Long sportItemId, String status, String scope, String keyword) {
+        return managementQuery(eventId, sportItemId, null, status, scope, keyword);
+    }
+
+    private LambdaQueryWrapper<Registration> managementQuery(Long eventId, Long sportItemId, List<Long> sportItemIds, String status, String scope, String keyword) {
         LambdaQueryWrapper<Registration> wrapper = new LambdaQueryWrapper<>();
         Integer statusCode = parseStatus(status);
+        List<Long> validItemIds = sportItemIds == null ? List.of() : sportItemIds.stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
         wrapper.eq(eventId != null, Registration::getEventId, eventId)
-                .eq(sportItemId != null, Registration::getSportItemId, sportItemId)
-                .eq(statusCode != null, Registration::getStatus, statusCode)
+                .eq(sportItemId != null && validItemIds.isEmpty(), Registration::getSportItemId, sportItemId)
+                .in(!validItemIds.isEmpty(), Registration::getSportItemId, validItemIds)
                 .orderByDesc(Registration::getCreateTime);
 
         wrapper.orderByDesc(Registration::getId);
-        if (SecurityUtils.isTeacher()) {
-            Long collegeId = requireReviewerCollege(false);
-            wrapper.eq(Registration::getCollegeId, collegeId)
-                    .inSql(Registration::getEventId,
-                            "SELECT id FROM event WHERE participation_scope = 'COLLEGE' AND is_deleted = 0");
+        if (StringUtils.hasText(keyword)) {
+            String escaped = keyword.trim()
+                    .replace("!", "!!")
+                    .replace("%", "!%")
+                    .replace("_", "!_");
+            String pattern = "%" + escaped + "%";
+            wrapper.and(q -> q
+                    .apply("registration.team_name LIKE {0} ESCAPE '!'", pattern)
+                    .or().apply("registration.college LIKE {0} ESCAPE '!'", pattern)
+                    .or().apply("EXISTS (SELECT 1 FROM sys_user u WHERE u.id = registration.user_id AND (u.real_name LIKE {0} ESCAPE '!' OR u.student_no LIKE {0} ESCAPE '!' OR u.department LIKE {0} ESCAPE '!'))", pattern)
+                    .or().apply("EXISTS (SELECT 1 FROM registration_member rm JOIN sys_user u ON u.id = rm.user_id WHERE rm.registration_id = registration.id AND (u.real_name LIKE {0} ESCAPE '!' OR u.student_no LIKE {0} ESCAPE '!'))", pattern)
+                    .or().apply("EXISTS (SELECT 1 FROM sport_item si WHERE si.id = registration.sport_item_id AND si.item_name LIKE {0} ESCAPE '!')", pattern)
+                    .or().apply("EXISTS (SELECT 1 FROM event ev WHERE ev.id = registration.event_id AND ev.event_name LIKE {0} ESCAPE '!')", pattern));
+        }
+        if ("PUBLIC".equals(scope)) {
+            if (statusCode != null && statusCode != 2) {
+                return null;
+            }
+            wrapper.eq(Registration::getStatus, 2);
+        } else if (SecurityUtils.isStudent() || SecurityUtils.isSystemAdmin()) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        } else if (SecurityUtils.isTeacher()) {
+            if ("COLLEGE".equals(scope)) {
+                TeacherRegistrationScope teacherScope = teacherRegistrationScope();
+                Long userId = SecurityUtils.getUserId();
+                if (teacherScope.collegeLead() && teacherScope.collegeId() != null) {
+                    wrapper.eq(statusCode != null, Registration::getStatus, statusCode)
+                            .and(c -> c.eq(Registration::getCollegeId, teacherScope.collegeId())
+                                    .or()
+                                    .eq(Registration::getReviewerId, userId))
+                            .inSql(Registration::getEventId,
+                                    "SELECT id FROM event WHERE participation_scope = 'COLLEGE' AND is_deleted = 0");
+                } else if (teacherScope.hasHistoricalCollegeReviews()) {
+                    wrapper.eq(statusCode != null, Registration::getStatus, statusCode)
+                            .eq(Registration::getReviewerId, userId)
+                            .inSql(Registration::getEventId,
+                                    "SELECT id FROM event WHERE participation_scope = 'COLLEGE' AND is_deleted = 0");
+                } else {
+                    throw new BusinessException(ResultCode.FORBIDDEN);
+                }
+            } else if ("PROJECT".equals(scope)) {
+                TeacherRegistrationScope teacherScope = teacherRegistrationScope();
+                if (teacherScope.managedProjectIds().isEmpty()) {
+                    return null;
+                }
+                wrapper.eq(statusCode != null, Registration::getStatus, statusCode)
+                        .in(Registration::getSportItemId, teacherScope.managedProjectIds());
+            } else {
+                TeacherRegistrationScope teacherScope = teacherRegistrationScope();
+                boolean hasCollegeScope = teacherScope.collegeId() != null;
+                boolean hasHistoricalCollege = teacherScope.hasHistoricalCollegeReviews();
+                boolean hasProjectScope = !teacherScope.managedProjectIds().isEmpty();
+                if (!hasCollegeScope && !hasHistoricalCollege && !hasProjectScope) {
+                    return null;
+                }
+                Long userId = SecurityUtils.getUserId();
+                wrapper.eq(statusCode != null, Registration::getStatus, statusCode);
+                wrapper.and(q -> {
+                    boolean added = false;
+                    if (teacherScope.collegeLead() && hasCollegeScope) {
+                        q.nested(c -> c.and(inner -> inner.eq(Registration::getCollegeId, teacherScope.collegeId())
+                                        .or()
+                                        .eq(Registration::getReviewerId, userId))
+                                .inSql(Registration::getEventId,
+                                        "SELECT id FROM event WHERE participation_scope = 'COLLEGE' AND is_deleted = 0"));
+                        added = true;
+                    } else if (hasHistoricalCollege) {
+                        q.nested(c -> c.eq(Registration::getReviewerId, userId)
+                                .inSql(Registration::getEventId,
+                                        "SELECT id FROM event WHERE participation_scope = 'COLLEGE' AND is_deleted = 0"));
+                        added = true;
+                    }
+                    if (hasCollegeScope) {
+                        if (added) q.or();
+                        q.nested(c -> c.eq(Registration::getCollegeId, teacherScope.collegeId())
+                                .eq(Registration::getStatus, 2));
+                        added = true;
+                    }
+                    if (hasProjectScope) {
+                        if (added) q.or();
+                        q.in(Registration::getSportItemId, teacherScope.managedProjectIds());
+                    }
+                });
+            }
+        } else {
+            wrapper.eq(statusCode != null, Registration::getStatus, statusCode);
         }
         eventAccess.restrict(wrapper, Registration::getEventId);
         return wrapper;
@@ -338,10 +539,10 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
     /**
      * 批量转换为VO分页（优化N+1查询）
      */
-    private IPage<RegistrationVO> convertToVOPage(IPage<Registration> page) {
+    private IPage<RegistrationVO> convertToVOPage(IPage<Registration> page, boolean publicView, boolean readOnlyView) {
         List<Registration> records = page.getRecords();
-        List<RegistrationVO> voList = convertToVOList(records);
-        
+        List<RegistrationVO> voList = convertToVOList(records, publicView, readOnlyView);
+
         Page<RegistrationVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
         voPage.setRecords(voList);
         return voPage;
@@ -351,6 +552,10 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
      * 批量转换为VO列表（优化N+1查询）
      */
     private List<RegistrationVO> convertToVOList(List<Registration> registrations) {
+        return convertToVOList(registrations, false, false);
+    }
+
+    private List<RegistrationVO> convertToVOList(List<Registration> registrations, boolean publicView, boolean readOnlyView) {
         if (registrations.isEmpty()) {
             return List.of();
         }
@@ -359,11 +564,13 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
         Set<Long> eventIds = registrations.stream().map(Registration::getEventId).collect(Collectors.toSet());
         Set<Long> sportItemIds = registrations.stream().map(Registration::getSportItemId).collect(Collectors.toSet());
         Set<Long> userIds = registrations.stream().map(Registration::getUserId).collect(Collectors.toSet());
-        Set<Long> reviewerIds = registrations.stream()
-                .map(Registration::getReviewerId)
-                .filter(id -> id != null)
-                .collect(Collectors.toSet());
-        userIds.addAll(reviewerIds);
+        if (!publicView) {
+            Set<Long> reviewerIds = registrations.stream()
+                    .map(Registration::getReviewerId)
+                    .filter(id -> id != null)
+                    .collect(Collectors.toSet());
+            userIds.addAll(reviewerIds);
+        }
 
         // 批量查询关联数据
         Map<Long, Event> eventMap = eventService.listByIds(eventIds).stream()
@@ -378,12 +585,16 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             RegistrationVO vo = new RegistrationVO();
             BeanUtils.copyProperties(registration, vo);
             Event reviewEvent = eventMap.get(registration.getEventId());
-            boolean collegeLead = SecurityUtils.isTeacher()
-                    && java.util.Objects.equals(registration.getCollegeId(), SecurityUtils.getLoginUser().getCollegeId())
-                    && colleges.isResponsibleTeacher(SecurityUtils.getUserId(), registration.getCollegeId(), false);
-            vo.setCanReview(registration.getStatus() == 1 && reviewEvent != null
-                    && List.of(2, 3).contains(reviewEvent.getStatus())
-                    && (EventAccess.COLLEGE.equals(reviewEvent.getParticipationScope()) ? collegeLead : SecurityUtils.isEventOrganizer()));
+            if (readOnlyView) {
+                vo.setCanReview(false);
+            } else {
+                boolean collegeLead = SecurityUtils.isTeacher()
+                        && java.util.Objects.equals(registration.getCollegeId(), SecurityUtils.getLoginUser().getCollegeId())
+                        && colleges.isResponsibleTeacher(SecurityUtils.getUserId(), registration.getCollegeId(), false);
+                vo.setCanReview(registration.getStatus() == 1 && reviewEvent != null
+                        && List.of(2, 3).contains(reviewEvent.getStatus())
+                        && (EventAccess.COLLEGE.equals(reviewEvent.getParticipationScope()) ? collegeLead : SecurityUtils.isEventOrganizer()));
+            }
 
             Event event = eventMap.get(registration.getEventId());
             if (event != null) {
@@ -403,14 +614,24 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
                 vo.setRealName(user.getRealName());
                 vo.setStudentNo(user.getStudentNo());
                 if (registration.getCollege() == null) vo.setCollege(user.getCollege());
-                vo.setPhone(user.getPhone());
+                vo.setPhone(publicView ? null : user.getPhone());
             }
 
-            if (registration.getReviewerId() != null) {
-                SysUser reviewer = userMap.get(registration.getReviewerId());
-                if (reviewer != null) {
-                    vo.setReviewerName(reviewer.getRealName());
+            if (publicView) {
+                vo.setReviewerId(null);
+                vo.setReviewerName(null);
+                vo.setAuditTime(null);
+                vo.setAuditRemark(null);
+                vo.setRemark(null);
+            } else {
+                if (registration.getReviewerId() != null) {
+                    SysUser reviewer = userMap.get(registration.getReviewerId());
+                    if (reviewer != null) {
+                        vo.setReviewerName(reviewer.getRealName());
+                    }
                 }
+                vo.setAuditTime(registration.getReviewTime());
+                vo.setAuditRemark(registration.getReviewRemark());
             }
 
             var members = roster.members(registration.getId());
@@ -420,8 +641,6 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             vo.setParticipationMode(registration.getTeamName() == null ? "INDIVIDUAL" : "TEAM");
             vo.setStatusName(getStatusName(registration.getStatus()));
             vo.setStatus(getStatusCode(registration.getStatus()));
-            vo.setAuditTime(registration.getReviewTime());
-            vo.setAuditRemark(registration.getReviewRemark());
             return vo;
         }).collect(Collectors.toList());
     }

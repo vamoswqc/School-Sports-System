@@ -148,6 +148,16 @@ class StaffWorkspaceAuthorizationTest {
                     () -> context.getBean(CompetitionResultController.class).importResults(file, 1L, 2L));
         }
     }
+    @ParameterizedTest @ValueSource(strings = {"STUDENT", "TEACHER", "EVENT_ADMIN", "ADMIN"})
+    void allAuthenticatedRolesCanReadPublishedResults(String role) {
+        login(role);
+        context.getBean(CompetitionResultController.class).listPublishedProjects();
+        verify(results).listPublishedProjects();
+        when(results.pagePublishedResults(1, 20, 1L, 2L, "STUDENT".equals(role) ? 1L : null))
+                .thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>());
+        context.getBean(CompetitionResultController.class).pagePublishedResults(1L, 2L, 1, 20);
+        verify(results).pagePublishedResults(1, 20, 1L, 2L, "STUDENT".equals(role) ? 1L : null);
+    }
     @Test void studentsCannotReadStaffWorkspace() {
         login("STUDENT");
         assertThrows(AccessDeniedException.class, () -> context.getBean(UserController.class).pageUsers(new UserQueryDTO()));

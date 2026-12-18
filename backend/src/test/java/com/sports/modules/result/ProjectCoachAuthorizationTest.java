@@ -293,6 +293,27 @@ class ProjectCoachAuthorizationTest {
         assertDoesNotThrow(() -> service.changeProjectPublication(10L, 20L, false));
     }
 
+    @Test
+    void pageResultsScopesTeachersToManagedOrHistoricalProjects() {
+        loginTeacher(301L);
+        when(projectCoaches.managedOrHistoricalProjectIds(301L)).thenReturn(List.of());
+        var emptyPage = service.pageResults(1, 10, null, null, null, null);
+        assertEquals(0L, emptyPage.getTotal());
+        assertTrue(emptyPage.getRecords().isEmpty());
+        verify(mapper, never()).selectPage(any(), any());
+
+        when(projectCoaches.managedOrHistoricalProjectIds(301L)).thenReturn(List.of(20L, 21L));
+        when(mapper.selectPage(any(), any())).thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>());
+        service.pageResults(1, 10, null, null, null, null);
+        verify(mapper, times(1)).selectPage(any(), any());
+
+        loginOrganizer(201L);
+        service.pageResults(1, 10, null, null, null, null);
+        verify(mapper, times(2)).selectPage(any(), any());
+        verify(projectCoaches, times(2)).managedOrHistoricalProjectIds(301L);
+        verify(projectCoaches, never()).managedOrHistoricalProjectIds(201L);
+    }
+
     private CompetitionResult result() {
         CompetitionResult result = new CompetitionResult();
         result.setEventId(10L);

@@ -68,8 +68,29 @@ public class ProjectCoachAccess {
         return jdbc.queryForList("SELECT id FROM sport_item WHERE responsible_coach_id=? AND is_deleted=0", Long.class, userId);
     }
 
+    private static final String HISTORICAL_RECORD_FILTER = """
+            (EXISTS (SELECT 1 FROM result r WHERE r.sport_item_id = p.id AND r.is_deleted = 0 AND r.recorder_id = ?)
+             OR EXISTS (SELECT 1 FROM result_change_log l JOIN result r ON r.id = l.result_id
+                        WHERE r.sport_item_id = p.id AND r.is_deleted = 0 AND l.operator_id = ?))
+            """;
+
+    private static final String TEACHER_PROJECT_SCOPE = "((p.responsible_coach_id = ? AND p.status = 1) OR "
+            + HISTORICAL_RECORD_FILTER + ")";
+
     public List<AssignedProject> assignedProjects(Long coachId) {
         if (coachId == null) return List.of();
+        return queryAssignedProjects("WHERE p.responsible_coach_id = ? AND p.is_deleted = 0 AND e.status IN (2, 3, 4)", coachId);
+    }
+
+    public List<AssignedProject> historicalProjects(Long coachId) {
+        if (coachId == null) return List.of();
+        return queryAssignedProjects(
+                "WHERE (p.responsible_coach_id IS NULL OR p.responsible_coach_id <> ?) "
+                        + "AND p.is_deleted = 0 AND e.status IN (2, 3, 4) AND " + HISTORICAL_RECORD_FILTER,
+                coachId, coachId, coachId);
+    }
+
+    private List<AssignedProject> queryAssignedProjects(String whereClause, Object... args) {
         return jdbc.query("""
                 SELECT p.id, p.event_id, e.event_name, p.item_name, p.result_type, p.result_unit,
                        p.participation_mode, p.competition_format, e.status,
@@ -81,19 +102,31 @@ public class ProjectCoachAccess {
                         WHERE res.sport_item_id = p.id AND res.published = 1 AND res.is_deleted = 0) AS published_count
                 FROM sport_item p
                 JOIN event e ON e.id = p.event_id AND e.is_deleted = 0
-                WHERE p.responsible_coach_id = ? AND p.is_deleted = 0 AND e.status IN (2, 3, 4)
-                ORDER BY FIELD(e.status, 3, 2, 4), e.start_date DESC, p.id
-                """, (rs, row) -> new AssignedProject(
+                """ + whereClause + " ORDER BY FIELD(e.status, 3, 2, 4), e.start_date DESC, p.id", (rs, row) -> new AssignedProject(
                 rs.getLong("id"), rs.getLong("event_id"), rs.getString("event_name"),
                 rs.getString("item_name"), rs.getString("result_type"), rs.getString("result_unit"),
                 rs.getString("participation_mode"), rs.getString("competition_format"),
                 rs.getInt("status"), rs.getInt("approved_count"),
-                rs.getInt("result_count"), rs.getInt("published_count")), coachId);
+                rs.getInt("result_count"), rs.getInt("published_count")), args);
+    }
+
+    public List<Long> managedOrHistoricalProjectIds(Long coachId) {
+        if (coachId == null) return List.of();
+        return jdbc.queryForList("""
+                SELECT DISTINCT p.id
+                FROM sport_item p
+                JOIN event e ON e.id = p.event_id AND e.is_deleted = 0
+                WHERE p.is_deleted = 0 AND e.status IN (2, 3, 4) AND\s""" + TEACHER_PROJECT_SCOPE,
+                Long.class, coachId, coachId, coachId);
     }
 
     public List<Long> assignedEventIds() {
-        return jdbc.queryForList("SELECT DISTINCT event_id FROM sport_item WHERE responsible_coach_id=? AND is_deleted=0",
-                Long.class, SecurityUtils.getUserId());
+        return jdbc.queryForList("""
+                SELECT DISTINCT p.event_id
+                FROM sport_item p
+                JOIN event e ON e.id = p.event_id AND e.is_deleted = 0
+                WHERE p.responsible_coach_id = ? AND p.is_deleted = 0 AND p.status = 1 AND e.status IN (2, 3, 4)
+                """, Long.class, SecurityUtils.getUserId());
     }
 
     public Map<Long, String> coachNames(Collection<Long> coachIds) {
@@ -140,16 +173,29 @@ public class ProjectCoachAccess {
     }
 
     public List<Project> projects() {
-        return jdbc.query("""
+        String baseQuery = """
                 SELECT p.id,p.event_id,e.event_name,p.item_name,p.result_type,p.result_unit,
                        p.participation_mode,p.competition_format,e.status,e.end_date
                 FROM sport_item p JOIN event e ON e.id=p.event_id AND e.is_deleted=0
                 WHERE p.is_deleted=0
-                """ + " ORDER BY e.start_date DESC,e.id,p.id", (rs, row) -> new Project(
+                """;
+        if (SecurityUtils.isTeacher()) {
+            Long userId = SecurityUtils.getUserId();
+            return jdbc.query(baseQuery + " AND e.status IN (2, 3, 4) AND " + TEACHER_PROJECT_SCOPE
+                            + " ORDER BY e.start_date DESC,e.id,p.id",
+                    (rs, row) -> mapProject(rs), userId, userId, userId);
+        }
+        String visibilityFilter = SecurityUtils.isAdmin() ? "" : " AND e.status IN (2, 3, 4) AND p.status = 1";
+        return jdbc.query(baseQuery + visibilityFilter + " ORDER BY e.start_date DESC,e.id,p.id",
+                (rs, row) -> mapProject(rs));
+    }
+
+    private Project mapProject(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Project(
                 rs.getLong("id"), rs.getLong("event_id"), rs.getString("event_name"),
                 rs.getString("item_name"), rs.getString("result_type"), rs.getString("result_unit"),
                 rs.getString("participation_mode"), rs.getString("competition_format"),
-                rs.getInt("status"), rs.getObject("end_date", java.time.LocalDate.class)));
+                rs.getInt("status"), rs.getObject("end_date", java.time.LocalDate.class));
     }
 
     public List<Participant> participants(Long itemId) {
