@@ -31,7 +31,7 @@ public class ProjectCoachAccess {
                           int eventStatus, java.time.LocalDate endDate) {}
     public record AssignedProject(Long id, Long eventId, String eventName, String name,
                                   String scoreType, String scoreUnit, String participationMode,
-                                  String competitionFormat, int eventStatus,
+                                  String competitionFormat, int eventStatus, String participationScope,
                                   int approvedCount, int resultCount, int publishedCount) {}
     public record Participant(Long userId, String realName, String studentNo, String teamName) {}
 
@@ -93,7 +93,7 @@ public class ProjectCoachAccess {
     private List<AssignedProject> queryAssignedProjects(String whereClause, Object... args) {
         return jdbc.query("""
                 SELECT p.id, p.event_id, e.event_name, p.item_name, p.result_type, p.result_unit,
-                       p.participation_mode, p.competition_format, e.status,
+                       p.participation_mode, p.competition_format, e.status, e.participation_scope,
                        (SELECT COUNT(*) FROM registration r
                         WHERE r.sport_item_id = p.id AND r.status = 2 AND r.is_deleted = 0) AS approved_count,
                        (SELECT COUNT(*) FROM result res
@@ -106,7 +106,7 @@ public class ProjectCoachAccess {
                 rs.getLong("id"), rs.getLong("event_id"), rs.getString("event_name"),
                 rs.getString("item_name"), rs.getString("result_type"), rs.getString("result_unit"),
                 rs.getString("participation_mode"), rs.getString("competition_format"),
-                rs.getInt("status"), rs.getInt("approved_count"),
+                rs.getInt("status"), rs.getString("participation_scope"), rs.getInt("approved_count"),
                 rs.getInt("result_count"), rs.getInt("published_count")), args);
     }
 

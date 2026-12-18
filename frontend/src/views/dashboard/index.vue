@@ -18,6 +18,8 @@
         <h2 id="dashboard-organizer-todos">办赛待办事项</h2>
         <span class="analytics-panel-note">一键直达待处理赛务</span>
       </header>
+      <el-alert v-if="todosFailed" class="todos-failed-alert" title="部分待办数量加载失败，请刷新页面重试"
+        type="warning" :closable="false" show-icon />
       <div class="assigned-project-grid">
         <RouterLink class="todo-card" :to="{ name: 'Events', query: { status: '1' } }">
           <div class="todo-card-top">
@@ -106,7 +108,7 @@
               :to="{ name: 'Results', query: { tab: 'manage', eventId: String(project.eventId), sportItemId: String(project.id) } }">
               录入与发布成绩
             </RouterLink>
-            <RouterLink class="assigned-action-link is-secondary"
+            <RouterLink v-if="project.participationScope === 'OPEN'" class="assigned-action-link is-secondary"
               :to="{ name: 'Registrations', query: { view: 'project', eventId: String(project.eventId), sportItemId: String(project.id) } }">
               查看项目报名
             </RouterLink>
@@ -187,6 +189,7 @@ const overviewFailed = ref(false)
 const draftEventCount = ref(0)
 const pendingScheduleCount = ref(0)
 const pendingRecordCount = ref(0)
+const todosFailed = ref(false)
 const ranking = ref<RegistrationRanking[]>([])
 const rankingBusy = ref(!userStore.isStudent)
 const rankingFailed = ref(false)
@@ -218,12 +221,21 @@ const statusColors: Record<number, string> = {
   5: '#cf7f7e'
 }
 
-const metrics = computed(() => [
-  { label: '赛事总数', value: stats.value?.totalEvents, unit: '场', tone: 'blue' as const, icon: Trophy },
-  { label: '进行中赛事', value: stats.value?.ongoingEvents, unit: '场', tone: 'teal' as const, icon: VideoPlay },
-  { label: userStore.isStudent ? '我的报名' : '报名总数', value: stats.value?.totalRegistrations, unit: '条', tone: 'violet' as const, icon: Document },
-  { label: '待审核报名', value: stats.value?.pendingRegistrations, unit: '条', tone: 'amber' as const, icon: Clock }
-])
+const metrics = computed(() => {
+  // 非学院负责人的教师没有报名审核职责，后端固定返回待审核 0；改展示其真正关心的负责项目数
+  const reviewMetric = userStore.isCoach && !userStore.isCollegeResponsible
+    ? { label: '负责项目', value: userStore.assignedProjectCount, unit: '项', tone: 'teal' as const, icon: Trophy }
+    : {
+        label: userStore.isCollegeResponsible ? '待审核本院报名' : '待审核报名',
+        value: stats.value?.pendingRegistrations, unit: '条', tone: 'amber' as const, icon: Clock
+      }
+  return [
+    { label: '赛事总数', value: stats.value?.totalEvents, unit: '场', tone: 'blue' as const, icon: Trophy },
+    { label: '进行中赛事', value: stats.value?.ongoingEvents, unit: '场', tone: 'teal' as const, icon: VideoPlay },
+    { label: userStore.isStudent ? '我的报名' : '报名总数', value: stats.value?.totalRegistrations, unit: '条', tone: 'violet' as const, icon: Document },
+    reviewMetric
+  ]
+})
 
 const shortcuts = computed(() => {
   const entries: { label: string; icon: typeof Trophy; to: RouteLocationRaw }[] = []
@@ -282,6 +294,7 @@ async function loadOrganizerTodos() {
     get<{ total: number }>('/events', { stage: 'PENDING_SCHEDULE', size: 1 }),
     get<{ status: string }[]>('/school-records/manage')
   ])
+  todosFailed.value = [draftRes, pendingScheduleRes, recordRes].some(res => res.status === 'rejected')
   if (draftRes.status === 'fulfilled') {
     draftEventCount.value = draftRes.value.data?.total ?? 0
   }
@@ -345,6 +358,7 @@ async function loadStatus() {
 .welcome-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 24px; font-size: 11px; color: #6f887d; .meta-divider { width: 1px; height: 11px; background: #baccc0; margin: 0 3px; } }
 .welcome-track { position: absolute; width: 350px; right: 22px; top: -17px; color: #4e9981; }
 .assigned-projects-panel { margin-top: 18px; }
+.todos-failed-alert { margin-bottom: 12px; }
 .assigned-project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .assigned-project-card {
   padding: 14px 16px; border: 1px solid #e1ece8; border-radius: 12px; background: #fbfdfc;

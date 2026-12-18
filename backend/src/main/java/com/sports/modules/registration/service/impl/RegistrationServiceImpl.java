@@ -286,7 +286,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
         } else if (SecurityUtils.isTeacher()) {
             if ("COLLEGE".equals(normalizedScope)) {
                 TeacherRegistrationScope teacherScope = teacherRegistrationScope();
-                if (teacherScope.collegeLead() && teacherScope.collegeId() != null) {
+                if (teacherScope.collegeId() != null) {
                     collegeId = teacherScope.collegeId();
                 } else if (teacherScope.hasHistoricalCollegeReviews()) {
                     auditedByUserId = SecurityUtils.getUserId();
@@ -435,11 +435,13 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             throw new BusinessException(ResultCode.FORBIDDEN);
         } else if (SecurityUtils.isTeacher()) {
             if ("COLLEGE".equals(scope)) {
+                // 本院报名审核对所有教师开放只读查询；是否可审核仍由 canReview 的现任负责人判断决定
                 TeacherRegistrationScope teacherScope = teacherRegistrationScope();
                 Long userId = SecurityUtils.getUserId();
-                if (teacherScope.collegeLead() && teacherScope.collegeId() != null) {
+                Long collegeId = teacherScope.collegeId();
+                if (collegeId != null) {
                     wrapper.eq(statusCode != null, Registration::getStatus, statusCode)
-                            .and(c -> c.eq(Registration::getCollegeId, teacherScope.collegeId())
+                            .and(c -> c.eq(Registration::getCollegeId, collegeId)
                                     .or()
                                     .eq(Registration::getReviewerId, userId))
                             .inSql(Registration::getEventId,

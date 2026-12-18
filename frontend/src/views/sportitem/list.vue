@@ -234,7 +234,7 @@ import { ArrowDown } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
 
-const props = defineProps<{ embeddedEventId?: number; eventStatus?: number }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; active?: boolean }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
 
 function resolveEventStatus(eventId?: number | null) {
@@ -342,6 +342,11 @@ watch(() => props.embeddedEventId, id => {
   queryParams.eventId = id
   queryParams.current = 1
   void loadData()
+})
+
+// 工作台切回本标签时保留筛选与页码，只刷新数据
+watch(() => props.active, active => {
+  if (active) void loadData()
 })
 
 async function loadCoachOptions() {

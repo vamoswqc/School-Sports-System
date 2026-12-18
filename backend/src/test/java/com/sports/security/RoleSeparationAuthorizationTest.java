@@ -273,4 +273,24 @@ class RoleSeparationAuthorizationTest {
         assertEquals(403, assertThrows(BusinessException.class,
                 () -> service.pageRegistrations(1, 10, null, null, null, "COLLEGE")).getCode());
     }
+
+    @Test
+    void allTeachersCanReadTheirCollegeScopeButOnlyCurrentLeadCanReview() {
+        RegistrationServiceImpl service = new RegistrationServiceImpl(
+                eventService, roster, eventAccess, sportItemService, jdbcTemplate, collegeQuota, sysUserService, colleges, projectCoaches);
+        ReflectionTestUtils.setField(service, "baseMapper", registrationMapper);
+
+        // 非现任负责人的普通教师也能只读查看本院学院代表赛报名
+        authenticate(5L, "TEACHER", 1L);
+        when(colleges.isResponsibleTeacher(5L, 1L, false)).thenReturn(false);
+        when(colleges.hasHistoricalCollegeReviews(5L)).thenReturn(false);
+        when(projectCoaches.managedOrHistoricalProjectIds(5L)).thenReturn(java.util.List.of());
+        when(registrationMapper.selectPage(any(), any())).thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>());
+
+        var page = assertDoesNotThrow(() -> service.pageRegistrations(1, 10, null, null, null, "COLLEGE"));
+        assertEquals(0L, page.getTotal());
+        verify(registrationMapper).selectPage(any(), any());
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> service.reviewBatch(java.util.List.of(100L), "APPROVED", null)).getCode());
+    }
 }

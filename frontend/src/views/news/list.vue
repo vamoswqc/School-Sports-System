@@ -313,14 +313,6 @@ async function loadData() {
   }
 }
 
-function resetQuery() {
-  queryParams.title = ''
-  queryParams.type = ''
-  queryParams.status = null
-  queryParams.current = 1
-  loadData()
-}
-
 function getTypeTagType(type: string): any {
   const map: Record<string, string> = {
     ANNOUNCEMENT: 'danger',

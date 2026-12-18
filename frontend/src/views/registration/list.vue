@@ -1,5 +1,6 @@
 <template>
-  <PublicRosterView v-if="isPublicView" />
+  <PublicRosterView v-if="isPublicView" key="public-roster" />
+  <PublicRosterView v-else-if="isProjectView" key="project-roster" owned-only />
   <div v-else :class="isEmbedded ? 'management-page embedded-pane' : 'page-container management-page'">
     <component
       :is="isEmbedded ? 'div' : EventProjectSplitLayout"
@@ -62,16 +63,14 @@
         </div>
       </div>
 
-      <div v-if="canFilterAllStatuses" class="management-results-bar mb-10">
-        <div class="reg-status-pills" role="group" aria-label="审核状态筛选">
-          <button v-for="opt in visibleStatusFilters" :key="opt.value" type="button"
-            class="reg-status-pill" :aria-pressed="queryParams.status === opt.value"
-            @click="selectStatusFilter(opt.value)">
-            {{ opt.label }}
-          </button>
-        </div>
+      <div v-if="canFilterAllStatuses" class="management-results-bar mb-10 reg-status-tabbar">
+        <el-tabs class="reg-status-tabs" :model-value="queryParams.status || 'ALL'" @tab-change="handleStatusTabChange">
+          <el-tab-pane v-for="opt in visibleStatusFilters" :key="opt.value || 'ALL'" :label="opt.label" :name="opt.value || 'ALL'" />
+        </el-tabs>
         <span class="management-meta">共 {{ total }} 条</span>
       </div>
+      <el-alert v-if="isCollegeView && !userStore.isCollegeResponsible" class="mb-10" type="info" :closable="false" show-icon
+        title="当前为只读查看：本院报名由现任学院负责人审核。" />
       <div v-if="projectSummary" class="mb-10">
         <strong v-if="isPublicView">已确认参赛 {{ projectSummary.approved }}{{ summaryUnit }}</strong>
         <strong v-else>待审核 {{ projectSummary.pending }}{{ summaryUnit }}，已通过 {{ projectSummary.approved }}{{ summaryUnit }}</strong>
@@ -348,14 +347,13 @@
 import { computed, ref, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import type { AssignedProject } from '@/types/auth'
 import type { ProjectRegistrationSummary } from '@/types/registration'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import service, { get, post } from '@/utils/request'
 import PublicRosterView from './PublicRosterView.vue'
 import EventProjectSplitLayout, { type SplitEventItem, type SplitProjectItem } from '@/components/EventProjectSplitLayout.vue'
 
-const props = defineProps<{ embeddedEventId?: number; eventStatus?: number }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; active?: boolean }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
 const isEventLocked = computed(() => isEmbedded.value && [4, 5].includes(props.eventStatus ?? 0))
 const statusFilters = [
@@ -370,7 +368,6 @@ const loading = ref(false)
 const tableData = ref<any[]>([])
 const total = ref(0)
 const keyword = ref('')
-const showAllEvents = ref(false)
 const viewMode = ref<'cards' | 'table'>('cards')
 const selectedIds = ref<number[]>([])
 const batchLoading = ref(false)
@@ -387,12 +384,10 @@ const router = useRouter()
 const userStore = useUserStore()
 const teacherView = computed<'public' | 'college' | 'project'>(() => {
   const raw = String(route.query.view || '').toLowerCase()
-  if (raw === 'college' && userStore.canAccessCollegeReview) return 'college'
-  if (raw === 'project' && userStore.canAccessResultManagement) return 'project'
   if (raw === 'public') return 'public'
-  if (userStore.canAccessCollegeReview) return 'college'
-  if (userStore.canAccessResultManagement) return 'project'
-  return 'public'
+  if (raw === 'project' && userStore.isSportsTeacher) return 'project'
+  // 所有教师默认进入本院报名审核（只读或审核由组件内按钮控制）
+  return 'college'
 })
 const isPublicView = computed(() =>
   !isEmbedded.value && (
@@ -403,7 +398,6 @@ const isPublicView = computed(() =>
   )
 )
 const isCollegeView = computed(() => userStore.isCoach && !isEmbedded.value && teacherView.value === 'college')
-const isHistoricalCollegeView = computed(() => isCollegeView.value && !userStore.isCollegeResponsible)
 const isProjectView = computed(() => userStore.isCoach && !isEmbedded.value && teacherView.value === 'project')
 const apiScope = computed(() => {
   if (isEmbedded.value) return undefined
@@ -411,11 +405,7 @@ const apiScope = computed(() => {
   if (userStore.isCoach) return teacherView.value.toUpperCase()
   return undefined
 })
-const visibleStatusFilters = computed(() =>
-  isHistoricalCollegeView.value
-    ? statusFilters.filter(opt => ['', 'APPROVED', 'REJECTED'].includes(opt.value))
-    : statusFilters
-)
+const visibleStatusFilters = computed(() => statusFilters)
 const canReviewAny = computed(() =>
   !isEventLocked.value && (
     (userStore.isEventOrganizer && !isPublicView.value) || (isCollegeView.value && userStore.isCollegeResponsible)
@@ -429,15 +419,6 @@ const canExport = computed(() =>
 )
 const projectSummary = ref<ProjectRegistrationSummary>()
 const summaryUnit = computed(() => projectSummary.value?.team ? '队' : '人')
-const visibleEventOptions = computed(() => {
-  if (showAllEvents.value || eventOptions.value.length <= 6) return eventOptions.value
-  const head = eventOptions.value.slice(0, 6)
-  if (queryParams.eventId && !head.some(e => e.id === queryParams.eventId)) {
-    const selected = eventOptions.value.find(e => e.id === queryParams.eventId)
-    if (selected) return [...head, selected]
-  }
-  return head
-})
 const hasActiveFilters = computed(() =>
   !!queryParams.eventId || !!queryParams.sportItemId || !!queryParams.status || !!keyword.value.trim()
 )
@@ -560,15 +541,18 @@ const rejectRules: FormRules = {
 }
 const rejectingId = ref<number | null>(null)
 
-watch(() => [props.embeddedEventId, route.fullPath], () => {
-  if (props.embeddedEventId) {
-    queryParams.eventId = props.embeddedEventId
-    queryParams.sportItemId = null
-    queryParams.status = ''
-    void loadProjectOptions()
-    search()
-    return
-  }
+// 嵌入工作台时只跟随赛事变化重置；标签切换（route.query.tab）不能把筛选清空
+watch(() => props.embeddedEventId, () => {
+  if (!props.embeddedEventId) return
+  queryParams.eventId = props.embeddedEventId
+  queryParams.sportItemId = null
+  queryParams.status = ''
+  void loadProjectOptions()
+  search()
+}, { immediate: true })
+
+watch(() => route.fullPath, () => {
+  if (props.embeddedEventId) return
   if (route.name !== 'Registrations' || isPublicView.value) return
   const query = route.query
   selectedIds.value = []
@@ -581,10 +565,20 @@ watch(() => [props.embeddedEventId, route.fullPath], () => {
   search()
 }, { immediate: true })
 
+watch(() => props.active, active => {
+  if (!active || !props.embeddedEventId) return
+  void loadData()
+  void loadProjectOptions()
+})
+
 function selectStatusFilter(value: string) {
   if (queryParams.status === value) return
   queryParams.status = value
   search()
+}
+
+function handleStatusTabChange(name: string | number) {
+  selectStatusFilter(name === 'ALL' ? '' : String(name))
 }
 
 async function loadEventOptions(eventId: number | null) {
@@ -680,15 +674,6 @@ function onKeywordClear() {
   search()
 }
 
-async function pickEvent(eventId: number | null) {
-  if (queryParams.eventId === eventId) return
-  queryParams.eventId = eventId
-  queryParams.sportItemId = null
-  projectSummary.value = undefined
-  await loadProjectOptions()
-  search()
-}
-
 function pickProject(sportItemId: number | null) {
   if (queryParams.sportItemId === sportItemId) return
   queryParams.sportItemId = sportItemId
@@ -700,22 +685,6 @@ async function drillIntoProject(eventId: number, sportItemId: number) {
   queryParams.sportItemId = sportItemId
   await loadEventOptions(eventId)
   await loadProjectOptions()
-  search()
-}
-
-async function selectAssignedProject(project: AssignedProject) {
-  queryParams.eventId = project.eventId
-  queryParams.sportItemId = project.id
-  await loadEventOptions(project.eventId)
-  await loadProjectOptions()
-  search()
-}
-
-function clearAssignedProjectFilter() {
-  queryParams.eventId = null
-  queryParams.sportItemId = null
-  projectOptions.value = []
-  projectSummary.value = undefined
   search()
 }
 
@@ -925,6 +894,29 @@ async function submitReject() {
 
 .embedded-card :deep(> .el-card__body) {
   padding: 4px 0 0;
+}
+
+.reg-status-tabbar {
+  align-items: flex-end;
+}
+
+.reg-status-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.reg-status-tabs :deep(.el-tabs__header) {
+  margin: 0;
+}
+
+.reg-status-tabs :deep(.el-tabs__item) {
+  height: 36px;
+  font-size: 13px;
+}
+
+.reg-status-tabs :deep(.el-tabs__nav-wrap::after) {
+  height: 1px;
+  background: #e7efee;
 }
 
 .reg-status-pills {

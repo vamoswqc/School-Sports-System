@@ -65,7 +65,7 @@
                 </el-button>
                 <el-button v-if="userStore.isProjectResponsible" type="primary" size="small" :disabled="!canPublishSelectedProject"
                   @click="openPublication">发布成绩</el-button>
-                <el-button size="small" @click="router.push({ name: 'SchoolRecordManagement' })">校纪录管理</el-button>
+                <el-button size="small" @click="router.push({ name: 'SchoolRecordManagement' })">{{ userStore.isEventOrganizer ? '校纪录核定' : '校纪录提报' }}</el-button>
               </div>
             </div>
 
@@ -352,7 +352,7 @@
           </el-button>
           <el-button v-if="userStore.isProjectResponsible" type="primary" :disabled="!canPublishSelectedProject"
             @click="openPublication">发布成绩</el-button>
-          <el-button @click="router.push({ name: 'SchoolRecordManagement' })">校纪录管理</el-button>
+          <el-button @click="router.push({ name: 'SchoolRecordManagement' })">{{ userStore.isEventOrganizer ? '校纪录核定' : '校纪录提报' }}</el-button>
         </div>
         <el-radio-group v-model="scoreViewMode" size="small" aria-label="成绩展示视图">
           <el-radio-button value="cards">榜单卡片</el-radio-button>
@@ -763,7 +763,7 @@ import EventProjectSplitLayout, { type SplitEventItem, type SplitProjectItem } f
 import type { AssignedProject } from '@/types/auth'
 import { assignedProjectProgress, scoreModeLabel } from '@/utils/projectStatus'
 
-const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; inCenter?: boolean }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; inCenter?: boolean; active?: boolean }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
 const isCompactHost = computed(() => isEmbedded.value || !!props.inCenter)
 
@@ -1062,6 +1062,15 @@ watch(() => props.embeddedEventId, id => {
   sportItemOptions.value = entryProjects.value.filter(project => project.eventId === id)
   queryParams.current = 1
   void loadData()
+})
+
+watch(() => props.active, active => {
+  const eventId = props.embeddedEventId
+  if (!active || !eventId) return
+  void loadData()
+  void loadEventOptions().then(() => {
+    sportItemOptions.value = entryProjects.value.filter(project => project.eventId === eventId)
+  })
 })
 
 watch(() => route.query, query => {

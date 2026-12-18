@@ -113,21 +113,22 @@
     </el-card>
 
     <el-card shadow="never" class="management-panel mt-20">
+      <!-- lazy：首次进入标签时才加载；已加载的标签保持挂载，切换后不丢筛选、页码与滚动位置 -->
       <el-tabs :model-value="activeTab" @update:model-value="changeTab">
-        <el-tab-pane label="运动项目" name="items">
-          <SportItemList v-if="activeTab === 'items'" :embedded-event-id="eventId" :event-status="eventData.status" />
+        <el-tab-pane label="运动项目" name="items" lazy>
+          <SportItemList :active="activeTab === 'items'" :embedded-event-id="eventId" :event-status="eventData.status" />
         </el-tab-pane>
-        <el-tab-pane label="报名管理" name="registrations">
-          <RegistrationList v-if="activeTab === 'registrations'" :embedded-event-id="eventId" :event-status="eventData.status" />
+        <el-tab-pane label="报名管理" name="registrations" lazy>
+          <RegistrationList :active="activeTab === 'registrations'" :embedded-event-id="eventId" :event-status="eventData.status" />
         </el-tab-pane>
-        <el-tab-pane label="赛程安排" name="schedules">
-          <ScheduleList v-if="activeTab === 'schedules'" :embedded-event-id="eventId" :event-status="eventData.status" />
+        <el-tab-pane label="赛程安排" name="schedules" lazy>
+          <ScheduleList :active="activeTab === 'schedules'" :embedded-event-id="eventId" :event-status="eventData.status" />
         </el-tab-pane>
-        <el-tab-pane label="对阵编排" name="matches">
-          <MatchList v-if="activeTab === 'matches'" :embedded-event-id="eventId" :event-status="eventData.status" />
+        <el-tab-pane label="对阵编排" name="matches" lazy>
+          <MatchList :active="activeTab === 'matches'" :embedded-event-id="eventId" :event-status="eventData.status" />
         </el-tab-pane>
-        <el-tab-pane label="成绩总览" name="results">
-          <ResultList v-if="activeTab === 'results'" :embedded-event-id="eventId" :event-status="eventData.status" />
+        <el-tab-pane label="成绩总览" name="results" lazy>
+          <ResultList :active="activeTab === 'results'" :embedded-event-id="eventId" :event-status="eventData.status" />
         </el-tab-pane>
       </el-tabs>
     </el-card>

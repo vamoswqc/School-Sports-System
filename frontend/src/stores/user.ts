@@ -12,11 +12,13 @@ export const useUserStore = defineStore('user', () => {
   const isEventOrganizer = computed(() => userInfo.value?.role === 'EVENT_ADMIN')
   const isAdmin = computed(() => isSystemAdmin.value || isEventOrganizer.value)
   const isCoach = computed(() => userInfo.value?.role === 'TEACHER')
-  const isCollegeResponsible = computed(() => isCoach.value && userInfo.value?.collegeResponsible === true)
-  const canAccessCollegeReview = computed(() =>
-    isEventOrganizer.value
-    || (isCoach.value && (isCollegeResponsible.value || userInfo.value?.hasCollegeReviewAccess === true))
+  // 体育学院/体育部教师才有‘负责项目报名’入口；其余教师只到本院报名审核为止
+  const isSportsTeacher = computed(() =>
+    isCoach.value && ['体育学院', '体育部'].includes((userInfo.value?.college || userInfo.value?.department || '').trim())
   )
+  const isCollegeResponsible = computed(() => isCoach.value && userInfo.value?.collegeResponsible === true)
+  // 所有教师都可以进入本院报名审核（非现任负责人只读），审核动作仍由 isCollegeResponsible 控制
+  const canAccessCollegeReview = computed(() => isEventOrganizer.value || isCoach.value)
   const isProjectResponsible = computed(() => isCoach.value && userInfo.value?.projectResponsible === true)
   const assignedProjectCount = computed(() => userInfo.value?.assignedProjectCount ?? 0)
   const assignedProjects = computed(() => userInfo.value?.assignedProjects || [])
@@ -81,6 +83,7 @@ export const useUserStore = defineStore('user', () => {
     isEventOrganizer,
     isAdmin,
     isCoach,
+    isSportsTeacher,
     isCollegeResponsible,
     canAccessCollegeReview,
     isProjectResponsible,

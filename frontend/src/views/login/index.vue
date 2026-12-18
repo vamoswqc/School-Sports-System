@@ -63,6 +63,10 @@
           <strong>{{ account.label }}</strong><span>{{ account.duty }}</span>
         </button>
       </div>
+      <p v-if="quickLoginHint" class="quick-login-hint" role="alert">
+        <el-icon><WarningFilled /></el-icon>
+        <span>{{ quickLoginHint }}</span>
+      </p>
       </div>
     </div>
     <div class="auth-footer">校园体育赛事管理平台 · 让运动成为校园的日常</div>
@@ -76,6 +80,7 @@ import logo from '@/assets/logo.svg'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, FormInstance, FormRules } from 'element-plus'
+import { WarningFilled } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -106,34 +111,46 @@ const quickAccounts = [
   { label: '老师', username: 'teacher_view', duty: '查看赛事与业务信息' },
   { label: '学生', username: 'student1', duty: '报名、赛程与成绩查询' }
 ]
+const quickLoginHint = ref('')
+
 async function quickLogin(username: string) {
   if (loading.value) return
   loginForm.username = username
   loginForm.password = '123456'
-  await handleLogin()
+  const success = await handleLogin()
+  if (!success) {
+    quickLoginHint.value = `快捷登录未成功：若演示账号 ${username} 的密码已被修改，请在密码框中手动输入新密码后登录。`
+  }
 }
 
-async function handleLogin() {
-  if (!formRef.value || loading.value) return
+async function handleLogin(): Promise<boolean> {
+  if (!formRef.value || loading.value) return false
+  quickLoginHint.value = ''
 
-  await formRef.value.validate(async (valid) => {
-    if (!valid) return
+  let valid = false
+  try {
+    valid = await formRef.value.validate()
+  } catch {
+    valid = false
+  }
+  if (!valid) return false
 
-    loading.value = true
-    try {
-      await userStore.doLogin(loginForm)
-      ElMessage.success('登录成功')
+  loading.value = true
+  try {
+    await userStore.doLogin(loginForm)
+    ElMessage.success('登录成功')
 
-      // 跳转到之前的页面或首页
-      const redirect = route.query.redirect
-      router.push(typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
-        ? redirect : '/')
-    } catch {
-      // 通用请求拦截器已提示具体失败原因。
-    } finally {
-      loading.value = false
-    }
-  })
+    // 跳转到之前的页面或首页
+    const redirect = route.query.redirect
+    router.push(typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+      ? redirect : '/')
+    return true
+  } catch {
+    // 通用请求拦截器已提示具体失败原因。
+    return false
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 
@@ -161,6 +178,7 @@ async function handleLogin() {
 .login-footer { text-align: center; font-size: 12px; color: #98a4a0; a { color: #168578; text-decoration: none; margin-left: 5px; &:hover { text-decoration: underline; } } }
 .demo-accounts { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 28px; padding-top: 23px; border-top: 1px solid #edf1ee; p { width: 100%; margin: 0 0 4px; font-size: 12px; color: #6d8178; span { color: #a3ada8; font-size: 10px; margin-left: 8px; } } button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; white-space: nowrap; padding: 9px 8px; border-radius: 7px; border: 1px solid #e6eee9; background: #f7faf8; color: #6e8a7c; cursor: pointer; &:hover { border-color: #9bc2af; background: #edf5ef; } } }
 .auth-footer { color: #9caaa2; margin-top: 26px; font-size: 11px; letter-spacing: 1px; text-align: center; }
+.quick-login-hint { display: flex; align-items: flex-start; gap: 7px; margin: 12px 0 0; padding: 9px 11px; border: 1px solid #f0d79f; border-radius: 8px; background: #fff8e8; color: #8a6420; font-size: 12px; line-height: 1.6; .el-icon { flex: none; margin-top: 2px; font-size: 14px; } }
 @media (max-width: 960px) { .login-brand { padding: 34px; } .login-box { padding: 40px 32px; } }
 @media (max-width: 680px) { .login-container { padding: 24px 16px; } .auth-shell { grid-template-columns: 1fr; min-height: 0; border-radius: 18px; } .login-brand { padding: 24px; min-height: 150px; } .auth-brand-name { font-size: 17px; img { width: 34px; height: 34px; } } .brand-message { margin-top: 22px; } .brand-message h2, .brand-message p, .brand-bottom { display: none; } .brand-eyebrow { font-size: 11px; letter-spacing: 2px; } .auth-track { width: 240px; bottom: -55px; right: -45px; opacity: .5; } .login-box { padding: 30px 26px; } .login-header { margin-bottom: 24px; h1 { font-size: 25px; } } .auth-footer { font-size: 10px; line-height: 1.8; } }
 </style>

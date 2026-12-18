@@ -29,6 +29,7 @@ export interface AssignedProject {
   participationMode?: string
   competitionFormat?: string
   eventStatus: number
+  participationScope?: string
   approvedCount: number
   resultCount: number
   publishedCount: number

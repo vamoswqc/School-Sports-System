@@ -85,7 +85,7 @@ const routes: RouteRecordRaw[] = [
         name: 'SchoolRecordManagement',
         component: () => import('@/views/result/SchoolRecords.vue'),
         props: { manage: true },
-        meta: { title: '校纪录管理', hidden: true, activeMenu: 'results', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
+        meta: { title: '校纪录', hidden: true, activeMenu: 'results', roles: ['ADMIN', 'EVENT_ADMIN', 'TEACHER'] }
       },
       {
         path: 'result-query',
@@ -183,13 +183,9 @@ router.beforeEach(async (to, _from, next) => {
         return
       }
     } else if (userStore.isCoach) {
-      if (view === 'college' && !userStore.canAccessCollegeReview) {
-        ElMessage.warning('仅学院负责人及有历史审核记录的教师可查看此页面，已为你切换至参赛名单公示')
-        next({ name: 'Registrations', query: { view: 'public' }, replace: true })
-        return
-      }
-      if (view === 'project' && !userStore.canAccessResultManagement) {
-        next({ name: 'Registrations', query: { view: 'public' }, replace: true })
+      if (view === 'project' && !userStore.isSportsTeacher) {
+        ElMessage.warning('负责项目报名仅限体育学院/体育部教师查看')
+        next({ name: 'Registrations', query: { ...to.query, view: 'college' }, replace: true })
         return
       }
     }
@@ -211,12 +207,8 @@ router.beforeEach(async (to, _from, next) => {
       if (userStore.isStudent || userStore.isSystemAdmin || view === 'public') return '参赛名单公示'
       if (userStore.isEventOrganizer) return '全校报名审核'
       if (userStore.isCoach) {
-        const collegeLabel = userStore.isCollegeResponsible ? '本院报名审核' : '学院审核记录'
-        if (view === 'college' && userStore.canAccessCollegeReview) return collegeLabel
-        if (view === 'project' && userStore.canAccessResultManagement) return '负责项目报名'
-        if (userStore.canAccessCollegeReview) return collegeLabel
-        if (userStore.canAccessResultManagement) return '负责项目报名'
-        return '参赛名单公示'
+        if (view === 'project' && userStore.isSportsTeacher) return '负责项目报名'
+        return '本院报名审核'
       }
     }
     if (to.name === 'Schedules') {

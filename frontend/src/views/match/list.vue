@@ -190,7 +190,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post, put, del } from '@/utils/request'
 import MatchPlanningPanel from './MatchPlanningPanel.vue'
 
-const props = defineProps<{ embeddedEventId?: number; eventStatus?: number }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; active?: boolean }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
 const canManageMatches = computed(() =>
   userStore.isEventOrganizer && (!isEmbedded.value || [2, 3].includes(props.eventStatus ?? 0))
@@ -280,6 +280,13 @@ watch(() => props.embeddedEventId, id => {
   planningRevision.value++
   void loadItems(id, queryItemOptions)
 }, { immediate: true })
+
+watch(() => props.active, active => {
+  if (!active || !props.embeddedEventId) return
+  planningRevision.value++
+  void loadItems(props.embeddedEventId, queryItemOptions)
+  if (view.value === 'arranged') void loadData()
+})
 
 watch(() => props.eventStatus, () => {
   planningRevision.value++

@@ -3,7 +3,7 @@
     <component :is="manage ? ElCard : 'section'" shadow="never" :class="{ 'management-panel': manage }">
       <template v-if="manage" #header>
         <div class="record-heading">
-          <span>{{ userStore.isEventOrganizer ? '校纪录核定列表' : '校纪录提报记录' }}</span>
+          <span>{{ userStore.isEventOrganizer ? '校纪录核定列表' : userStore.isCoach ? '校纪录提报记录' : '校纪录' }}</span>
           <el-button @click="goBackFromRecords">
             {{ userStore.isSystemAdmin ? '返回校纪录' : userStore.isCoach ? '返回负责项目成绩' : '返回成绩总览' }}
           </el-button>

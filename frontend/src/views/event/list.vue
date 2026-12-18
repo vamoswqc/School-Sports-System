@@ -224,7 +224,7 @@
                     :to="{ name: 'Registrations', query: { view: 'public', eventId: row.id } }">参赛名单</RouterLink>
                   <RouterLink v-if="userStore.isCollegeResponsible && row.participationScope === 'COLLEGE' && [2, 3, 4].includes(row.status)"
                     class="project-link" :to="{ name: 'Registrations', query: { view: 'college', eventId: row.id } }">本院报名</RouterLink>
-                  <RouterLink v-if="userStore.isProjectResponsible && assignedEventIdSet.has(row.id)"
+                  <RouterLink v-if="userStore.isProjectResponsible && row.participationScope === 'OPEN' && assignedEventIdSet.has(row.id)"
                     class="project-link" :to="{ name: 'Registrations', query: { view: 'project', eventId: row.id } }">项目报名</RouterLink>
                   <RouterLink v-if="userStore.isProjectResponsible && assignedEventIdSet.has(row.id)"
                     class="project-link" :to="{ name: 'Results', query: { tab: 'manage', eventId: row.id } }">成绩管理</RouterLink>

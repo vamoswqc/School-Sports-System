@@ -390,7 +390,7 @@ import PublishedMatchList from './PublishedMatchList.vue'
 import { type PlanningEvent } from './planningEvent'
 import { useProjectPublication } from './useProjectPublication'
 
-const props = defineProps<{ embeddedEventId?: number; eventStatus?: number }>()
+const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; active?: boolean }>()
 const isEmbedded = computed(() => !!props.embeddedEventId)
 
 const userStore = useUserStore()
@@ -677,6 +677,13 @@ watch(() => props.embeddedEventId, id => {
   embeddedState.sportItemId = queryId(route.query.sportItemId)
   embeddedState.current = 1
   void loadPlanningEvent(id)
+  void loadData()
+})
+
+// 工作台切回本标签时保留日期、场地筛选，只刷新项目与赛程数据
+watch(() => props.active, active => {
+  if (!active || !props.embeddedEventId) return
+  void loadPlanningEvent(props.embeddedEventId)
   void loadData()
 })
 

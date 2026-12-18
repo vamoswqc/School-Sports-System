@@ -162,12 +162,10 @@ watch(() => route.fullPath, () => { mobileOpen.value = false })
 const roleLabel = computed(() => ({ ADMIN: '系统管理员', EVENT_ADMIN: '赛事组织者', TEACHER: '教师', STUDENT: '学生' }[userStore.userInfo?.role || ''] || '校园体育'))
 const teacherRegistrationView = computed<'public' | 'college' | 'project'>(() => {
   const raw = String(route.query.view || '').toLowerCase()
-  if (raw === 'college' && userStore.canAccessCollegeReview) return 'college'
-  if (raw === 'project' && userStore.canAccessResultManagement) return 'project'
   if (raw === 'public') return 'public'
-  if (userStore.canAccessCollegeReview) return 'college'
-  if (userStore.canAccessResultManagement) return 'project'
-  return 'public'
+  if (raw === 'project' && userStore.isSportsTeacher) return 'project'
+  // 所有教师默认进入本院报名审核；‘负责项目报名’仅体育学院/体育部教师可进入
+  return 'college'
 })
 const organizerRegistrationView = computed<'all' | 'public'>(() =>
   String(route.query.view || '').toLowerCase() === 'public' ? 'public' : 'all'
@@ -202,7 +200,7 @@ const pageTitle = computed(() => {
     if (userStore.isCoach) {
       return {
         public: '参赛名单公示',
-        college: userStore.isCollegeResponsible ? '本院报名审核' : '学院审核记录',
+        college: '本院报名审核',
         project: '负责项目报名'
       }[teacherRegistrationView.value]
     }
@@ -224,7 +222,10 @@ const pageTitle = computed(() => {
     }
     return route.query.tab === 'records' ? '校纪录' : '全校公示成绩'
   }
-  if (route.name === 'SchoolRecordManagement') return '校纪录管理'
+  if (route.name === 'SchoolRecordManagement') {
+    if (userStore.isEventOrganizer) return '校纪录核定'
+    return userStore.isCoach ? '校纪录提报记录' : '校纪录'
+  }
   return String(displayTitle(currentRoute.value.meta, currentRoute.value.name) || '')
 })
 const pageDescription = computed(() => ({
@@ -239,11 +240,9 @@ const pageDescription = computed(() => ({
       : '处理全校公开赛报名审核，跟进学院代表赛审核进度。')
     : userStore.isCoach
       ? (teacherRegistrationView.value === 'college'
-        ? (userStore.isCollegeResponsible
-          ? '审核本院代表赛报名申请，跟进本院参赛名单。'
-          : '查看曾负责处理过的学院报名审核记录。')
+        ? '查看本学院在学院代表赛中的报名记录；现任学院负责人可审核，其他教师只读查看。'
         : teacherRegistrationView.value === 'project'
-          ? '查看负责运动项目的报名情况与参赛名单。'
+          ? '查看本人负责的公开赛项目已通过报名名单。'
           : '浏览各赛事已确认的正式参赛名单。')
       : '浏览各赛事已确认的正式参赛名单。',
   MyRegistrations: '查看我的参赛项目，掌握每一份报名的审核进度。',
@@ -404,29 +403,20 @@ const navItems = computed<NavItem[]>(() => {
         children: [
           { index: 'results:overview', title: '成绩总览', to: { name: 'Results' } },
           { index: 'results:published', title: '全校公示成绩', to: { name: 'StudentResults', query: { tab: 'published' } } },
-          { index: 'results:records-manage', title: '校纪录管理', to: { name: 'SchoolRecordManagement' } }
+          { index: 'results:records-manage', title: '校纪录核定', to: { name: 'SchoolRecordManagement' } }
         ]
       }
     }
 
     if (userStore.isCoach && item.name === 'Registrations') {
       const children: NavChild[] = [
-        { index: 'registrations:public', title: '参赛名单公示', to: { name: 'Registrations', query: { view: 'public' } } }
+        { index: 'registrations:college', title: '本院报名审核', to: { name: 'Registrations', query: { view: 'college' } } }
       ]
-      if (userStore.canAccessCollegeReview) {
-        children.push({
-          index: 'registrations:college',
-          title: userStore.isCollegeResponsible ? '本院报名审核' : '学院审核记录',
-          to: { name: 'Registrations', query: { view: 'college' } }
-        })
-      }
-      if (userStore.canAccessResultManagement) {
+      if (userStore.isSportsTeacher) {
         children.push({ index: 'registrations:project', title: '负责项目报名', to: { name: 'Registrations', query: { view: 'project' } } })
       }
-      if (children.length >= 2) {
-        return { index: 'registrations', title: '报名中心', icon, children }
-      }
-      return { index: children[0].index, title: '报名中心', icon, to: children[0].to }
+      children.push({ index: 'registrations:public', title: '参赛名单公示', to: { name: 'Registrations', query: { view: 'public' } } })
+      return { index: 'registrations', title: '报名中心', icon, children }
     }
 
     if (userStore.isCoach && item.name === 'Results') {

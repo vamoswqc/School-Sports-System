@@ -15,7 +15,7 @@
         <div class="roster-board">
           <div class="roster-toolbar">
             <div class="roster-toolbar-info">
-              <strong>参赛名单</strong>
+              <strong>{{ ownedOnly ? '已通过报名名单' : '参赛名单' }}</strong>
               <span class="roster-count-pill">共 {{ total }} {{ summaryUnit }}</span>
               <span v-if="selectedEventId && currentEventItems.length" class="roster-scope-hint">
                 {{ selectedSummary }}
@@ -187,6 +187,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { get } from '@/utils/request'
+import { useUserStore } from '@/stores/user'
 import EventProjectSplitLayout, { type SplitEventItem, type SplitProjectItem } from '@/components/EventProjectSplitLayout.vue'
 
 interface SportItemEntry {
@@ -197,7 +198,9 @@ interface SportItemEntry {
   currentParticipants?: number
 }
 
+const props = defineProps<{ ownedOnly?: boolean }>()
 const route = useRoute()
+const userStore = useUserStore()
 const events = ref<SplitEventItem[]>([])
 const loadingEvents = ref(false)
 const projectCache = reactive<Record<number, SportItemEntry[]>>({})
@@ -294,11 +297,24 @@ const groupedRows = computed(() => {
   return Array.from(map.values())
 })
 
+// 项目负责人视角：只保留本人当前负责的校园公开赛（OPEN）项目
+const ownedOpenProjectIds = computed(() => {
+  if (!props.ownedOnly) return []
+  const eventIds = new Set(events.value.map(e => e.id))
+  return userStore.assignedProjects.filter(p => eventIds.has(p.eventId)).map(p => p.id)
+})
+
 async function fetchEvents() {
   loadingEvents.value = true
   try {
     const res = await get<{ records: SplitEventItem[] }>('/events', { size: 100 })
-    events.value = (res.data.records || []).filter(e => [2, 3, 4].includes(e.status ?? 0))
+    let records = res.data.records || []
+    if (props.ownedOnly) {
+      const ownedEventIds = new Set(userStore.assignedProjects.map(p => p.eventId))
+      records = records.filter(e => ownedEventIds.has(e.id) && e.participationScope === 'OPEN')
+      records = records.map(e => ({ ...e, sportItemCount: userStore.assignedProjects.filter(p => p.eventId === e.id).length }))
+    }
+    events.value = records.filter(e => [2, 3, 4].includes(e.status ?? 0))
   } catch {
     events.value = []
   } finally {
@@ -311,7 +327,12 @@ async function ensureEventItems(eventId: number) {
   loadingItems.value = true
   try {
     const res = await get<{ records: SportItemEntry[] }>('/sport-items', { eventId, size: 100 })
-    projectCache[eventId] = res.data.records || []
+    let records = res.data.records || []
+    if (props.ownedOnly) {
+      const owned = new Set(userStore.assignedProjects.map(p => p.id))
+      records = records.filter(item => owned.has(item.id))
+    }
+    projectCache[eventId] = records
   } catch {
     projectCache[eventId] = []
   } finally {
@@ -321,6 +342,7 @@ async function ensureEventItems(eventId: number) {
 }
 
 async function handleSelectEvent(eventId: number | null, presetItemId: number | null = null) {
+  if (props.ownedOnly && eventId != null && !events.value.some(e => e.id === eventId)) return
   selectedEventId.value = eventId
   selectedCollege.value = ''
   currentPage.value = 1
@@ -373,7 +395,12 @@ function onKeywordClear() {
 }
 
 async function loadRows() {
-  if (selectedEventId.value && currentEventItems.value.length > 0 && selectedItemIds.value.length === 0) {
+  if (selectedEventId.value && selectedItemIds.value.length === 0) {
+    rows.value = []
+    total.value = 0
+    return
+  }
+  if (props.ownedOnly && !selectedEventId.value && !ownedOpenProjectIds.value.length) {
     rows.value = []
     total.value = 0
     return
@@ -388,7 +415,16 @@ async function loadRows() {
       scope: 'PUBLIC',
       keyword: keyword.value.trim() || undefined
     }
-    if (selectedEventId.value && selectedItemIds.value.length > 0 && !isAllSelected.value) {
+    if (props.ownedOnly) {
+      // 只查本人负责的公开赛项目，不能因为选中‘全部项目’而带出同赛事其他项目
+      if (!selectedEventId.value) {
+        params.sportItemIds = ownedOpenProjectIds.value.join(',')
+      } else if (selectedItemIds.value.length === 1) {
+        params.sportItemId = selectedItemIds.value[0]
+      } else {
+        params.sportItemIds = selectedItemIds.value.join(',')
+      }
+    } else if (selectedEventId.value && selectedItemIds.value.length > 0 && !isAllSelected.value) {
       if (selectedItemIds.value.length === 1) {
         params.sportItemId = selectedItemIds.value[0]
       } else {
@@ -419,13 +455,17 @@ async function initFromRoute() {
   if (!events.value.length) await fetchEvents()
   const qEventId = parseId(route.query.eventId)
   const qItemId = qEventId ? parseId(route.query.sportItemId) : null
-  if (qEventId) {
+  if (qEventId && (!props.ownedOnly || events.value.some(e => e.id === qEventId))) {
     await handleSelectEvent(qEventId, qItemId)
     return
   }
   if (events.value.length && selectedEventId.value === null) {
     await handleSelectEvent(events.value[0].id)
     return
+  }
+  if (!events.value.length) {
+    selectedEventId.value = null
+    selectedItemIds.value = []
   }
   void loadRows()
 }
@@ -438,7 +478,7 @@ watch(() => [route.query.eventId, route.query.sportItemId], () => {
   if (route.name !== 'Registrations') return
   const qEventId = parseId(route.query.eventId)
   const qItemId = qEventId ? parseId(route.query.sportItemId) : null
-  if (qEventId) {
+  if (qEventId && (!props.ownedOnly || events.value.some(e => e.id === qEventId))) {
     void handleSelectEvent(qEventId, qItemId)
   }
 })
