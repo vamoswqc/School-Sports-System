@@ -19,7 +19,7 @@ public interface SportMatchService extends IService<SportMatch> {
      * 分页查询对阵
      */
     IPage<SportMatchVO> pageMatches(Integer current, Integer size, Long eventId,
-                                    Long sportItemId, Long scheduleId, Integer roundNo, Integer status, boolean onlyMine);
+                                    Long sportItemId, Long scheduleId, Integer roundNo, Integer status, List<Long> sportItemIds, boolean onlyMine);
 
     /**
      * 新增对阵（自动判定胜者）

@@ -23,9 +23,10 @@ export const useUserStore = defineStore('user', () => {
   const assignedProjectCount = computed(() => userInfo.value?.assignedProjectCount ?? 0)
   const assignedProjects = computed(() => userInfo.value?.assignedProjects || [])
   const historicalProjects = computed(() => userInfo.value?.historicalProjects || [])
+  // 只有仍被指派为项目负责人的教师（含负责项目已结束、仍在负责名单中的）才有“负责项目成绩”入口；
+  // 仅靠历史录分记录（hasResultManagementAccess）不再显示负责项目成绩入口。
   const canAccessResultManagement = computed(() =>
-    isEventOrganizer.value
-    || (isCoach.value && (isProjectResponsible.value || userInfo.value?.hasResultManagementAccess === true))
+    isEventOrganizer.value || isProjectResponsible.value
   )
   const isStaff = computed(() => isAdmin.value || isCoach.value)
   const managesProject = (id?: number | null) => isCoach.value && !!id && (userInfo.value?.assignedProjectIds || []).includes(id)

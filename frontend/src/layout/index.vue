@@ -77,8 +77,8 @@
                   </button>
                 </template>
                 <div class="assigned-popover">
-                  <div class="assigned-popover-title">我负责的运动项目</div>
-                  <div v-if="!userStore.assignedProjects.length" class="assigned-popover-empty">暂无进行中负责项目</div>
+                  <div class="assigned-popover-title">负责项目</div>
+                  <div v-if="!userStore.assignedProjects.length" class="assigned-popover-empty">暂无负责项目</div>
                   <button v-for="project in userStore.assignedProjects" :key="project.id" type="button"
                     class="assigned-popover-item" @click="goToAssignedProject(project)">
                     <div class="assigned-popover-main">
@@ -230,45 +230,45 @@ const pageTitle = computed(() => {
 })
 const pageDescription = computed(() => ({
   News: userStore.isSystemAdmin
-    ? '发布和维护全平台系统公告，及时同步校园体育运行通知。'
+    ? '发布系统公告与平台通知。'
     : userStore.isEventOrganizer
-      ? '发布赛事动态与比赛通知，让校园体育信息及时传达。'
-      : '了解赛事动态，及时获取校园体育新闻与通知。',
+      ? '发布赛事资讯与比赛通知。'
+      : '查看校园体育资讯与通知。',
   Registrations: userStore.isEventOrganizer
     ? (organizerRegistrationView.value === 'public'
-      ? '浏览各赛事已确认的正式参赛名单。'
-      : '处理全校公开赛报名审核，跟进学院代表赛审核进度。')
+      ? '查看各赛事正式参赛名单。'
+      : '审核校园公开赛报名，查看学院代表赛审核进度。')
     : userStore.isCoach
       ? (teacherRegistrationView.value === 'college'
-        ? '查看本学院在学院代表赛中的报名记录；现任学院负责人可审核，其他教师只读查看。'
+        ? '查看本院在学院代表赛中的报名记录及审核进度。'
         : teacherRegistrationView.value === 'project'
-          ? '查看本人负责的公开赛项目已通过报名名单。'
-          : '浏览各赛事已确认的正式参赛名单。')
-      : '浏览各赛事已确认的正式参赛名单。',
-  MyRegistrations: '查看我的参赛项目，掌握每一份报名的审核进度。',
+          ? '查看负责项目已通过的报名名单。'
+          : '查看各赛事正式参赛名单。')
+      : '查看各赛事正式参赛名单。',
+  MyRegistrations: '查看报名审核进度与参赛信息。',
   Results: userStore.isEventOrganizer
-    ? '跨赛事查看各项目成绩与发布进度，协同项目负责人完成成绩公示。'
+    ? '查看各项目成绩与发布进度。'
     : teacherResultTab.value === 'manage'
       ? (userStore.isProjectResponsible
-        ? '管理当前负责项目的成绩录入与发布，并可回看历史负责项目成绩。'
-        : '回看并导出曾经负责过的运动项目成绩记录。')
+        ? '管理当前负责项目成绩，查看历史负责项目记录。'
+        : '查看历史负责项目成绩。')
       : teacherResultTab.value === 'records'
-        ? '查看全校各项目最新校纪录与历史突破成绩。'
-        : '浏览全校已公示的赛事成绩榜单。',
+        ? '查看校纪录及历史突破成绩。'
+        : '查看全校公示成绩。',
   SchoolRecordManagement: userStore.isEventOrganizer
-    ? '核验项目负责人提报的新校纪录申请，维护全校官方校纪录榜。'
-    : '查看全校校纪录提报与审核状态。',
+    ? '核验校纪录申报，维护校纪录榜。'
+    : '查看校纪录申报与审核进度。',
   StudentResults: userStore.isStudent
     ? (studentResultTab.value === 'mine'
-      ? '查看个人与团队比赛成绩及排名，见证每一次进步。'
+      ? '查看个人与团队成绩及排名。'
       : studentResultTab.value === 'records'
-        ? '查看全校各项目最新校纪录与历史突破成绩。'
-        : '浏览全校已公示的赛事成绩榜单。')
+        ? '查看校纪录及历史突破成绩。'
+        : '查看全校公示成绩。')
     : (route.query.tab === 'records'
-      ? '查看全校各项目最新校纪录与历史突破成绩。'
-      : '浏览全校已公示的赛事成绩榜单。'),
-  Users: '管理平台账号与学院信息，协同开展校园赛事。',
-  Statistics: '从赛事到参与情况，通过数据了解校园体育。',
+      ? '查看校纪录及历史突破成绩。'
+      : '查看全校公示成绩。'),
+  Users: '管理平台账号与学院信息。',
+  Statistics: '查看赛事与参与情况统计。',
   Profile: '管理个人资料与账号信息。'
 } as Record<string, string>)[String(route.name)] || '')
 
@@ -320,13 +320,15 @@ const identityBadges = computed(() => {
   } else if (userStore.isEventOrganizer) {
     badges.push({ text: '赛事组织者', type: 'primary' })
   } else if (userStore.isCoach) {
+    const college = (userStore.userInfo?.college || '').trim()
+    // 教师的基础身份始终显示所属学院/部门；负责人的职责徽标在此基础上叠加
+    badges.push({ text: college ? `${college}教师` : '教师', type: 'info' })
     if (userStore.isCollegeResponsible) {
-      badges.push({ text: userStore.userInfo?.college ? `${userStore.userInfo.college}负责人` : '学院负责人', type: 'success' })
+      badges.push({ text: college ? `${college}负责人` : '学院负责人', type: 'success' })
     }
     if (userStore.isProjectResponsible) {
-      badges.push({ text: `项目负责人 (${userStore.assignedProjectCount})`, type: 'primary', isProjectBadge: true })
+      badges.push({ text: `项目负责人（${userStore.assignedProjectCount}）`, type: 'primary', isProjectBadge: true })
     }
-    if (!badges.length) badges.push({ text: '教师', type: 'info' })
   } else if (userStore.isStudent) {
     badges.push({ text: '学生', type: 'info' })
   }

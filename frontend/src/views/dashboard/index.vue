@@ -33,7 +33,7 @@
             <strong>待排程发布赛事</strong>
             <el-tag size="small" :type="pendingScheduleCount > 0 ? 'warning' : 'info'">{{ pendingScheduleCount }} 场</el-tag>
           </div>
-          <span class="todo-card-desc">报名已截止，需审定名单、排赛程并发布开赛</span>
+          <span class="todo-card-desc">报名已截止，待审定名单、编排赛程并开赛</span>
         </RouterLink>
         <RouterLink class="todo-card" :to="{ name: 'Registrations', query: { status: 'PENDING' } }">
           <div class="todo-card-top">
@@ -42,21 +42,21 @@
               {{ stats?.pendingRegistrations ?? 0 }} 条
             </el-tag>
           </div>
-          <span class="todo-card-desc">集中处理校园公开赛待审报名记录</span>
+          <span class="todo-card-desc">审核校园公开赛报名</span>
         </RouterLink>
         <RouterLink class="todo-card" :to="{ name: 'Schedules' }">
           <div class="todo-card-top">
             <strong>全校赛程总览</strong>
             <el-tag size="small" type="primary">{{ stats?.ongoingEvents ?? 0 }} 场进行中</el-tag>
           </div>
-          <span class="todo-card-desc">按日历查看跨赛事全部场次与场地分布</span>
+          <span class="todo-card-desc">查看全部赛事场次与场地安排</span>
         </RouterLink>
         <RouterLink class="todo-card" :to="{ name: 'SchoolRecordManagement' }">
           <div class="todo-card-top">
             <strong>待核定校纪录</strong>
             <el-tag size="small" :type="pendingRecordCount > 0 ? 'warning' : 'info'">{{ pendingRecordCount }} 条</el-tag>
           </div>
-          <span class="todo-card-desc">核验项目负责人提报的新校纪录申请</span>
+          <span class="todo-card-desc">核验校纪录申报</span>
         </RouterLink>
       </div>
     </section>
@@ -64,19 +64,19 @@
     <section v-if="userStore.isCollegeResponsible" class="analytics-panel assigned-projects-panel"
       aria-labelledby="dashboard-college-review">
       <header class="analytics-panel-header">
-        <h2 id="dashboard-college-review">本院报名审核提醒</h2>
+        <h2 id="dashboard-college-review">本院报名审核</h2>
         <span class="analytics-panel-note">{{ userStore.userInfo?.college || '所属学院' }}</span>
       </header>
       <div class="college-reminder-bar">
         <div class="college-reminder-text">
-          当前待审核本院报名 <strong>{{ stats?.pendingRegistrations ?? 0 }}</strong> 条
+          本院待审核报名 <strong>{{ stats?.pendingRegistrations ?? 0 }}</strong> 条
         </div>
         <div class="assigned-project-actions" style="border-top: 0; padding-top: 0;">
           <RouterLink class="assigned-action-link" :to="{ name: 'Registrations', query: { view: 'college', status: 'PENDING' } }">
-            去审核本院报名
+            审核报名
           </RouterLink>
           <RouterLink class="assigned-action-link is-secondary" :to="{ name: 'Registrations', query: { view: 'college' } }">
-            查看全部本院名单
+            查看本院名单
           </RouterLink>
         </div>
       </div>
@@ -85,7 +85,7 @@
     <section v-if="userStore.isProjectResponsible && userStore.assignedProjects.length" class="analytics-panel assigned-projects-panel"
       aria-labelledby="dashboard-assigned-projects">
       <header class="analytics-panel-header">
-        <h2 id="dashboard-assigned-projects">我负责的运动项目</h2>
+        <h2 id="dashboard-assigned-projects">负责项目</h2>
         <span class="analytics-panel-note">{{ assignedSummaryText }}</span>
       </header>
       <div class="assigned-project-grid">
@@ -106,7 +106,7 @@
           <div class="assigned-project-actions">
             <RouterLink class="assigned-action-link"
               :to="{ name: 'Results', query: { tab: 'manage', eventId: String(project.eventId), sportItemId: String(project.id) } }">
-              录入与发布成绩
+              成绩管理
             </RouterLink>
             <RouterLink v-if="project.participationScope === 'OPEN'" class="assigned-action-link is-secondary"
               :to="{ name: 'Registrations', query: { view: 'project', eventId: String(project.eventId), sportItemId: String(project.id) } }">
@@ -210,7 +210,7 @@ const assignedSummaryText = computed(() => {
   const list = userStore.assignedProjects
   const pendingEntry = list.filter(p => p.eventStatus !== 2 && p.resultCount === 0).length
   const unpublished = list.filter(p => p.resultCount > 0 && p.publishedCount < p.resultCount).length
-  return `共 ${list.length} 项 · 待录入 ${pendingEntry} 项 · 成绩未发布 ${unpublished} 项`
+  return `共 ${list.length} 项 · 待录入 ${pendingEntry} 项 · 待发布 ${unpublished} 项`
 })
 
 const statusColors: Record<number, string> = {
@@ -226,7 +226,7 @@ const metrics = computed(() => {
   const reviewMetric = userStore.isCoach && !userStore.isCollegeResponsible
     ? { label: '负责项目', value: userStore.assignedProjectCount, unit: '项', tone: 'teal' as const, icon: Trophy }
     : {
-        label: userStore.isCollegeResponsible ? '待审核本院报名' : '待审核报名',
+        label: userStore.isCollegeResponsible ? '本院待审核报名' : '待审核报名',
         value: stats.value?.pendingRegistrations, unit: '条', tone: 'amber' as const, icon: Clock
       }
   return [

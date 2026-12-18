@@ -189,7 +189,7 @@
           <span class="ml-10">{{ formData.participationMode === 'TEAM' ? '队' : '人' }}，0 表示不限</span>
         </el-form-item>
         <el-form-item v-if="userStore.isEventOrganizer" label="项目负责人" prop="responsibleCoachId">
-          <el-select v-model="formData.responsibleCoachId" placeholder="仅限体育学院/体育部已启用教师" clearable filterable style="width: 100%">
+          <el-select v-model="formData.responsibleCoachId" placeholder="选择体育学院或体育部教师" clearable filterable style="width: 100%">
             <el-option v-for="coach in coachOptions" :key="coach.id" :value="coach.id"
               :label="`${coach.name}（${coach.username}）${coach.college ? ' · ' + coach.college : ''}`" />
           </el-select>
@@ -217,7 +217,7 @@
           </el-select>
         </el-form-item>
       </el-form>
-      <p class="management-meta">仅限体育学院或体育部教师。被指派的项目负责人负责该项目开赛后的场次控场、临场比分、成绩录入与校纪录提报；清空后即收回权限。</p>
+      <p class="management-meta">可选体育学院或体育部教师。负责人负责开赛后的场次管理、比分与成绩录入及校纪录申报；留空则取消指派。</p>
       <template #footer>
         <el-button @click="assignDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="assignLoading" @click="submitAssignCoach">保存指派</el-button>

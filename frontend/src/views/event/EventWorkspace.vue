@@ -323,21 +323,21 @@ const prepHeadline = computed(() => {
 const prepSubline = computed(() => {
   if (!prep.value) return ''
   if (!prep.value.registrationClosed) {
-    return '如需提前进入排程，可点击右上角「截止报名」锁定名单；也可提前预排赛程草稿'
+    return '可点击右上角「截止报名」提前锁定名单，也可预先编排赛程草稿'
   }
   if (prep.value.pendingRegistrationCount > 0) {
-    return `优先处理 ${prep.value.pendingRegistrationCount} 条待审报名，清零后即可发布赛程`
+    return `请处理 ${prep.value.pendingRegistrationCount} 条待审报名，完成后即可发布赛程`
   }
   if (prep.value.totalScheduleCount === 0) {
-    return '名单已审定，请进入「赛程安排」编排场次并发布'
+    return '名单已审定，请进入「赛程安排」编排并发布赛程'
   }
   if (prep.value.unpairedMatchSlotCount > 0) {
-    return `还有 ${prep.value.unpairedMatchSlotCount} 个对抗场次未排定对阵，完成后即可发布`
+    return `尚有 ${prep.value.unpairedMatchSlotCount} 个对抗场次待排定对阵，完成后即可发布`
   }
   if (prep.value.publishedScheduleCount < prep.value.totalScheduleCount) {
     return `尚有 ${prep.value.totalScheduleCount - prep.value.publishedScheduleCount} 场赛程为草稿，请前往发布`
   }
-  return '所有前置条件均已满足，点击右上角「正式开赛」即可进入比赛阶段'
+  return '赛前准备已完成，可点击右上角「正式开赛」'
 })
 
 watch(() => props.eventId, () => {
@@ -439,7 +439,7 @@ async function cloneEvent() {
 async function removeEvent() {
   const isCancelled = eventData.value.status === 5
   await ElMessageBox.confirm(
-    isCancelled ? '确定要删除这条已取消的赛事记录吗？删除后将不再在列表中显示。' : '确定要删除该草稿赛事吗？',
+    isCancelled ? '确定要删除这条已取消的赛事记录吗？删除后将不再在列表中显示。' : '确定要删除该草稿赛事吗？关联的运动项目、公告、报名等数据也会一并删除，删除后不可恢复。',
     '删除确认',
     { type: 'warning' }
   )

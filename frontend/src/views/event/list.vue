@@ -388,7 +388,7 @@ const canFilterOnlyMine = computed(() =>
   userStore.isCoach && (userStore.isCollegeResponsible || userStore.isProjectResponsible)
 )
 const onlyMineLabel = computed(() => {
-  if (userStore.isCollegeResponsible && userStore.isProjectResponsible) return '仅看与我相关'
+  if (userStore.isCollegeResponsible && userStore.isProjectResponsible) return '仅看相关赛事'
   if (userStore.isCollegeResponsible) return '仅看本院代表赛'
   return '仅看我负责的赛事'
 })
@@ -397,15 +397,15 @@ const teacherHeadingNote = computed(() => {
   if (!userStore.isCoach) return ''
   const college = userStore.userInfo?.college || '本院'
   if (userStore.isCollegeResponsible && userStore.isProjectResponsible) {
-    return `${college} · 负责学院代表赛本院报名审核与所指派项目成绩管理`
+    return `${college} · 学院代表赛报名审核 · ${userStore.assignedProjectCount} 个负责项目`
   }
   if (userStore.isCollegeResponsible) {
-    return `${college} · 负责学院代表赛本院报名审核`
+    return `${college} · 学院代表赛报名审核`
   }
   if (userStore.isProjectResponsible) {
-    return `已指派 ${userStore.assignedProjectCount} 个负责项目，可查看全校已发布赛事并管理所负责项目成绩`
+    return `${college} · ${userStore.assignedProjectCount} 个负责项目`
   }
-  return '浏览全校已发布赛事与赛程安排'
+  return `${college} · 查看已发布赛事与赛程`
 })
 
 function toggleRowSelection(row: EventListEntry, checked: boolean) {
@@ -744,7 +744,10 @@ async function handleCancel(row: any) {
 }
 
 async function handleDelete(row: any) {
-  await ElMessageBox.confirm('确定要删除该赛事吗？', '提示', { type: 'warning' })
+  const message = row.status === 1
+    ? '确定要删除该草稿赛事吗？关联的运动项目、公告、报名等数据也会一并删除，删除后不可恢复。'
+    : '确定要删除该赛事吗？'
+  await ElMessageBox.confirm(message, '提示', { type: 'warning' })
   await del(`/events/${row.id}`)
   ElMessage.success('删除成功')
   loadData()

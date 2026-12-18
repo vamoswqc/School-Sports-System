@@ -65,7 +65,85 @@ public class SchoolRecordService {
 
     private record RecordGroup(String kind, int genderLimit, boolean demo) {}
 
+
+    private record AutoCandidate(long resultId, String kind, int genderLimit, boolean demo,
+                                 BigDecimal score, LocalDate achievedOn, Long submittedBy) {}
+
+    private boolean betterScore(String kind, BigDecimal a, BigDecimal b) {
+        if (a == null) return false;
+        if (b == null) return true;
+        boolean high = "LONG_JUMP".equals(kind) || "SHOT_PUT".equals(kind);
+        return high ? a.compareTo(b) > 0 : a.compareTo(b) < 0;
+    }
+
+    /**
+     * 校纪录不再依赖人工提报：已结束赛事中已发布的有效成绩自动与现有校纪录比较，
+     * 更优的最佳成绩直接生成已核定校纪录。
+     */
+    @Transactional
+    public int autoEvaluateEndedEvents() {
+        List<RecordRow> approved = jdbc.query(RECORD_ROWS + " WHERE sc.status = 'APPROVED' AND " + ELIGIBLE, ROW_MAPPER);
+        Map<RecordGroup, BigDecimal> approvedBest = new HashMap<>();
+        for (RecordRow row : approved) {
+            RecordGroup group = new RecordGroup(row.recordKind(), row.genderLimit(), row.demo());
+            BigDecimal current = approvedBest.get(group);
+            if (current == null || betterScore(row.recordKind(), row.score(), current)) approvedBest.put(group, row.score());
+        }
+        List<Event> events = jdbc.query("SELECT id, event_name AS name, status, start_date, end_date FROM event WHERE is_deleted=0 AND status=4", (rs, n) -> {
+            Event e = new Event();
+            e.setId(rs.getLong("id"));
+            e.setName(rs.getString("name"));
+            e.setStatus(rs.getInt("status"));
+            e.setStartDate(rs.getObject("start_date", LocalDate.class));
+            e.setEndDate(rs.getObject("end_date", LocalDate.class));
+            return e;
+        });
+        Map<RecordGroup, AutoCandidate> bestCandidate = new HashMap<>();
+        for (Event event : events) {
+            if (event.getEndDate() == null) continue;
+            List<Long> resultIds = jdbc.queryForList(
+                    "SELECT id FROM result WHERE event_id=? AND is_deleted=0 AND published=1 AND result_status='NORMAL' AND score>0",
+                    Long.class, event.getId());
+            for (Long resultId : resultIds) {
+                CompetitionResult result = resultMapper.selectById(resultId);
+                if (result == null) continue;
+                SportItem item = sportItems.getById(result.getSportItemId());
+                if (item == null) continue;
+                String kind;
+                try {
+                    kind = eligibleKind(event, result, event.getEndDate());
+                } catch (BusinessException ignored) {
+                    continue;
+                }
+                int gender = item.getGenderLimit() == null ? 0 : item.getGenderLimit();
+                boolean demo = event.getName().startsWith("【模拟】");
+                RecordGroup group = new RecordGroup(kind, gender, demo);
+                AutoCandidate candidate = new AutoCandidate(resultId, kind, gender, demo, result.getScore(),
+                        event.getEndDate(), result.getRecorderId());
+                AutoCandidate current = bestCandidate.get(group);
+                if (current == null || betterScore(kind, candidate.score(), current.score())) bestCandidate.put(group, candidate);
+            }
+        }
+        int inserted = 0;
+        for (Map.Entry<RecordGroup, AutoCandidate> entry : bestCandidate.entrySet()) {
+            RecordGroup group = entry.getKey();
+            AutoCandidate candidate = entry.getValue();
+            BigDecimal current = approvedBest.get(group);
+            if (current != null && !betterScore(group.kind(), candidate.score(), current)) continue;
+            Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM school_record WHERE result_id=?", Integer.class, candidate.resultId());
+            if (exists != null && exists > 0) continue;
+            long submittedBy = candidate.submittedBy() == null ? 1L : candidate.submittedBy();
+            jdbc.update("""
+                    INSERT INTO school_record (result_id, record_kind, achieved_on, is_demo, status, submitted_by)
+                    VALUES (?, ?, ?, ?, 'APPROVED', ?)
+                    """, candidate.resultId(), candidate.kind(), candidate.achievedOn(), candidate.demo() ? 1 : 0, submittedBy);
+            inserted++;
+        }
+        return inserted;
+    }
+
     public List<RecordRow> publishedRecords() {
+        autoEvaluateEndedEvents();
         List<RecordRow> rows = jdbc.query(RECORD_ROWS + " WHERE sc.status = 'APPROVED' AND " + ELIGIBLE + """
                 ORDER BY sc.is_demo, sc.record_kind, i.gender_limit,
                     CASE WHEN sc.record_kind IN ('LONG_JUMP', 'SHOT_PUT') THEN -r.score ELSE r.score END,
@@ -78,6 +156,7 @@ public class SchoolRecordService {
     }
 
     public List<RecordRow> managementRecords() {
+        autoEvaluateEndedEvents();
         String order = """
                 ORDER BY CASE sc.status WHEN 'NEEDS_REVIEW' THEN 0 WHEN 'PENDING' THEN 1 ELSE 2 END,
                     sc.update_time DESC, sc.result_id DESC

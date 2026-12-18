@@ -426,8 +426,9 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     private void lockScoreEvent(Long eventId) {
         Event event = eventAccess.lock(eventId);
         eventAccess.requireVisible(event);
-        if (event.getStatus() != EventAccess.ONGOING) {
-            throw new BusinessException("仅进行中的赛事允许录入、调整或撤回成绩");
+        // 赛事结束后，仍由本人负责且成绩尚未发布的项目，允许项目负责人继续补录并发布；已发布后只读
+        if (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED) {
+            throw new BusinessException("仅进行中或已结束但尚未归档的赛事允许录入、调整或发布成绩");
         }
     }
 

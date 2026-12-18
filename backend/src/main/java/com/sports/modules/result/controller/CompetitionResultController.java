@@ -1,6 +1,9 @@
 package com.sports.modules.result.controller;
 
 import com.alibaba.excel.EasyExcel;
+import com.alibaba.excel.ExcelWriter;
+import com.alibaba.excel.write.metadata.WriteSheet;
+import com.alibaba.excel.write.style.column.LongestMatchColumnWidthStyleStrategy;
 import com.sports.common.result.PageResult;
 import com.sports.common.result.Result;
 import com.sports.modules.result.dto.ResultExportRow;
@@ -22,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -222,8 +226,40 @@ public class CompetitionResultController {
         response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + fileName);
         EasyExcel.write(response.getOutputStream())
                 .head(tpl.head())
+                .registerWriteHandler(new LongestMatchColumnWidthStyleStrategy())
                 .sheet(tpl.sheetName())
                 .doWrite(tpl.rows());
+    }
+
+    @Operation(summary = "批量下载成绩导入模板（每个项目一个 Sheet）")
+    @GetMapping("/templates")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    public void downloadTemplates(@RequestParam Long eventId, @RequestParam List<Long> sportItemIds,
+                                  HttpServletResponse response) throws IOException {
+        List<CompetitionResultService.ImportTemplate> templates = new ArrayList<>();
+        for (Long sportItemId : sportItemIds) {
+            templates.add(competitionResultService.buildImportTemplate(eventId, sportItemId));
+        }
+        if (templates.isEmpty()) {
+            throw new IllegalArgumentException("请选择要导出成绩文件的项目");
+        }
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setCharacterEncoding("utf-8");
+        String fileName = URLEncoder.encode("已选项目-成绩导入模板.xlsx", StandardCharsets.UTF_8).replaceAll("\\+", "%20");
+        response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + fileName);
+        ExcelWriter writer = EasyExcel.write(response.getOutputStream()).build();
+        try {
+            for (int i = 0; i < templates.size(); i++) {
+                CompetitionResultService.ImportTemplate tpl = templates.get(i);
+                String base = tpl.fileName().replace(".xlsx", "").replaceAll("[\\\\/:*?\\[\\]]", "_");
+                String sheetName = (base.length() > 31 ? base.substring(0, 31) : base);
+                WriteSheet sheet = EasyExcel.writerSheet(i, sheetName).head(tpl.head())
+                        .registerWriteHandler(new LongestMatchColumnWidthStyleStrategy()).build();
+                writer.write(tpl.rows(), sheet);
+            }
+        } finally {
+            writer.finish();
+        }
     }
 
     @Operation(summary = "导入成绩Excel")

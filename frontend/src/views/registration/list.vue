@@ -1,6 +1,6 @@
 <template>
   <PublicRosterView v-if="isPublicView" key="public-roster" />
-  <PublicRosterView v-else-if="isProjectView" key="project-roster" owned-only />
+  <ProjectRegistrationView v-else-if="isProjectView" key="project-roster" />
   <div v-else :class="isEmbedded ? 'management-page embedded-pane' : 'page-container management-page'">
     <component
       :is="isEmbedded ? 'div' : EventProjectSplitLayout"
@@ -21,7 +21,7 @@
       <div class="reg-top-bar">
         <div class="reg-search-wrap">
           <el-input v-model="keyword" class="reg-search-input" clearable
-            placeholder="输入姓名、学号、队名、学院或项目名，即时搜索全库..."
+            placeholder="搜索姓名、学号、队名、学院或项目"
             @input="onKeywordInput" @clear="onKeywordClear" />
           <el-button v-if="hasActiveFilters" text type="primary" @click="resetQuery">清空筛选</el-button>
         </div>
@@ -70,7 +70,7 @@
         <span class="management-meta">共 {{ total }} 条</span>
       </div>
       <el-alert v-if="isCollegeView && !userStore.isCollegeResponsible" class="mb-10" type="info" :closable="false" show-icon
-        title="当前为只读查看：本院报名由现任学院负责人审核。" />
+        title="仅展示本院报名记录。" />
       <div v-if="projectSummary" class="mb-10">
         <strong v-if="isPublicView">已确认参赛 {{ projectSummary.approved }}{{ summaryUnit }}</strong>
         <strong v-else>待审核 {{ projectSummary.pending }}{{ summaryUnit }}，已通过 {{ projectSummary.approved }}{{ summaryUnit }}</strong>
@@ -299,14 +299,14 @@
           <h4>报名进度时间线</h4>
           <el-timeline>
             <el-timeline-item type="primary" :timestamp="currentRow.createTime || '—'">
-              提交报名申请（{{ currentRow.sportItemName }}）
+              提交报名（{{ currentRow.sportItemName }}）
             </el-timeline-item>
             <el-timeline-item v-if="currentRow.status === 'PENDING'" type="warning" timestamp="待审核">
-              {{ currentRow.participationScope === 'COLLEGE' ? '等待所属学院负责人审核' : '等待赛事组织者审核' }}
+              {{ currentRow.participationScope === 'COLLEGE' ? '待学院负责人审核' : '待赛事组织者审核' }}
             </el-timeline-item>
             <el-timeline-item v-else-if="currentRow.status === 'APPROVED'" type="success"
               :timestamp="isPublicView ? '审核已通过' : (currentRow.auditTime || '已通过')">
-              已确认获得正式参赛资格
+              已通过审核，获得参赛资格
               <template v-if="!isPublicView && currentRow.reviewerName">（审核人：{{ currentRow.reviewerName }}）</template>
             </el-timeline-item>
             <el-timeline-item v-else-if="currentRow.status === 'REJECTED'" type="danger"
@@ -316,7 +316,7 @@
               <div v-if="!isPublicView && currentRow.auditRemark" class="reg-timeline-note">原因：{{ currentRow.auditRemark }}</div>
             </el-timeline-item>
             <el-timeline-item v-else type="info" timestamp="已取消">
-              报名申请已取消
+              报名已取消
             </el-timeline-item>
           </el-timeline>
         </div>
@@ -351,6 +351,7 @@ import type { ProjectRegistrationSummary } from '@/types/registration'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import service, { get, post } from '@/utils/request'
 import PublicRosterView from './PublicRosterView.vue'
+import ProjectRegistrationView from './ProjectRegistrationView.vue'
 import EventProjectSplitLayout, { type SplitEventItem, type SplitProjectItem } from '@/components/EventProjectSplitLayout.vue'
 
 const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; active?: boolean }>()

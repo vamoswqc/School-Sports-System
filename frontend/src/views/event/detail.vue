@@ -497,7 +497,7 @@ function showProject(item: SportItem) {
 function showProjectById(id: number) {
   const item = sportItems.value.find(project => project.id === id)
   if (item) showProject(item)
-  else ElMessage.warning('本场赛事中没有可查看的该项目')
+else ElMessage.warning('本场赛事暂无该项目')
 }
 
 function participationDescription(item: SportItem) {

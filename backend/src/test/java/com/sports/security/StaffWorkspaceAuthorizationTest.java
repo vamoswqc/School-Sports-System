@@ -84,8 +84,8 @@ class StaffWorkspaceAuthorizationTest {
     @ParameterizedTest @ValueSource(strings = {"ADMIN", "EVENT_ADMIN", "TEACHER"})
     void staffCanReadMatchesWorkspace(String role) {
         login(role);
-        context.getBean(SportMatchController.class).pageMatches(1, 10, null, null, null, null, null, false);
-        verify(matches).pageMatches(1, 10, null, null, null, null, null, false);
+        context.getBean(SportMatchController.class).pageMatches(1, 10, null, null, null, null, null, null, false);
+        verify(matches).pageMatches(1, 10, null, null, null, null, null, null, false);
     }
     @ParameterizedTest @ValueSource(strings = {"ADMIN", "TEACHER", "STUDENT"})
     void onlyEventOrganizerMayReachMatchImporterAndAutoSchedule(String role) {
@@ -162,6 +162,6 @@ class StaffWorkspaceAuthorizationTest {
         login("STUDENT");
         assertThrows(AccessDeniedException.class, () -> context.getBean(UserController.class).pageUsers(new UserQueryDTO()));
         assertThrows(AccessDeniedException.class, () -> context.getBean(SportMatchController.class)
-                .pageMatches(1, 10, null, null, null, null, null, false));
+                .pageMatches(1, 10, null, null, null, null, null, null, false));
     }
 }

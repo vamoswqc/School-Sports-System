@@ -58,7 +58,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
 
     @Override
     public IPage<SportMatchVO> pageMatches(Integer current, Integer size, Long eventId,
-                                           Long sportItemId, Long scheduleId, Integer roundNo, Integer status, boolean onlyMine) {
+                                           Long sportItemId, Long scheduleId, Integer roundNo, Integer status, List<Long> sportItemIds, boolean onlyMine) {
         Page<SportMatch> page = new Page<>(current, size);
         LambdaQueryWrapper<SportMatch> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(eventId != null, SportMatch::getEventId, eventId)
@@ -68,6 +68,12 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
                 .eq(status != null, SportMatch::getStatus, status)
                 .orderByAsc(SportMatch::getMatchTime)
                 .orderByAsc(SportMatch::getId);
+        if (sportItemIds != null) {
+            // 成绩页按“当前负责 / 历史负责”传入本次可查看的项目范围；空集合表示无项目可查
+            List<Long> scopedIds = sportItemIds.stream().filter(id -> id != null && id > 0).distinct().toList();
+            if (scopedIds.isEmpty()) wrapper.eq(SportMatch::getId, -1L);
+            else wrapper.in(SportMatch::getSportItemId, scopedIds);
+        }
         if (onlyMine && SecurityUtils.isTeacher()) {
             List<Long> owned = projectCoaches.assignedProjectIds(SecurityUtils.getUserId());
             if (owned.isEmpty()) {

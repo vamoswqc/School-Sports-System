@@ -1,9 +1,9 @@
 <template>
   <div :class="isCompactHost ? 'management-page embedded-pane' : 'page-container management-page'">
-    <div v-if="!isEmbedded && userStore.isProjectResponsible" class="result-role-tabs-wrap">
-      <el-tabs v-model="activeTab" class="result-role-tabs" @tab-change="onTabChange">
-        <el-tab-pane label="项目总成绩" name="scores" />
-        <el-tab-pane label="对抗场次比分" name="matches" />
+    <div v-if="!isEmbedded && userStore.isCoach" class="result-role-tabs-wrap">
+      <el-tabs v-model="scoreScope" class="result-role-tabs" @tab-change="onScoreScopeChange">
+        <el-tab-pane :label="`当前负责项目（${scoreScopeCounts.current}）`" name="current" />
+        <el-tab-pane :label="`历史负责项目（${scoreScopeCounts.history}）`" name="history" />
       </el-tabs>
     </div>
 
@@ -51,23 +51,28 @@
 
             <div class="mb-10 score-action-bar score-action-bar-split">
               <div class="score-action-left">
-                <el-button v-if="userStore.isProjectResponsible" type="primary" size="small" :disabled="!managedProjects.length" @click="handleAdd">
-                  <el-icon><Plus /></el-icon>录入成绩
-                </el-button>
-                <el-button type="success" size="small" plain @click="handleExport">
-                  <el-icon><Download /></el-icon>导出成绩
-                </el-button>
-                <el-button v-if="userStore.isProjectResponsible" type="warning" size="small" plain :disabled="!managedProjects.length" @click="handleImport">
+                <el-button type="primary" size="small" plain
+                  :disabled="!queryParams.eventId || !exportScoreProjects.length"
+                  @click="exportScoreTemplate"><el-icon><Download /></el-icon>导出成绩文件</el-button>
+                <el-button v-if="canEditProjectScores" type="warning" size="small" plain :disabled="!managedProjects.length || isProjectFullyPublished(queryParams.sportItemId || 0)" @click="handleImport">
                   <el-icon><Upload /></el-icon>导入成绩
                 </el-button>
-                <el-button v-if="canSyncSelectedProject" type="primary" size="small" plain :loading="syncingMatches" @click="syncFromMatches()">
-                  从对抗比分汇总成绩
-                </el-button>
-                <el-button v-if="userStore.isProjectResponsible" type="primary" size="small" :disabled="!canPublishSelectedProject"
+                <el-button v-if="canEditProjectScores" type="primary" size="small" :disabled="!canPublishSelectedProject"
                   @click="openPublication">发布成绩</el-button>
-                <el-button size="small" @click="router.push({ name: 'SchoolRecordManagement' })">{{ userStore.isEventOrganizer ? '校纪录核定' : '校纪录提报' }}</el-button>
+                <el-dropdown trigger="click" @command="handleScoreMoreCommand">
+                  <el-button size="small">更多操作</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item v-if="canEditProjectScores" :disabled="!managedProjects.length || isProjectFullyPublished(queryParams.sportItemId || 0)" command="add">手工补录成绩</el-dropdown-item>
+                      <el-dropdown-item command="export">导出已录成绩明细</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
             </div>
+
+            <el-alert v-if="showRegistrationHint" type="info" :closable="false" show-icon class="mb-10"
+              title="该赛事正在报名中，尚未开赛：可先导出成绩文件，开赛后才能导入、补录和发布成绩。" />
 
             <!-- 榜单卡片视图（多项目自动分组，单项目直接平铺） -->
             <div v-if="scoreViewMode === 'cards'" v-loading="loading" class="score-card-stage">
@@ -126,14 +131,14 @@
                           <span v-if="row.points != null && row.points > 0">积分 {{ row.points }}</span>
                           <span v-if="row.scoreText && row.score != null">{{ row.scoreText }}</span>
                         </div>
-                        <footer v-if="canEditScoreRow(row) || canWithdrawRow(row)" class="score-card-foot">
+                        <footer v-if="canEditScoreRow(row) || canWithdrawRow(row) || canSubmitRecord(row)" class="score-card-foot">
                           <template v-if="canEditScoreRow(row)">
                             <el-button type="primary" link size="small" @click="handleEdit(row)">编辑成绩</el-button>
                             <el-button v-if="!row.published" type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
-                            <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
                           </template>
-                          <el-button v-else-if="canWithdrawRow(row)" type="warning" link size="small"
+                          <el-button v-if="canWithdrawRow(row)" type="warning" link size="small"
                             @click="withdrawPublication(row)">撤回发布</el-button>
+                          <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
                         </footer>
                       </article>
                     </div>
@@ -182,14 +187,14 @@
                       <span v-if="row.points != null && row.points > 0">积分 {{ row.points }}</span>
                       <span v-if="row.scoreText && row.score != null">{{ row.scoreText }}</span>
                     </div>
-                    <footer v-if="canEditScoreRow(row) || canWithdrawRow(row)" class="score-card-foot">
+                    <footer v-if="canEditScoreRow(row) || canWithdrawRow(row) || canSubmitRecord(row)" class="score-card-foot">
                       <template v-if="canEditScoreRow(row)">
                         <el-button type="primary" link size="small" @click="handleEdit(row)">编辑成绩</el-button>
                         <el-button v-if="!row.published" type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
-                        <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
                       </template>
-                      <el-button v-else-if="canWithdrawRow(row)" type="warning" link size="small"
+                      <el-button v-if="canWithdrawRow(row)" type="warning" link size="small"
                         @click="withdrawPublication(row)">撤回发布</el-button>
+                      <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
                     </footer>
                   </article>
                 </div>
@@ -237,10 +242,10 @@
                   <template v-if="canEditScoreRow(row)">
                     <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
                     <el-button v-if="!row.published" type="danger" link @click="handleDelete(row)">删除</el-button>
-                    <el-button v-if="canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
                   </template>
-                  <el-button v-else-if="canWithdrawRow(row)" type="warning" link
+                  <el-button v-if="canWithdrawRow(row)" type="warning" link
                     @click="withdrawPublication(row)">撤回发布</el-button>
+                  <el-button v-if="canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -257,6 +262,70 @@
               @current-change="loadData"
             />
           </div>
+
+          <!-- 同一工作区内的场次比分：仅当前勾选的对抗项目显示，不再做顶层 Tab -->
+          <section v-if="selectedMatchProjectIds.length" class="score-inline-match-section">
+            <div class="score-board-toolbar">
+              <div class="score-toolbar-left">
+                <strong>场次比分</strong>
+                <span class="score-count-pill">共 {{ matchTotal }} 场</span>
+                <span class="score-scope-hint">同一项目下的每一场对阵；录完后可汇总生成最终成绩</span>
+              </div>
+              <el-button v-if="canSyncSelectedProject" type="primary" size="small" plain
+                :loading="syncingMatches" @click="syncFromMatches()">汇总生成最终成绩</el-button>
+            </div>
+            <div v-loading="matchLoading">
+              <div v-if="matchRows.length" class="vs-match-grid">
+              <article v-for="row in matchRows" :key="row.id" class="vs-match-card">
+                <header class="vs-match-head">
+                  <div>
+                    <strong>{{ row.sportItemName }}</strong>
+                    <span class="management-meta">{{ [row.roundName, row.groupNo].filter(Boolean).join(' · ') }}</span>
+                  </div>
+                  <el-tag size="small" :type="row.status === 3 ? 'success' : row.status === 2 ? 'primary' : 'info'" round>
+                    {{ row.statusName }}
+                  </el-tag>
+                </header>
+                <div class="vs-board">
+                  <div class="vs-side" :class="{ 'is-winner': row.winnerId && row.winnerId === row.player1Id }">
+                    <span class="vs-name">{{ row.player1Name || '待定' }}</span>
+                    <el-tag v-if="row.winnerId && row.winnerId === row.player1Id" size="small" type="success" effect="plain">胜</el-tag>
+                  </div>
+                  <div class="vs-score-box">
+                    <strong>{{ row.score1 ?? '-' }} : {{ row.score2 ?? '-' }}</strong>
+                  </div>
+                  <div class="vs-side is-right" :class="{ 'is-winner': row.winnerId && row.winnerId === row.player2Id }">
+                    <el-tag v-if="row.winnerId && row.winnerId === row.player2Id" size="small" type="success" effect="plain">胜</el-tag>
+                    <span class="vs-name">{{ row.player2Name || '待定' }}</span>
+                  </div>
+                </div>
+                <div class="vs-meta">
+                  <span v-if="row.matchTime">{{ row.matchTime }}</span>
+                  <span>{{ row.location || '场地待定' }}</span>
+                  <span v-if="row.winnerName">胜者：{{ row.winnerName }}</span>
+                </div>
+                <footer class="vs-footer">
+                  <el-button v-if="canScoreMatch(row)" type="primary" link @click="openMatchScoreDialog(row)">
+                    {{ row.score1 != null && row.score2 != null ? '修改比分' : '录入比分' }}
+                  </el-button>
+                  <span v-else class="management-meta">{{ row.eventStatus === 2 ? '待赛事开赛' : row.eventStatus === 4 ? '赛事已结束' : row.matchesPublished === false ? '待发布对阵' : isProjectFullyPublished(row.sportItemId) ? '成绩已发布 · 撤回后可修改' : '暂不可修改' }}</span>
+                </footer>
+              </article>
+              </div>
+              <el-empty v-else-if="!matchLoading" :image-size="70" description="所选项目暂无对阵场次" />
+            </div>
+            <el-pagination
+              v-if="matchTotal > matchQuery.size"
+              class="mt-20"
+              v-model:current-page="matchQuery.current"
+              v-model:page-size="matchQuery.size"
+              :page-sizes="[10, 20, 50, 100]"
+              :total="matchTotal"
+              layout="total, sizes, prev, pager, next"
+              @size-change="loadMatchScores"
+              @current-change="loadMatchScores"
+            />
+          </section>
         </template>
       </EventProjectSplitLayout>
     </template>
@@ -338,21 +407,20 @@
       <!-- 操作按钮 -->
       <div class="mb-10 score-action-bar">
         <div class="score-action-left">
-          <el-button v-if="userStore.isProjectResponsible" type="primary" :disabled="!managedProjects.length" @click="handleAdd">
+          <el-button v-if="canEditProjectScores" type="primary" :disabled="!managedProjects.length" @click="handleAdd">
             <el-icon><Plus /></el-icon>录入成绩
           </el-button>
           <el-button type="success" @click="handleExport">
             <el-icon><Download /></el-icon>导出成绩
           </el-button>
-          <el-button v-if="userStore.isProjectResponsible" type="warning" :disabled="!managedProjects.length" @click="handleImport">
+          <el-button v-if="canEditProjectScores" type="warning" :disabled="!managedProjects.length" @click="handleImport">
             <el-icon><Upload /></el-icon>导入成绩
           </el-button>
           <el-button v-if="canSyncSelectedProject" type="primary" plain :loading="syncingMatches" @click="syncFromMatches()">
             从对抗比分汇总成绩
           </el-button>
-          <el-button v-if="userStore.isProjectResponsible" type="primary" :disabled="!canPublishSelectedProject"
+          <el-button v-if="canEditProjectScores" type="primary" :disabled="!canPublishSelectedProject"
             @click="openPublication">发布成绩</el-button>
-          <el-button @click="router.push({ name: 'SchoolRecordManagement' })">{{ userStore.isEventOrganizer ? '校纪录核定' : '校纪录提报' }}</el-button>
         </div>
         <el-radio-group v-model="scoreViewMode" size="small" aria-label="成绩展示视图">
           <el-radio-button value="cards">榜单卡片</el-radio-button>
@@ -407,14 +475,14 @@
               <span v-if="row.scoreText && row.score != null">{{ row.scoreText }}</span>
             </div>
 
-            <footer v-if="canEditScoreRow(row) || canWithdrawRow(row)" class="score-card-foot">
+            <footer v-if="canEditScoreRow(row) || canWithdrawRow(row) || canSubmitRecord(row)" class="score-card-foot">
               <template v-if="canEditScoreRow(row)">
                 <el-button type="primary" link size="small" @click="handleEdit(row)">编辑成绩</el-button>
                 <el-button v-if="!row.published" type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
-                <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
               </template>
-              <el-button v-else-if="canWithdrawRow(row)" type="warning" link size="small"
+              <el-button v-if="canWithdrawRow(row)" type="warning" link size="small"
                 @click="withdrawPublication(row)">撤回发布</el-button>
+              <el-button v-if="canSubmitRecord(row)" type="warning" link size="small" @click="submitRecord(row)">提报校纪录</el-button>
             </footer>
           </article>
         </div>
@@ -472,10 +540,10 @@
             <template v-if="canEditScoreRow(row)">
               <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
               <el-button v-if="!row.published" type="danger" link @click="handleDelete(row)">删除</el-button>
-              <el-button v-if="canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
             </template>
-            <el-button v-else-if="canWithdrawRow(row)" type="warning" link
+            <el-button v-if="canWithdrawRow(row)" type="warning" link
               @click="withdrawPublication(row)">撤回发布</el-button>
+            <el-button v-if="canSubmitRecord(row)" type="primary" link @click="submitRecord(row)">提报校纪录</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -496,13 +564,13 @@
       <template v-else-if="activeTab === 'matches'">
         <el-form :inline="true" class="search-form" @submit.prevent="searchMatchScores">
           <el-form-item label="赛事">
-            <el-select v-model="matchQuery.eventId" class="result-event-filter" placeholder="全部负责赛事"
+            <el-select v-model="matchQuery.eventId" class="result-event-filter" placeholder="全部赛事"
               clearable filterable @change="onMatchEventChange">
-              <el-option v-for="item in managedEventOptions" :key="item.id" :label="item.name" :value="item.id" />
+              <el-option v-for="item in matchEventOptions" :key="item.id" :label="item.name" :value="item.id" />
             </el-select>
           </el-form-item>
-          <el-form-item label="我负责的对抗项目">
-            <el-select v-model="matchQuery.sportItemId" class="result-item-filter" placeholder="全部负责项目"
+          <el-form-item label="对抗项目">
+            <el-select v-model="matchQuery.sportItemId" class="result-item-filter" placeholder="全部项目"
               clearable filterable>
               <el-option v-for="item in matchItemOptions" :key="item.id" :label="item.name" :value="item.id" />
             </el-select>
@@ -519,7 +587,7 @@
             <el-button @click="resetMatchScores">重置</el-button>
           </el-form-item>
         </el-form>
-        <div class="mb-10">
+        <div v-if="canEditProjectScores" class="mb-10">
           <el-button type="primary" plain :disabled="!matchQuery.eventId || !matchQuery.sportItemId"
             :loading="syncingMatches" @click="syncFromMatches(matchQuery.eventId, matchQuery.sportItemId)">
             汇总生成本项目总成绩
@@ -559,11 +627,11 @@
                 <el-button v-if="canScoreMatch(row)" type="primary" link @click="openMatchScoreDialog(row)">
                   {{ row.score1 != null && row.score2 != null ? '修改比分' : '录入比分' }}
                 </el-button>
-                <span v-else class="management-meta">{{ row.eventStatus === 2 ? '待赛事开赛' : '待发布对阵' }}</span>
+                <span v-else class="management-meta">{{ row.eventStatus === 2 ? '待赛事开赛' : row.eventStatus === 4 ? '赛事已结束' : row.matchesPublished === false ? '待发布对阵' : isProjectFullyPublished(row.sportItemId) ? '成绩已发布 · 撤回后可修改' : '暂不可修改' }}</span>
               </footer>
             </article>
           </div>
-          <el-empty v-else-if="!matchLoading" :image-size="70" description="暂无负责项目的对阵场次" />
+          <el-empty v-else-if="!matchLoading" :image-size="70" description="暂无对阵场次" />
         </div>
         <el-pagination
           class="mt-20"
@@ -753,7 +821,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, FormInstance, FormRules, UploadInstance } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { get, post, put, del } from '@/utils/request'
@@ -773,11 +841,15 @@ function isRowEventOngoing(row: any) {
 }
 
 function canEditScoreRow(row: any) {
-  return userStore.managesProject(row.sportItemId) && isRowEventOngoing(row)
+  if (!userStore.managesProject(row.sportItemId)) return false
+  const status = row?.eventStatus ?? props.eventStatus
+  // 已发布的结果必须先撤回才能修改；进行中或已结束未发布时负责人都可编辑
+  return (status === 3 || status === 4) && row.published === false
 }
 
 function canWithdrawRow(row: any) {
-  return userStore.isEventOrganizer && row.published && isRowEventOngoing(row)
+  return row.published && isRowEventOngoing(row)
+    && (userStore.isEventOrganizer || userStore.managesProject(row.sportItemId))
 }
 
 const showScoreActionColumn = computed(() => {
@@ -787,7 +859,6 @@ const showScoreActionColumn = computed(() => {
 
 const userStore = useUserStore()
 const route = useRoute()
-const router = useRouter()
 const activeTab = ref<'scores' | 'matches'>('scores')
 const scoreViewMode = ref<'cards' | 'table'>('cards')
 const syncingMatches = ref(false)
@@ -818,6 +889,72 @@ const selectedProjectIds = ref<number[]>([])
 const keyword = ref('')
 let keywordTimer: number | undefined
 const loadingProjects = ref(false)
+
+// 成绩页顶层按职责范围拆分：当前负责 = 本人现负责且赛事未结束；其余（已结束的负责项目 + 历史经手项目）= 历史负责
+type ScoreScope = 'current' | 'history'
+const scoreScope = ref<ScoreScope>('current')
+const rawEntryProjects = ref<any[]>([])
+const rawEventOptions = ref<any[]>([])
+
+function isCurrentScoreProject(project: any) {
+  return userStore.managesProject(project.id) && project.eventStatus !== 4
+}
+
+// 只取当前勾选项目里的对抗项目，用于同一个成绩工作区中的场次比分板块
+const selectedMatchProjectIds = computed(() => {
+  const ids = new Set(selectedProjectIds.value)
+  return entryProjects.value.filter(p => ids.has(p.id) && p.scoreType === 'WIN_LOSS').map(p => p.id)
+})
+const scoreScopeCounts = computed(() => {
+  let current = 0
+  let history = 0
+  for (const project of rawEntryProjects.value) {
+    if (isCurrentScoreProject(project)) current += 1
+    else history += 1
+  }
+  return { current, history }
+})
+
+// 可写项目：进行中的负责项目 + 已结束但仍有未发布/未录成绩的负责项目（完成后只读）
+const editableAssignedProjectIds = computed(() => new Set(
+  userStore.assignedProjects
+    .filter(p => p.eventStatus === 3 || (p.eventStatus === 4 && p.approvedCount > 0
+      && (p.resultCount === 0 || p.publishedCount < p.resultCount)))
+    .map(p => p.id)
+))
+const canEditProjectScores = computed(() =>
+  userStore.isProjectResponsible
+  && (isEmbedded.value || scoreScope.value === 'current' || editableAssignedProjectIds.value.size > 0)
+)
+
+function applyScoreScopeFilter() {
+  if (isEmbedded.value || !userStore.isCoach) {
+    entryProjects.value = rawEntryProjects.value
+    eventOptions.value = rawEventOptions.value
+    return
+  }
+  entryProjects.value = rawEntryProjects.value.filter(project =>
+    (scoreScope.value === 'current') === isCurrentScoreProject(project))
+  const eventIds = new Set(entryProjects.value.map(project => project.eventId))
+  // 进行中的赛事优先放在最前，默认先进入可录成绩的赛事；同状态按最新赛事排序
+  eventOptions.value = rawEventOptions.value
+    .filter(event => eventIds.has(event.id))
+    .slice()
+    .sort((a, b) => Number(b.status === 3) - Number(a.status === 3) || Number(b.id) - Number(a.id))
+}
+
+function syncScoreScopeForEvent(eventId: number | null | undefined, sportItemId?: number | null) {
+  if (!eventId || isEmbedded.value || !userStore.isCoach) return
+  const sameEvent = rawEntryProjects.value.filter(p => p.eventId === eventId)
+  const project = (sportItemId ? rawEntryProjects.value.find(p => p.id === sportItemId) : null)
+    ?? sameEvent.find(isCurrentScoreProject) ?? sameEvent[0]
+  if (!project) return
+  const next: ScoreScope = isCurrentScoreProject(project) ? 'current' : 'history'
+  if (next !== scoreScope.value) {
+    scoreScope.value = next
+    applyScoreScopeFilter()
+  }
+}
 
 const splitEvents = computed<SplitEventItem[]>(() =>
   eventOptions.value.map(ev => ({
@@ -967,8 +1104,15 @@ const importSummary = ref<{
   errors?: { row: number; studentNo?: string; name?: string; message: string }[]
 } | null>(null)
 
-const managedProjects = computed(() => entryProjects.value.filter(p => userStore.managesProject(p.id)))
+const managedProjects = computed(() => entryProjects.value.filter(p =>
+  p.eventId === queryParams.eventId
+  && userStore.managesProject(p.id) && editableAssignedProjectIds.value.has(p.id)
+  && !isProjectFullyPublished(p.id)))
 const managedEventOptions = computed(() => Array.from(new Map(managedProjects.value.map(p => [p.eventId, {
+  id: p.eventId, name: p.eventName
+}])).values()))
+// 对抗场次筛选使用当前 scope 内的项目（当前负责 / 历史负责）
+const matchEventOptions = computed(() => Array.from(new Map(entryProjects.value.map(p => [p.eventId, {
   id: p.eventId, name: p.eventName
 }])).values()))
 const importProjectOptions = computed(() => managedProjects.value.filter(p => p.eventId === importEventId.value))
@@ -987,21 +1131,24 @@ const importRuleDescription = computed(() => {
       return `计分/计数项目：填写有效得分或次数（如 92 ${project.scoreUnit || '分'}），保存后按项目排序规则自动重算名次。`
   }
 })
-const matchItemOptions = computed(() => managedProjects.value.filter(p =>
+const matchItemOptions = computed(() => entryProjects.value.filter(p =>
   (!matchQuery.eventId || p.eventId === matchQuery.eventId) && p.scoreType === 'WIN_LOSS'
 ))
 const canSyncSelectedProject = computed(() => {
-  if (!userStore.isProjectResponsible || !queryParams.eventId || !queryParams.sportItemId) return false
+  if (!canEditProjectScores.value || !queryParams.eventId || !queryParams.sportItemId) return false
   if (!userStore.managesProject(queryParams.sportItemId)) return false
+  if (isProjectFullyPublished(queryParams.sportItemId)) return false
+  if (!editableAssignedProjectIds.value.has(queryParams.sportItemId)) return false
   const project = entryProjects.value.find(p => p.id === queryParams.sportItemId)
   if (!project) return false
   return project.scoreType === 'WIN_LOSS' || project.competitionFormat === 'KNOCKOUT' || project.competitionFormat === 'ROUND_ROBIN'
 })
 const canPublishSelectedProject = computed(() =>
-  userStore.isProjectResponsible
+  canEditProjectScores.value
   && !!queryParams.eventId
   && !!queryParams.sportItemId
   && userStore.managesProject(queryParams.sportItemId)
+  && editableAssignedProjectIds.value.has(queryParams.sportItemId)
 )
 
 function readRouteId(val: unknown) {
@@ -1012,6 +1159,7 @@ function readRouteId(val: unknown) {
 function applyScoreRouteFilters(query: typeof route.query) {
   const eventId = readRouteId(query.eventId)
   const sportItemId = readRouteId(query.sportItemId)
+  syncScoreScopeForEvent(eventId, sportItemId)
   if (eventId) {
     queryParams.eventId = eventId
     sportItemOptions.value = entryProjects.value.filter(project => project.eventId === eventId)
@@ -1043,16 +1191,9 @@ onMounted(async () => {
     void loadData()
     return
   }
-  if (userStore.isProjectResponsible && route.query.tab === 'matches') {
-    activeTab.value = 'matches'
-    matchQuery.eventId = readRouteId(route.query.eventId)
-    matchQuery.sportItemId = readRouteId(route.query.sportItemId)
-    matchQuery.scheduleId = readRouteId(route.query.scheduleId)
-    void loadMatchScores()
-  } else {
-    applyScoreRouteFilters(route.query)
-    void loadData()
-  }
+  applyScoreRouteFilters(route.query)
+  void loadData()
+  if (selectedMatchProjectIds.value.length) void loadMatchScores()
 })
 
 watch(() => props.embeddedEventId, id => {
@@ -1074,19 +1215,13 @@ watch(() => props.active, active => {
 })
 
 watch(() => route.query, query => {
-  if (isEmbedded.value || route.name !== 'Results' || !userStore.isProjectResponsible) return
+  if (isEmbedded.value || route.name !== 'Results' || !userStore.isCoach) return
   if (query.tab === 'published' || query.tab === 'records') return
-  if (query.tab === 'matches') {
-    activeTab.value = 'matches'
-    matchQuery.eventId = readRouteId(query.eventId)
-    matchQuery.sportItemId = readRouteId(query.sportItemId)
-    matchQuery.scheduleId = readRouteId(query.scheduleId)
-    void loadMatchScores()
-  } else if (query.eventId || query.sportItemId) {
-    activeTab.value = 'scores'
+  if (query.eventId || query.sportItemId) {
     applyScoreRouteFilters(query)
     queryParams.current = 1
     void loadData()
+    if (selectedMatchProjectIds.value.length) void loadMatchScores()
   }
 })
 
@@ -1150,6 +1285,11 @@ function selectEmbeddedProject(sportItemId: number | null) {
   search()
 }
 
+watch(() => selectedMatchProjectIds.value.join(','), () => {
+  matchQuery.current = 1
+  if (!isEmbedded.value && userStore.isCoach && selectedMatchProjectIds.value.length) void loadMatchScores()
+})
+
 function selectAssignedProject(project: AssignedProject) {
   activeTab.value = 'scores'
   queryParams.eventId = project.eventId
@@ -1159,12 +1299,30 @@ function selectAssignedProject(project: AssignedProject) {
   search()
 }
 
-function onTabChange(tab: string | number) {
-  if (tab === 'matches') {
-    void loadMatchScores()
-  } else {
-    void loadData()
-  }
+const selectedEventStatus = computed(() => eventOptions.value.find(e => e.id === queryParams.eventId)?.status ?? null)
+const showRegistrationHint = computed(() => scoreScope.value === 'current' && selectedEventStatus.value === 2)
+// 可导出模板的项目：当前已勾选且仍由本人负责（历史仅查看的项目不允许导出）
+const exportScoreProjects = computed(() => {
+  const ids = new Set(selectedProjectIds.value)
+  return entryProjects.value.filter(p => ids.has(p.id) && userStore.managesProject(p.id))
+})
+
+function onScoreScopeChange(name: string | number) {
+  const next: ScoreScope = name === 'history' ? 'history' : 'current'
+  scoreScope.value = next
+  queryParams.eventId = null
+  queryParams.sportItemId = null
+  queryParams.current = 1
+  sportItemOptions.value = []
+  selectedProjectIds.value = []
+  matchQuery.eventId = null
+  matchQuery.sportItemId = null
+  matchQuery.scheduleId = null
+  matchQuery.current = 1
+  applyScoreScopeFilter()
+  applyScoreRouteFilters({})
+  void loadData()
+  if (selectedMatchProjectIds.value.length) void loadMatchScores()
 }
 
 function onMatchEventChange() {
@@ -1186,14 +1344,30 @@ function resetMatchScores() {
   searchMatchScores()
 }
 
+function isProjectFullyPublished(sportItemId: number) {
+  const project = userStore.assignedProjects.find(p => p.id === sportItemId)
+  return !!project && project.resultCount > 0 && project.publishedCount >= project.resultCount
+}
+
 function canScoreMatch(row: any) {
-  return row.status !== 4 && row.matchesPublished !== false && row.eventStatus === 3
+  return userStore.managesProject(row.sportItemId) && scoreScope.value === 'current'
+    && !isProjectFullyPublished(row.sportItemId)
+    && row.status !== 4 && row.matchesPublished !== false && row.eventStatus === 3
 }
 
 async function loadMatchScores() {
   matchLoading.value = true
   try {
-    const res = await get('/matches', { ...matchQuery, onlyMine: true })
+    const params: Record<string, any> = { ...matchQuery, onlyMine: false }
+    if (userStore.isCoach) {
+      if (!selectedMatchProjectIds.value.length) {
+        matchRows.value = []
+        matchTotal.value = 0
+        return
+      }
+      params.sportItemIds = selectedMatchProjectIds.value.join(',')
+    }
+    const res = await get('/matches', params)
     if (res.code === 200) {
       matchRows.value = res.data.records || []
       matchTotal.value = res.data.total ?? 0
@@ -1260,10 +1434,17 @@ async function loadEventOptions() {
   try {
     const res = await get('/results/entry-projects')
     if (res.code === 200) {
-      entryProjects.value = res.data || []
-      eventOptions.value = Array.from(new Map(entryProjects.value.map(project => [project.eventId, {
+      rawEntryProjects.value = res.data || []
+      rawEventOptions.value = Array.from(new Map(rawEntryProjects.value.map(project => [project.eventId, {
         id: project.eventId, name: project.eventName, status: project.eventStatus, endDate: project.endDate
       }])).values())
+      if (!isEmbedded.value && userStore.isCoach) {
+        const hasCurrent = rawEntryProjects.value.some(isCurrentScoreProject)
+        const hasHistory = rawEntryProjects.value.some(p => !isCurrentScoreProject(p))
+        if (scoreScope.value === 'current' && !hasCurrent && hasHistory) scoreScope.value = 'history'
+        else if (scoreScope.value === 'history' && !hasHistory && hasCurrent) scoreScope.value = 'current'
+      }
+      applyScoreScopeFilter()
     }
   } finally {
     loadingEvents.value = false
@@ -1485,7 +1666,7 @@ async function withdrawPublication(row: any) {
     params: { eventId: row.eventId, sportItemId: row.sportItemId, published: false }
   })
   ElMessage.success('已撤回发布')
-  await loadData()
+  await Promise.all([loadData(), userStore.fetchUserInfo()])
 }
 
 async function handleDelete(row: any) {
@@ -1495,10 +1676,10 @@ async function handleDelete(row: any) {
   await Promise.all([loadData(), userStore.fetchUserInfo()])
 }
 
-function canSubmitRecord(row: { published: boolean; resultStatus: string; score: number; sportItemName: string; eventId: number }) {
-  const event = eventOptions.value.find(event => event.id === row.eventId)
-  return row.published && row.resultStatus === 'NORMAL' && row.score > 0 && (!event || event.status === 4)
-    && /^(男子|女子|混合)?(100米|跳远|铅球|4[×xX]100米接力|50米自由泳)$/.test(row.sportItemName.replace(/\s/g, ''))
+function canSubmitRecord(row: { published: boolean; resultStatus: string; score: number; sportItemName: string; eventId: number; sportItemId: number }) {
+  void row
+  // 校纪录改为成绩发布后系统自动比对更新，不再需要人工点“提报校纪录”
+  return false
 }
 
 async function submitRecord(row: { id: number; eventId: number; sportItemName: string }) {
@@ -1528,6 +1709,32 @@ async function downloadFile(url: string, params: any, fileName: string) {
   link.download = fileName
   link.click()
   URL.revokeObjectURL(link.href)
+}
+
+// 以当前选中项目的已通过参赛名单/赛程导出成绩文件（模板）；填完后再用“导入成绩”上传
+async function exportScoreTemplate() {
+  const eventId = queryParams.eventId
+  const projects = exportScoreProjects.value
+  if (!eventId || !projects.length) {
+    ElMessage.warning('请先选择负责的项目，再导出成绩文件')
+    return
+  }
+  if (projects.length === 1) {
+    const project = projects[0]
+    const fileName = `${project.eventName || '赛事'}-${project.name || '项目'}-成绩文件.xlsx`.replace(/[\\/:*?"<>|]/g, '_')
+    await downloadFile('/results/template', { eventId, sportItemId: project.id }, fileName)
+    return
+  }
+  const fileName = `${projects[0].eventName || '赛事'}-${projects.length}个项目-成绩文件.xlsx`.replace(/[\\/:*?"<>|]/g, '_')
+  await downloadFile('/results/templates', { eventId, sportItemIds: projects.map(p => p.id).join(',') }, fileName)
+}
+
+function handleScoreMoreCommand(command: string) {
+  if (command === 'add') {
+    void handleAdd()
+  } else if (command === 'export') {
+    void handleExport()
+  }
 }
 
 async function handleExport() {

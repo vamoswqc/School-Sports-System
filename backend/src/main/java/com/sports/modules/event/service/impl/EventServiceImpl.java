@@ -375,17 +375,14 @@ public class EventServiceImpl extends ServiceImpl<EventMapper, Event> implements
         if (event.getStatus() != DRAFT) {
             throw new BusinessException("只能删除草稿或已取消状态的赛事");
         }
-
-        Integer items = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM sport_item WHERE event_id=? AND is_deleted=0", Integer.class, id);
-        if (items != null && items > 0) {
-            throw new BusinessException("请先处理赛事关联的运动项目");
-        }
-        Long announcements = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM news WHERE event_id=? AND is_deleted=0", Long.class, id);
-        if (announcements != null && announcements > 0) {
-            throw new BusinessException("请先处理赛事关联的新闻公告");
-        }
+        // 草稿删除时同步软删除其关联数据，不再要求先逐个清空项目/公告
+        jdbcTemplate.update("UPDATE sport_item SET is_deleted=1 WHERE event_id=?", id);
+        jdbcTemplate.update("UPDATE event_college_coach SET is_deleted=1 WHERE event_id=?", id);
+        jdbcTemplate.update("UPDATE news SET is_deleted=1 WHERE event_id=?", id);
+        jdbcTemplate.update("UPDATE registration SET is_deleted=1 WHERE event_id=?", id);
+        jdbcTemplate.update("UPDATE result SET is_deleted=1 WHERE event_id=?", id);
+        jdbcTemplate.update("UPDATE schedule SET is_deleted=1 WHERE event_id=?", id);
+        jdbcTemplate.update("UPDATE sport_match SET is_deleted=1 WHERE event_id=?", id);
         this.removeById(id);
     }
 

@@ -198,7 +198,8 @@ interface SportItemEntry {
   currentParticipants?: number
 }
 
-const props = defineProps<{ ownedOnly?: boolean }>()
+const props = defineProps<{ ownedOnly?: boolean; ownedProjects?: { id: number; eventId: number }[] }>()
+const ownedProjectPool = computed(() => props.ownedProjects ?? userStore.assignedProjects)
 const route = useRoute()
 const userStore = useUserStore()
 const events = ref<SplitEventItem[]>([])
@@ -301,7 +302,7 @@ const groupedRows = computed(() => {
 const ownedOpenProjectIds = computed(() => {
   if (!props.ownedOnly) return []
   const eventIds = new Set(events.value.map(e => e.id))
-  return userStore.assignedProjects.filter(p => eventIds.has(p.eventId)).map(p => p.id)
+  return ownedProjectPool.value.filter(p => eventIds.has(p.eventId)).map(p => p.id)
 })
 
 async function fetchEvents() {
@@ -310,9 +311,9 @@ async function fetchEvents() {
     const res = await get<{ records: SplitEventItem[] }>('/events', { size: 100 })
     let records = res.data.records || []
     if (props.ownedOnly) {
-      const ownedEventIds = new Set(userStore.assignedProjects.map(p => p.eventId))
+      const ownedEventIds = new Set(ownedProjectPool.value.map(p => p.eventId))
       records = records.filter(e => ownedEventIds.has(e.id) && e.participationScope === 'OPEN')
-      records = records.map(e => ({ ...e, sportItemCount: userStore.assignedProjects.filter(p => p.eventId === e.id).length }))
+      records = records.map(e => ({ ...e, sportItemCount: ownedProjectPool.value.filter(p => p.eventId === e.id).length }))
     }
     events.value = records.filter(e => [2, 3, 4].includes(e.status ?? 0))
   } catch {
@@ -329,7 +330,7 @@ async function ensureEventItems(eventId: number) {
     const res = await get<{ records: SportItemEntry[] }>('/sport-items', { eventId, size: 100 })
     let records = res.data.records || []
     if (props.ownedOnly) {
-      const owned = new Set(userStore.assignedProjects.map(p => p.id))
+      const owned = new Set(ownedProjectPool.value.map(p => p.id))
       records = records.filter(item => owned.has(item.id))
     }
     projectCache[eventId] = records
