@@ -122,6 +122,7 @@ public class SportItemController {
         if (sportItem.getMaxPerCollege() == null) sportItem.setMaxPerCollege(existing.getMaxPerCollege());
         if (sportItem.getCompetitionFormat() == null) sportItem.setCompetitionFormat(existing.getCompetitionFormat());
         if (sportItem.getRequiresMatch() == null) sportItem.setRequiresMatch(existing.getRequiresMatch());
+        validateFormatCompatibility(sportItem);
         if (sportItem.needsMatch() != existing.needsMatch()
                 && jdbcTemplate.queryForObject("SELECT COUNT(*) FROM schedule WHERE sport_item_id=? AND is_deleted=0",
                 Long.class, id) > 0) {
@@ -284,10 +285,22 @@ public class SportItemController {
         } else {
             item.setCompetitionFormat(null);
         }
+        validateFormatCompatibility(item);
         if (item.getName() == null || item.getName().isBlank() || item.getName().length() > 100
                 || !List.of("TRACK", "FIELD", "BALL", "WATER", "SWIMMING", "OTHER").contains(item.getType() == null ? "" : item.getType())
                 || (item.getMaxParticipants() != null && item.getMaxParticipants() < 0)) {
             throw new BusinessException("请填写有效的项目名称、分类和报名上限");
+        }
+    }
+
+    private void validateFormatCompatibility(SportItem item) {
+        if (item.getCompetitionFormat() == null || item.getCompetitionFormat().isBlank()) return;
+        boolean againstFormat = "KNOCKOUT".equals(item.getCompetitionFormat()) || "ROUND_ROBIN".equals(item.getCompetitionFormat());
+        if (againstFormat && !"WIN_LOSS".equals(item.getScoreType())) {
+            throw new BusinessException("淘汰赛和单循环赛的成绩类型必须为“胜负”");
+        }
+        if (!againstFormat && "WIN_LOSS".equals(item.getScoreType())) {
+            throw new BusinessException("“胜负”成绩类型仅适用于淘汰赛或单循环赛，请先调整赛制或成绩类型");
         }
     }
 }

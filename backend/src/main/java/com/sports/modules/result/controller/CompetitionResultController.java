@@ -177,8 +177,10 @@ public class CompetitionResultController {
     @GetMapping("/export")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public void exportResults(@RequestParam(required = false) Long eventId,
+                              @RequestParam(required = false) List<Long> sportItemIds,
                               HttpServletResponse response) throws IOException {
         List<ResultExportRow> rows = competitionResultService.listResultsVO(eventId).stream()
+                .filter(vo -> sportItemIds == null || sportItemIds.isEmpty() || sportItemIds.contains(vo.getSportItemId()))
                 .map(vo -> {
                     ResultExportRow row = new ResultExportRow();
                     row.setEventName(vo.getEventName());
@@ -210,6 +212,7 @@ public class CompetitionResultController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public void downloadTemplate(@RequestParam(required = false) Long eventId,
                                  @RequestParam(required = false) Long sportItemId,
+                                 @RequestParam(defaultValue = "false") boolean blank,
                                  HttpServletResponse response) throws IOException {
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setCharacterEncoding("utf-8");
@@ -221,7 +224,7 @@ public class CompetitionResultController {
                     .doWrite(List.of());
             return;
         }
-        CompetitionResultService.ImportTemplate tpl = competitionResultService.buildImportTemplate(eventId, sportItemId);
+        CompetitionResultService.ImportTemplate tpl = competitionResultService.buildImportTemplate(eventId, sportItemId, blank);
         String fileName = URLEncoder.encode(tpl.fileName(), StandardCharsets.UTF_8).replaceAll("\\+", "%20");
         response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + fileName);
         EasyExcel.write(response.getOutputStream())
@@ -235,10 +238,11 @@ public class CompetitionResultController {
     @GetMapping("/templates")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public void downloadTemplates(@RequestParam Long eventId, @RequestParam List<Long> sportItemIds,
+                                  @RequestParam(defaultValue = "false") boolean blank,
                                   HttpServletResponse response) throws IOException {
         List<CompetitionResultService.ImportTemplate> templates = new ArrayList<>();
         for (Long sportItemId : sportItemIds) {
-            templates.add(competitionResultService.buildImportTemplate(eventId, sportItemId));
+            templates.add(competitionResultService.buildImportTemplate(eventId, sportItemId, blank));
         }
         if (templates.isEmpty()) {
             throw new IllegalArgumentException("请选择要导出成绩文件的项目");

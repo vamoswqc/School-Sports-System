@@ -51,28 +51,37 @@
 
             <div class="mb-10 score-action-bar score-action-bar-split">
               <div class="score-action-left">
-                <el-button type="primary" size="small" plain
-                  :disabled="!queryParams.eventId || !exportScoreProjects.length"
-                  @click="exportScoreTemplate"><el-icon><Download /></el-icon>导出成绩文件</el-button>
-                <el-button v-if="canEditProjectScores" type="warning" size="small" plain :disabled="!managedProjects.length || isProjectFullyPublished(queryParams.sportItemId || 0)" @click="handleImport">
-                  <el-icon><Upload /></el-icon>导入成绩
-                </el-button>
-                <el-button v-if="canEditProjectScores" type="primary" size="small" :disabled="!canPublishSelectedProject"
-                  @click="openPublication">发布成绩</el-button>
-                <el-dropdown trigger="click" @command="handleScoreMoreCommand">
-                  <el-button size="small">更多操作</el-button>
+                <el-dropdown trigger="click" @command="handleScoreExportCommand">
+                  <el-button type="primary" size="small" plain
+                    :disabled="!queryParams.eventId || !exportScoreProjects.length">
+                    <el-icon><Download /></el-icon>导出 ▾
+                  </el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
-                      <el-dropdown-item v-if="canEditProjectScores" :disabled="!managedProjects.length || isProjectFullyPublished(queryParams.sportItemId || 0)" command="add">手工补录成绩</el-dropdown-item>
-                      <el-dropdown-item command="export">导出已录成绩明细</el-dropdown-item>
+                      <el-dropdown-item command="blank">导出空白成绩模板</el-dropdown-item>
+                      <el-dropdown-item command="scores">导出已录成绩明细</el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
+                <el-dropdown v-if="canEditProjectScores" trigger="click" @command="handleScoreEntryCommand">
+                  <el-button type="warning" size="small" plain
+                    :disabled="!managedProjects.length || isProjectFullyPublished(queryParams.sportItemId || 0)">
+                    <el-icon><Upload /></el-icon>录入成绩 ▾
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="import">从 Excel 导入成绩</el-dropdown-item>
+                      <el-dropdown-item command="add">手工补录成绩</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+                <el-button v-if="canEditProjectScores" type="primary" size="small" :disabled="!canPublishSelectedProject"
+                  :loading="batchPublishLoading" @click="handlePublishAction">发布成绩</el-button>
               </div>
             </div>
 
             <el-alert v-if="showRegistrationHint" type="info" :closable="false" show-icon class="mb-10"
-              title="该赛事正在报名中，尚未开赛：可先导出成绩文件，开赛后才能导入、补录和发布成绩。" />
+              title="该赛事正在报名中，尚未开赛：可先导出空白成绩模板，开赛后才能导入、补录和发布成绩。" />
 
             <!-- 榜单卡片视图（多项目自动分组，单项目直接平铺） -->
             <div v-if="scoreViewMode === 'cards'" v-loading="loading" class="score-card-stage">
@@ -420,7 +429,7 @@
             从对抗比分汇总成绩
           </el-button>
           <el-button v-if="canEditProjectScores" type="primary" :disabled="!canPublishSelectedProject"
-            @click="openPublication">发布成绩</el-button>
+            :loading="batchPublishLoading" @click="handlePublishAction">发布成绩</el-button>
         </div>
         <el-radio-group v-model="scoreViewMode" size="small" aria-label="成绩展示视图">
           <el-radio-button value="cards">榜单卡片</el-radio-button>
@@ -1030,6 +1039,7 @@ const publicationScope = ref<PublicationScope>()
 const publication = ref<PublicationPreview>()
 const loadingPublication = ref(false)
 const savingPublication = ref(false)
+const batchPublishLoading = ref(false)
 const publicationFailed = ref(false)
 const publicationPageSize = 20
 const publishedCount = computed(() => publication.value?.publishedCount ?? 0)
@@ -1143,13 +1153,11 @@ const canSyncSelectedProject = computed(() => {
   if (!project) return false
   return project.scoreType === 'WIN_LOSS' || project.competitionFormat === 'KNOCKOUT' || project.competitionFormat === 'ROUND_ROBIN'
 })
-const canPublishSelectedProject = computed(() =>
-  canEditProjectScores.value
-  && !!queryParams.eventId
-  && !!queryParams.sportItemId
-  && userStore.managesProject(queryParams.sportItemId)
-  && editableAssignedProjectIds.value.has(queryParams.sportItemId)
-)
+const canPublishSelectedProject = computed(() => {
+  if (!canEditProjectScores.value || !queryParams.eventId || !selectedProjectIds.value.length) return false
+  // 单选项目：沿用原来的项目发布预览；多选：弹出批量发布确认，可以一次发布多个项目
+  return selectedProjectIds.value.some(id => userStore.managesProject(id) && editableAssignedProjectIds.value.has(id))
+})
 
 function readRouteId(val: unknown) {
   const n = typeof val === 'string' ? Number(val) : NaN
@@ -1596,6 +1604,60 @@ async function handleSubmit() {
   })
 }
 
+// 发布按钮的智能入口：单选一个项目 → 原有预览发布弹窗；多选 → 一次确认、批量发布
+async function handlePublishAction() {
+  if (selectedProjectIds.value.length > 1) {
+    await publishSelectedProjects()
+    return
+  }
+  openPublication()
+}
+
+async function publishSelectedProjects() {
+  if (batchPublishLoading.value) return
+  const selected = entryProjects.value.filter(p => selectedProjectIds.value.includes(p.id) && userStore.managesProject(p.id))
+  const statOf = (id: number) => userStore.assignedProjects.find(a => a.id === id)
+  const candidates = selected.filter(p => {
+    const stat = statOf(p.id)
+    return !!stat && stat.resultCount > 0 && stat.publishedCount < stat.resultCount
+  })
+  if (!candidates.length) {
+    ElMessage.info('所选项目暂无未发布成绩，无需重复发布')
+    return
+  }
+  const skipped = selected.filter(p => !candidates.some(c => c.id === p.id))
+  const lines = candidates.map(p => {
+    const stat = statOf(p.id)
+    return `· ${p.name}（已录 ${stat?.resultCount ?? 0} 条，已发布 ${stat?.publishedCount ?? 0} 条）`
+  }).join('\n')
+  const skipHint = skipped.length ? `\n${skipped.length} 个无待发布成绩的项目将自动跳过。` : ''
+  const confirmed = await ElMessageBox.confirm(
+    `将一次发布以下 ${candidates.length} 个项目的全部成绩：\n${lines}${skipHint}\n\n发布后学生即可查询；如需修改可先撤回发布。`,
+    '批量发布成绩', { type: 'warning', confirmButtonText: '确认发布' }
+  ).then(() => true, () => false)
+  if (!confirmed) return
+  batchPublishLoading.value = true
+  let ok = 0
+  const failed: string[] = []
+  try {
+    for (const project of candidates) {
+      try {
+        await put('/results/publication', null, {
+          params: { eventId: queryParams.eventId, sportItemId: project.id, published: true }
+        })
+        ok++
+      } catch {
+        failed.push(project.name)
+      }
+    }
+    if (ok) ElMessage.success(`已发布 ${ok} 个项目成绩`)
+    if (failed.length) ElMessage.warning(`以下项目发布失败：${failed.join('、')}`)
+    await Promise.all([loadData(), userStore.fetchUserInfo()])
+  } finally {
+    batchPublishLoading.value = false
+  }
+}
+
 function openPublication() {
   const { eventId, sportItemId } = queryParams
   if (!eventId || !sportItemId) return
@@ -1712,27 +1774,35 @@ async function downloadFile(url: string, params: any, fileName: string) {
 }
 
 // 以当前选中项目的已通过参赛名单/赛程导出成绩文件（模板）；填完后再用“导入成绩”上传
-async function exportScoreTemplate() {
+async function exportBlankScoreTemplate() {
   const eventId = queryParams.eventId
   const projects = exportScoreProjects.value
   if (!eventId || !projects.length) {
-    ElMessage.warning('请先选择负责的项目，再导出成绩文件')
+    ElMessage.warning('请先选择负责的项目，再导出空白成绩模板')
     return
   }
   if (projects.length === 1) {
     const project = projects[0]
-    const fileName = `${project.eventName || '赛事'}-${project.name || '项目'}-成绩文件.xlsx`.replace(/[\\/:*?"<>|]/g, '_')
-    await downloadFile('/results/template', { eventId, sportItemId: project.id }, fileName)
+    const fileName = `${project.eventName || '赛事'}-${project.name || '项目'}-空白成绩模板.xlsx`.replace(/[\\/:*?"<>|]/g, '_')
+    await downloadFile('/results/template', { eventId, sportItemId: project.id, blank: true }, fileName)
     return
   }
-  const fileName = `${projects[0].eventName || '赛事'}-${projects.length}个项目-成绩文件.xlsx`.replace(/[\\/:*?"<>|]/g, '_')
-  await downloadFile('/results/templates', { eventId, sportItemIds: projects.map(p => p.id).join(',') }, fileName)
+  const fileName = `${projects[0].eventName || '赛事'}-${projects.length}个项目-空白成绩模板.xlsx`.replace(/[\\/:*?"<>|]/g, '_')
+  await downloadFile('/results/templates', { eventId, sportItemIds: projects.map(p => p.id).join(','), blank: true }, fileName)
 }
 
-function handleScoreMoreCommand(command: string) {
-  if (command === 'add') {
+function handleScoreEntryCommand(command: string) {
+  if (command === 'import') {
+    void handleImport()
+  } else if (command === 'add') {
     void handleAdd()
-  } else if (command === 'export') {
+  }
+}
+
+function handleScoreExportCommand(command: string) {
+  if (command === 'blank') {
+    void exportBlankScoreTemplate()
+  } else if (command === 'scores') {
     void handleExport()
   }
 }
@@ -1742,7 +1812,9 @@ async function handleExport() {
     ElMessage.warning('请先选择赛事')
     return
   }
-  await downloadFile('/results/export', { eventId: queryParams.eventId }, '成绩导出.xlsx')
+  const params: Record<string, any> = { eventId: queryParams.eventId }
+  if (selectedProjectIds.value.length) params.sportItemIds = selectedProjectIds.value.join(',')
+  await downloadFile('/results/export', params, '已录成绩明细.xlsx')
 }
 
 async function handleImport() {
@@ -1863,13 +1935,13 @@ async function submitImport() {
   margin-bottom: 16px;
   border: 1px solid #dce9e4;
   border-radius: 10px;
-  background: #f8fbfa;
+  background: #f8f9f7;
 }
 
 .assigned-quick-label {
   font-size: 13px;
   font-weight: 600;
-  color: #243b48;
+  color: #1f2a30;
   line-height: 28px;
   flex: none;
 }
@@ -1899,7 +1971,7 @@ async function submitImport() {
   }
 
   &.is-active {
-    border-color: #168578;
+    border-color: #0f766e;
     background: #e9f6f3;
   }
 }
@@ -1907,7 +1979,7 @@ async function submitImport() {
 .chip-title {
   font-size: 13px;
   font-weight: 600;
-  color: #243b48;
+  color: #1f2a30;
 }
 
 .chip-event {
@@ -1920,7 +1992,7 @@ async function submitImport() {
   padding: 10px 12px;
   border: 1px solid #e4ecea;
   border-radius: 8px;
-  background: #f8fbfa;
+  background: #f8f9f7;
 }
 
 .import-rule-tags {
@@ -1965,7 +2037,7 @@ async function submitImport() {
   flex-direction: column;
   gap: 10px;
   padding: 15px 17px;
-  border: 1px solid var(--management-border, #e1ebea);
+  border: 1px solid var(--management-border, #dde3e1);
   border-radius: 12px;
   background: #fff;
 }
@@ -1975,7 +2047,7 @@ async function submitImport() {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  strong { font-size: 14px; color: var(--management-ink, #243b48); margin-right: 6px; }
+  strong { font-size: 14px; color: var(--management-ink, #1f2a30); margin-right: 6px; }
 }
 
 .vs-board {
@@ -1985,7 +2057,7 @@ async function submitImport() {
   gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: var(--management-soft, #f7faf9);
+  background: var(--management-soft, #f8f9f7);
 }
 
 .vs-side {
@@ -1994,9 +2066,9 @@ async function submitImport() {
   gap: 6px;
   min-width: 0;
   font-size: 14px;
-  color: var(--management-ink, #243b48);
+  color: var(--management-ink, #1f2a30);
   &.is-right { justify-content: flex-end; text-align: right; }
-  &.is-winner .vs-name { font-weight: 700; color: #168578; }
+  &.is-winner .vs-name { font-weight: 700; color: #0f766e; }
 }
 
 .vs-name {
@@ -2009,9 +2081,9 @@ async function submitImport() {
   padding: 4px 10px;
   border-radius: 8px;
   background: #fff;
-  border: 1px solid var(--management-border, #e1ebea);
+  border: 1px solid var(--management-border, #dde3e1);
   font-variant-numeric: tabular-nums;
-  strong { font-size: 16px; color: var(--management-ink, #243b48); }
+  strong { font-size: 16px; color: var(--management-ink, #1f2a30); }
 }
 
 .vs-meta {
@@ -2019,7 +2091,7 @@ async function submitImport() {
   flex-wrap: wrap;
   gap: 4px 12px;
   font-size: 12px;
-  color: var(--management-muted, #6c8088);
+  color: var(--management-muted, #5f7078);
 }
 
 .vs-footer {
@@ -2028,7 +2100,7 @@ async function submitImport() {
   gap: 12px;
   margin-top: auto;
   padding-top: 8px;
-  border-top: 1px solid var(--management-border, #e1ebea);
+  border-top: 1px solid var(--management-border, #dde3e1);
 }
 </style>
 
@@ -2060,13 +2132,13 @@ async function submitImport() {
   cursor: pointer;
   transition: border-color .16s, transform .16s, box-shadow .16s;
   &:hover { border-color: #9ecfc2; transform: translateY(-1px); box-shadow: 0 4px 14px rgb(20 68 62 / 6%); }
-  &.is-active { border-color: #168578; background: #edf7f4; }
+  &.is-active { border-color: #0f766e; background: #eef7f3; }
   &.is-success .kpi-value { color: #28765d; }
   &.is-warning .kpi-value { color: #b7802c; }
   &.is-gold .kpi-value { color: #a1701e; }
   .kpi-label { font-size: 12px; color: #6c828a; }
-  .kpi-value { font-size: 24px; line-height: 1.2; font-weight: 700; color: #243b48; }
-  .kpi-sub { font-size: 11px; color: #8c9fa6; }
+  .kpi-value { font-size: 24px; line-height: 1.2; font-weight: 700; color: #1f2a30; }
+  .kpi-sub { font-size: 12px; color: #8c9fa6; }
 }
 
 .score-action-bar {
@@ -2131,7 +2203,7 @@ async function submitImport() {
 
 .score-contestant {
   min-width: 0;
-  strong { display: block; font-size: 16px; color: #243b48; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  strong { display: block; font-size: 16px; color: #1f2a30; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   span { display: block; font-size: 12px; color: #7e939b; margin-top: 2px; }
 }
 
@@ -2146,7 +2218,7 @@ async function submitImport() {
   font-variant-numeric: tabular-nums;
   flex: none;
   strong { font-size: 20px; font-weight: 800; color: #167b70; }
-  small { font-size: 11px; color: #567d76; font-weight: 600; }
+  small { font-size: 12px; color: #567d76; font-weight: 600; }
 }
 
 .score-status-text {
@@ -2182,7 +2254,7 @@ async function submitImport() {
 .result-role-tabs-wrap {
   margin-bottom: 12px;
   padding: 0 16px;
-  border: 1px solid #e0ecea;
+  border: 1px solid #dde3e1;
   border-radius: 12px;
   background: #fff;
 }
@@ -2192,7 +2264,7 @@ async function submitImport() {
 }
 
 .score-split-board {
-  border: 1px solid #e0ecea;
+  border: 1px solid #dde3e1;
   border-radius: 14px;
   background: #fff;
   padding: 16px;
@@ -2207,7 +2279,7 @@ async function submitImport() {
   gap: 10px 14px;
   padding-bottom: 12px;
   margin-bottom: 12px;
-  border-bottom: 1px solid #edf4f3;
+  border-bottom: 1px solid #eef1f0;
 }
 
 .score-toolbar-left {
@@ -2215,14 +2287,14 @@ async function submitImport() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  strong { font-size: 15px; color: #1b3b44; }
+  strong { font-size: 15px; color: #1f2a30; }
 }
 
 .score-count-pill {
   padding: 2px 9px;
   border-radius: 999px;
-  background: #edf7f4;
-  color: #147a6d;
+  background: #eef7f3;
+  color: #0f766e;
   font-size: 12px;
   font-weight: 600;
 }
@@ -2257,7 +2329,7 @@ async function submitImport() {
   font-size: 12px;
   cursor: pointer;
   &.is-active {
-    background: #168578;
+    background: #0f766e;
     color: #fff;
     font-weight: 600;
   }
@@ -2292,7 +2364,7 @@ async function submitImport() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  strong { font-size: 14px; color: #1b3b44; }
+  strong { font-size: 14px; color: #1f2a30; }
 }
 
 .score-group-event { font-size: 12px; color: #6f868e; }
@@ -2301,13 +2373,13 @@ async function submitImport() {
   border-radius: 999px;
   background: #eef5f4;
   color: #4e6972;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .score-drill-btn {
   border: 0;
   background: transparent;
-  color: #168578;
+  color: #0f766e;
   font: inherit;
   font-size: 12px;
   font-weight: 500;

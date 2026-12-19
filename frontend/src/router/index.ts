@@ -199,6 +199,11 @@ router.beforeEach(async (to, _from, next) => {
     })
     return
   }
+  // 系统管理员没有“负责项目成绩”权限：误入教师成绩工作区时回到管理员的成绩中心，不弹权限警告
+  if (to.name === 'Results' && userStore.isSystemAdmin) {
+    next({ name: 'StudentResults', query: { tab: 'published' }, replace: true })
+    return
+  }
 
   const metaTitle = (() => {
     const meta = to.meta

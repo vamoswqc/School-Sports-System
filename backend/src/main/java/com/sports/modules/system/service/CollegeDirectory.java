@@ -126,6 +126,11 @@ public class CollegeDirectory {
             throw new BusinessException("学院名称已存在");
         }
         jdbc.update("UPDATE sys_user SET department=? WHERE college_id=?", next, id);
-        jdbc.update("UPDATE event SET organizer=? WHERE organizer=? AND participation_scope='OPEN'", next, previous);
+        // 报名、学院赛负责学院、赛事主办方等保存了学院名称快照的地方也要同步改名
+        jdbc.update("UPDATE registration SET college=? WHERE college_id=?", next, id);
+        jdbc.update("UPDATE registration SET college=? WHERE college_id IS NULL AND college=?", next, previous);
+        jdbc.update("UPDATE event_college_coach SET college=? WHERE college_id=?", next, id);
+        jdbc.update("UPDATE event_college_coach SET college=? WHERE college_id IS NULL AND college=?", next, previous);
+        jdbc.update("UPDATE event SET organizer=? WHERE organizer=?", next, previous);
     }
 }

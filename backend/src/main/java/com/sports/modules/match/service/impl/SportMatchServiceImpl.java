@@ -13,8 +13,9 @@ import com.sports.modules.registration.entity.Registration;
 import com.sports.modules.registration.mapper.RegistrationMapper;
 import com.sports.modules.schedule.entity.Schedule;
 import com.sports.modules.schedule.mapper.ScheduleMapper;
-import java.util.ArrayList;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Collections;
 import com.sports.modules.match.entity.SportMatch;
 import com.sports.modules.match.mapper.SportMatchMapper;
@@ -33,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -469,7 +471,23 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
                 || roundSlots(eventId, itemId, roundNo - 1).stream().anyMatch(slot -> !completedSlots.contains(slot.getId()))) {
             throw new BusinessException("上一轮须全部结束并决出胜者，才能编排下一轮");
         }
-        return previous.stream().map(SportMatch::getWinnerId).distinct().toList();
+        // 淘汰赛人数不是 2 的幂时按签位轮空：上一轮没有实际对阵的参赛者也进入下一轮。
+        // 轮空不在 sport_match 中造一条假比赛，而是根据上一轮参赛范围和已编排双方推算。
+        return advancingEntrants(roundPlayers(eventId, itemId, roundNo - 1), previous);
+    }
+
+    static List<Long> advancingEntrants(List<Long> previousEntrants, List<SportMatch> previousMatches) {
+        Set<Long> advanced = new LinkedHashSet<>();
+        Set<Long> played = new HashSet<>();
+        for (SportMatch match : previousMatches) {
+            if (match.getWinnerId() != null) advanced.add(match.getWinnerId());
+            played.add(match.getPlayer1Id());
+            played.add(match.getPlayer2Id());
+        }
+        for (Long entrant : previousEntrants) {
+            if (!played.contains(entrant)) advanced.add(entrant);
+        }
+        return new ArrayList<>(advanced);
     }
 
     private int roundOf(Schedule schedule) {

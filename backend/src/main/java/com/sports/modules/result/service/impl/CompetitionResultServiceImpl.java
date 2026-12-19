@@ -603,6 +603,12 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     @Transactional(readOnly = true)
     public ImportTemplate buildImportTemplate(Long eventId, Long sportItemId) {
+        return buildImportTemplate(eventId, sportItemId, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ImportTemplate buildImportTemplate(Long eventId, Long sportItemId, boolean blank) {
         if (sportItemId == null) {
             throw new BusinessException("请选择运动项目");
         }
@@ -616,7 +622,8 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
 
         Event event = eventService.getById(resolvedEventId);
         List<ProjectCoachAccess.Participant> participants = projectCoaches.participants(sportItemId);
-        Map<Long, CompetitionResult> existingByUser = this.list(projectResults(resolvedEventId, sportItemId)).stream()
+        Map<Long, CompetitionResult> existingByUser = blank ? Map.of()
+                : this.list(projectResults(resolvedEventId, sportItemId)).stream()
                 .collect(Collectors.toMap(CompetitionResult::getUserId, r -> r, (a, b) -> a));
 
         boolean isTeam = "TEAM".equalsIgnoreCase(item.getParticipationMode());

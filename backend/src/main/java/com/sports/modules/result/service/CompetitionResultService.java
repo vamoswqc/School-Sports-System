@@ -103,6 +103,9 @@ public interface CompetitionResultService extends IService<CompetitionResult> {
      */
     ImportTemplate buildImportTemplate(Long eventId, Long sportItemId);
 
+    /** 按项目生成成绩导入模板；blank=true 时只保留名单，清空所有已有成绩 */
+    ImportTemplate buildImportTemplate(Long eventId, Long sportItemId, boolean blank);
+
     /**
      * Excel 导入成绩
      *

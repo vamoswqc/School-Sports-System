@@ -30,6 +30,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -144,7 +147,6 @@ public class AutoScheduleService {
         }
 
         List<PlannedUnit> units = new ArrayList<>();
-        Set<Long> scheduledItemSet = new HashSet<>();
         for (SportItem item : targetItems) {
             List<EntryParticipant> entries = itemEntries.getOrDefault(item.getId(), List.of());
             String format = item.effectiveFormat();
@@ -154,8 +156,13 @@ public class AutoScheduleService {
                         skippedItems.add(new AutoScheduleResultVO.SkippedItem(item.getId(), item.getName(), "单循环赛通过报名不足 2 人/队，暂不排程"));
                         continue;
                     }
+                    int totalRounds = entries.size() % 2 == 0 ? entries.size() - 1 : entries.size();
+                    if (totalRounds > 10) {
+                        skippedItems.add(new AutoScheduleResultVO.SkippedItem(item.getId(), item.getName(),
+                                "单循环赛需 " + totalRounds + " 轮，超过 10 轮上限，请减少参赛队伍或改用分组赛/淘汰赛"));
+                        continue;
+                    }
                     buildRoundRobinUnits(item, entries, units, warnings);
-                    scheduledItemSet.add(item.getId());
                 }
                 case "KNOCKOUT" -> {
                     if (entries.size() < 2) {
@@ -164,20 +171,21 @@ public class AutoScheduleService {
                     }
                     List<EntryParticipant> shuffled = new ArrayList<>(entries);
                     Collections.shuffle(shuffled);
-                    int matchCount = shuffled.size() / 2;
-                    String roundName = roundNameForCount(shuffled.size());
-                    for (int i = 0; i < matchCount; i++) {
+                    int bracketSize = nextBracketSize(shuffled.size());
+                    int firstRoundMatches = shuffled.size() - bracketSize / 2;
+                    int byeCount = bracketSize - shuffled.size();
+                    String roundName = roundNameForCount(bracketSize);
+                    for (int i = 0; i < firstRoundMatches; i++) {
                         EntryParticipant p1 = shuffled.get(i * 2);
                         EntryParticipant p2 = shuffled.get(i * 2 + 1);
                         Set<Long> unitAthletes = new HashSet<>(p1.memberUserIds());
                         unitAthletes.addAll(p2.memberUserIds());
                         units.add(new PlannedUnit(item, roundName, 1, "第" + (i + 1) + "场", unitAthletes, p1, p2, List.of()));
                     }
-                    if (shuffled.size() % 2 == 1) {
-                        EntryParticipant bye = shuffled.get(shuffled.size() - 1);
-                        warnings.add("项目「" + item.getName() + "」参赛人数/队数为奇数，选手「" + bye.displayName() + "」首轮暂未配对，请手动微调");
+                    if (byeCount > 0) {
+                        warnings.add("项目「" + item.getName() + "」共 " + shuffled.size() + " 人/队，按 " + bracketSize
+                                + " 个签位编排，首轮 " + byeCount + " 人/队轮空，轮空者自动进入下一轮");
                     }
-                    scheduledItemSet.add(item.getId());
                 }
                 case "MULTI_PARTY" -> {
                     if (entries.size() < 2) {
@@ -189,17 +197,19 @@ public class AutoScheduleService {
                         entries.forEach(e -> unitAthletes.addAll(e.memberUserIds()));
                         units.add(new PlannedUnit(item, "决赛", 1, "A组", unitAthletes, null, null, List.copyOf(entries)));
                     } else {
-                        int groupSize = 6;
-                        int groupIndex = 1;
-                        for (int i = 0; i < entries.size(); i += groupSize) {
-                            List<EntryParticipant> chunk = entries.subList(i, Math.min(i + groupSize, entries.size()));
+                        int groupCount = (entries.size() + 5) / 6;
+                        int baseSize = entries.size() / groupCount;
+                        int extra = entries.size() % groupCount;
+                        int from = 0;
+                        for (int groupIndex = 1; groupIndex <= groupCount; groupIndex++) {
+                            int thisGroupSize = baseSize + (groupIndex <= extra ? 1 : 0);
+                            List<EntryParticipant> chunk = entries.subList(from, from + thisGroupSize);
+                            from += thisGroupSize;
                             Set<Long> unitAthletes = new HashSet<>();
                             chunk.forEach(e -> unitAthletes.addAll(e.memberUserIds()));
                             units.add(new PlannedUnit(item, "分组赛", 1, "第" + groupIndex + "组", unitAthletes, null, null, List.copyOf(chunk)));
-                            groupIndex++;
                         }
                     }
-                    scheduledItemSet.add(item.getId());
                 }
                 default -> { // RANKING
                     if (entries.isEmpty()) {
@@ -222,7 +232,6 @@ public class AutoScheduleService {
                         entries.forEach(e -> unitAthletes.addAll(e.memberUserIds()));
                         units.add(new PlannedUnit(item, "决赛", 1, "A组", unitAthletes, null, null, List.copyOf(entries)));
                     }
-                    scheduledItemSet.add(item.getId());
                 }
             }
         }
@@ -236,26 +245,31 @@ public class AutoScheduleService {
                 .thenComparing(u -> -u.athletes().size())
                 .thenComparing(u -> u.item().getId()));
 
-        List<TimeSlot> primarySlots = buildSlots(event.getStartDate(), event.getEndDate(), dayStart, dayEnd, slotMinutes, breakMinutes);
-        List<TimeSlot> fallbackSlots = buildSlots(event.getStartDate(), event.getEndDate(), LocalTime.of(8, 0), LocalTime.of(21, 0), 30, 0);
-        List<TimeSlot> allCandidateSlots = new ArrayList<>(primarySlots);
-        for (TimeSlot fb : fallbackSlots) {
-            if (!allCandidateSlots.contains(fb)) {
-                allCandidateSlots.add(fb);
-            }
-        }
+        // 只使用组织者设置的每日时段，不再暗中扩大到 8:00–21:00 或缩短单场时长。
+        List<TimeSlot> candidateSlots = buildSlots(event.getStartDate(), event.getEndDate(), dayStart, dayEnd, slotMinutes, breakMinutes);
 
         List<Schedule> dateActiveSchedules = scheduleMapper.selectList(new LambdaQueryWrapper<Schedule>()
                 .ge(Schedule::getMatchDate, event.getStartDate())
                 .le(Schedule::getMatchDate, event.getEndDate())
                 .in(Schedule::getStatus, 1, 2, 3));
 
+        // 同一时间段是否冲突要看具体参赛者。已有赛程也加载到本赛事日期范围内，兼项检查不再只看本赛事。
+        Map<Long, Map<Long, List<EntryParticipant>>> participantMaps = new HashMap<>();
+        participantMaps.put(event.getId(), itemEntries);
+        for (Schedule schedule : dateActiveSchedules) {
+            if (schedule.getEventId() != null && !participantMaps.containsKey(schedule.getEventId())) {
+                participantMaps.put(schedule.getEventId(), loadApprovedParticipants(schedule.getEventId()));
+            }
+        }
         List<Schedule> occupiedVenueRef = new ArrayList<>(dateActiveSchedules);
         Map<Long, List<TimeSlot>> occupiedAthleteSlots = new HashMap<>();
-        for (Schedule s : existingSchedules) {
+        for (Schedule s : dateActiveSchedules) {
             if (s.getMatchDate() == null || s.getStartTime() == null || s.getEndTime() == null) continue;
             TimeSlot slot = new TimeSlot(s.getMatchDate(), s.getStartTime(), s.getEndTime());
-            Set<Long> athletes = athletesForExistingSchedule(s, itemEntries);
+            Map<Long, List<EntryParticipant>> eventEntries = participantMaps.get(s.getEventId());
+            List<EntryParticipant> entries = eventEntries == null ? List.of()
+                    : eventEntries.getOrDefault(s.getSportItemId(), List.of());
+            Set<Long> athletes = athletesForExistingSchedule(s, entries);
             for (Long uid : athletes) {
                 occupiedAthleteSlots.computeIfAbsent(uid, k -> new ArrayList<>()).add(slot);
             }
@@ -265,7 +279,7 @@ public class AutoScheduleService {
         for (ProjectCoachAccess.Coach c : peTeachers) {
             refereeLoad.put(c.id(), 0);
         }
-        for (Schedule s : existingSchedules) {
+        for (Schedule s : dateActiveSchedules) {
             if (s.getRefereeId() != null && refereeLoad.containsKey(s.getRefereeId())) {
                 refereeLoad.put(s.getRefereeId(), refereeLoad.get(s.getRefereeId()) + 1);
             }
@@ -273,73 +287,94 @@ public class AutoScheduleService {
 
         int schedulesCreated = 0;
         int matchesCreated = 0;
-        Set<String> athleteConflictWarnedItems = new HashSet<>();
+        Set<Long> scheduledItemIds = new LinkedHashSet<>();
+        List<PlannedUnit> pendingUnits = new ArrayList<>(units);
 
-        for (PlannedUnit unit : units) {
-            List<String> venues = venuePool(unit.item().getType(), event.getLocation());
-            Placement chosen = findBestPlacement(unit, allCandidateSlots, venues, peTeachers, refereeLoad, occupiedVenueRef, occupiedAthleteSlots);
-            if (chosen == null) {
-                skippedItems.add(new AutoScheduleResultVO.SkippedItem(unit.item().getId(), unit.item().getName(), "赛事日期内场地与时段已排满"));
-                scheduledItemSet.remove(unit.item().getId());
-                continue;
-            }
-            if (chosen.athleteOverlap() > 0 && athleteConflictWarnedItems.add(unit.item().getName())) {
-                warnings.add("项目「" + unit.item().getName() + "」因参赛人数集中或日程较紧，部分场次存在选手兼项时段接近/重叠，请在发布前微调");
-            }
+        // 逐个时间段装入互不影响的场次：同一时段可使用不同场地、不同裁判并安排无兼项的参赛者并行开赛。
+        for (TimeSlot slot : candidateSlots) {
+            if (pendingUnits.isEmpty()) break;
+            Iterator<PlannedUnit> iterator = pendingUnits.iterator();
+            while (iterator.hasNext()) {
+                PlannedUnit unit = iterator.next();
+                if (hasPendingEarlierRound(unit, pendingUnits)) continue;
+                Placement chosen = findPlacementInSlot(unit, slot, venuePool(unit.item().getType(), event.getLocation()),
+                        peTeachers, refereeLoad, occupiedVenueRef, occupiedAthleteSlots);
+                if (chosen == null) continue;
 
-            Schedule schedule = new Schedule();
-            schedule.setEventId(event.getId());
-            schedule.setSportItemId(unit.item().getId());
-            schedule.setScheduleName(unit.scheduleName());
-            schedule.setRoundNo(unit.roundNo());
-            schedule.setGroupNo(unit.groupNo());
-            schedule.setMatchDate(chosen.slot().date());
-            schedule.setStartTime(chosen.slot().start());
-            schedule.setEndTime(chosen.slot().end());
-            schedule.setLocation(chosen.venue());
-            if (chosen.referee() != null) {
-                schedule.setRefereeId(chosen.referee().id());
-                schedule.setReferee(chosen.referee().name());
-                refereeLoad.put(chosen.referee().id(), refereeLoad.getOrDefault(chosen.referee().id(), 0) + 1);
-            }
-            schedule.setStatus(1);
-            schedule.setPublished(false);
-            schedule.setMatchesPublished(false);
-            schedule.setRemark("组委会一键自动排程生成（草稿）");
-            scheduleMapper.insert(schedule);
-            schedulesCreated++;
-            occupiedVenueRef.add(schedule);
-            for (Long uid : unit.athletes()) {
-                occupiedAthleteSlots.computeIfAbsent(uid, k -> new ArrayList<>()).add(chosen.slot());
-            }
+                Schedule schedule = new Schedule();
+                schedule.setEventId(event.getId());
+                schedule.setSportItemId(unit.item().getId());
+                schedule.setScheduleName(unit.scheduleName());
+                schedule.setRoundNo(unit.roundNo());
+                schedule.setGroupNo(unit.groupNo());
+                schedule.setMatchDate(chosen.slot().date());
+                schedule.setStartTime(chosen.slot().start());
+                schedule.setEndTime(chosen.slot().end());
+                schedule.setLocation(chosen.venue());
+                if (chosen.referee() != null) {
+                    schedule.setRefereeId(chosen.referee().id());
+                    schedule.setReferee(chosen.referee().name());
+                    refereeLoad.put(chosen.referee().id(), refereeLoad.getOrDefault(chosen.referee().id(), 0) + 1);
+                }
+                schedule.setStatus(1);
+                schedule.setPublished(false);
+                schedule.setMatchesPublished(false);
+                schedule.setRemark("组委会一键自动排程生成（草稿）");
+                scheduleMapper.insert(schedule);
+                schedulesCreated++;
+                iterator.remove();
+                scheduledItemIds.add(unit.item().getId());
+                occupiedVenueRef.add(schedule);
+                for (Long uid : unit.athletes()) {
+                    occupiedAthleteSlots.computeIfAbsent(uid, k -> new ArrayList<>()).add(chosen.slot());
+                }
 
-            if (unit.player1() != null && unit.player2() != null) {
-                SportMatch match = new SportMatch();
-                match.setEventId(event.getId());
-                match.setSportItemId(unit.item().getId());
-                match.setScheduleId(schedule.getId());
-                match.setRoundNo(unit.roundNo());
-                match.setRoundName(unit.scheduleName());
-                match.setGroupNo(unit.groupNo());
-                match.setPlayer1Id(unit.player1().captainUserId());
-                match.setPlayer2Id(unit.player2().captainUserId());
-                match.setMatchTime(chosen.slot().date().atTime(chosen.slot().start()));
-                match.setLocation(chosen.venue());
-                match.setStatus(1);
-                sportMatchMapper.insert(match);
-                matchesCreated++;
-            } else if (!unit.groupParticipants().isEmpty()) {
-                for (int i = 0; i < unit.groupParticipants().size(); i++) {
-                    EntryParticipant gp = unit.groupParticipants().get(i);
-                    jdbcTemplate.update("""
-                            INSERT INTO schedule_participant (schedule_id, event_id, sport_item_id, registration_id, user_id, lane_no, result_status)
-                            VALUES (?, ?, ?, ?, ?, ?, 'NORMAL')
-                            """, schedule.getId(), event.getId(), unit.item().getId(), gp.registrationId(), gp.captainUserId(), i + 1);
+                if (unit.player1() != null && unit.player2() != null) {
+                    SportMatch match = new SportMatch();
+                    match.setEventId(event.getId());
+                    match.setSportItemId(unit.item().getId());
+                    match.setScheduleId(schedule.getId());
+                    match.setRoundNo(unit.roundNo());
+                    match.setRoundName(unit.scheduleName());
+                    match.setGroupNo(unit.groupNo());
+                    match.setPlayer1Id(unit.player1().captainUserId());
+                    match.setPlayer2Id(unit.player2().captainUserId());
+                    match.setMatchTime(chosen.slot().date().atTime(chosen.slot().start()));
+                    match.setLocation(chosen.venue());
+                    match.setStatus(1);
+                    sportMatchMapper.insert(match);
+                    matchesCreated++;
+                } else if (!unit.groupParticipants().isEmpty()) {
+                    for (int i = 0; i < unit.groupParticipants().size(); i++) {
+                        EntryParticipant gp = unit.groupParticipants().get(i);
+                        jdbcTemplate.update("""
+                                INSERT INTO schedule_participant (schedule_id, event_id, sport_item_id, registration_id, user_id, lane_no, result_status)
+                                VALUES (?, ?, ?, ?, ?, ?, 'NORMAL')
+                                """, schedule.getId(), event.getId(), unit.item().getId(), gp.registrationId(), gp.captainUserId(), i + 1);
+                    }
                 }
             }
         }
 
-        return new AutoScheduleResultVO(schedulesCreated, matchesCreated, scheduledItemSet.size(), skippedItems, warnings);
+        Map<Long, Integer> unplacedCounts = new LinkedHashMap<>();
+        Map<Long, PlannedUnit> unplacedSamples = new LinkedHashMap<>();
+        for (PlannedUnit unit : pendingUnits) {
+            Long itemId = unit.item().getId();
+            unplacedCounts.merge(itemId, 1, Integer::sum);
+            unplacedSamples.putIfAbsent(itemId, unit);
+        }
+        for (Map.Entry<Long, Integer> entry : unplacedCounts.entrySet()) {
+            PlannedUnit sample = unplacedSamples.get(entry.getKey());
+            if (scheduledItemIds.contains(entry.getKey())) {
+                warnings.add("项目「" + sample.item().getName() + "」尚有 " + entry.getValue()
+                        + " 场未自动安排，请扩大每日排程时段或手动补排");
+            } else {
+                skippedItems.add(new AutoScheduleResultVO.SkippedItem(sample.item().getId(), sample.item().getName(),
+                        "所选日期与每日时段内无法同时满足场地、裁判和参赛者不冲突"));
+            }
+        }
+
+        return new AutoScheduleResultVO(schedulesCreated, matchesCreated, scheduledItemIds.size(), skippedItems, warnings);
     }
 
     /**
@@ -377,33 +412,39 @@ public class AutoScheduleService {
         }
     }
 
-    private record Placement(TimeSlot slot, String venue, ProjectCoachAccess.Coach referee, int athleteOverlap) {}
+    private record Placement(TimeSlot slot, String venue, ProjectCoachAccess.Coach referee) {}
 
-    private Placement findBestPlacement(
+    /**
+     * 在固定时间段内为该场次寻找可用资源。只有场地、裁判、参赛者三类冲突全部为零才允许排入；
+     * 资源不足时留给后续时间段，不再让步生成重叠冲突。
+     */
+    private Placement findPlacementInSlot(
             PlannedUnit unit,
-            List<TimeSlot> slots,
+            TimeSlot slot,
             List<String> venues,
             List<ProjectCoachAccess.Coach> peTeachers,
             Map<Long, Integer> refereeLoad,
             List<Schedule> occupiedVenueRef,
             Map<Long, List<TimeSlot>> occupiedAthleteSlots
     ) {
-        Placement fallback = null;
-        for (TimeSlot slot : slots) {
-            int overlap = countAthleteOverlap(unit.athletes(), slot, occupiedAthleteSlots);
-            for (String venue : venues) {
-                if (hasVenueConflict(slot, venue, occupiedVenueRef)) continue;
-                ProjectCoachAccess.Coach referee = pickFreeReferee(slot, peTeachers, refereeLoad, occupiedVenueRef);
-                if (!peTeachers.isEmpty() && referee == null) continue;
-                if (overlap == 0) {
-                    return new Placement(slot, venue, referee, 0);
-                }
-                if (fallback == null || overlap < fallback.athleteOverlap()) {
-                    fallback = new Placement(slot, venue, referee, overlap);
-                }
+        if (countAthleteOverlap(unit.athletes(), slot, occupiedAthleteSlots) > 0) return null;
+        for (String venue : venues) {
+            if (hasVenueConflict(slot, venue, occupiedVenueRef)) continue;
+            ProjectCoachAccess.Coach referee = pickFreeReferee(slot, peTeachers, refereeLoad, occupiedVenueRef);
+            if (!peTeachers.isEmpty() && referee == null) continue;
+            return new Placement(slot, venue, referee);
+        }
+        return null;
+    }
+
+    private boolean hasPendingEarlierRound(PlannedUnit unit, List<PlannedUnit> pending) {
+        for (PlannedUnit other : pending) {
+            if (other != unit && Objects.equals(other.item().getId(), unit.item().getId())
+                    && other.roundNo() < unit.roundNo()) {
+                return true;
             }
         }
-        return fallback;
+        return false;
     }
 
     private boolean hasVenueConflict(TimeSlot slot, String venue, List<Schedule> occupied) {
@@ -500,6 +541,12 @@ public class AutoScheduleService {
         return "第1轮";
     }
 
+    private int nextBracketSize(int entryCount) {
+        int size = 1;
+        while (size < entryCount) size <<= 1;
+        return size;
+    }
+
     private Map<Long, List<EntryParticipant>> loadApprovedParticipants(Long eventId) {
         List<Registration> regs = registrationMapper.selectList(new LambdaQueryWrapper<Registration>()
                 .eq(Registration::getEventId, eventId)
@@ -543,27 +590,35 @@ public class AutoScheduleService {
         return byItem;
     }
 
-    private Set<Long> athletesForExistingSchedule(Schedule schedule, Map<Long, List<EntryParticipant>> itemEntries) {
+    private Set<Long> athletesForExistingSchedule(Schedule schedule, List<EntryParticipant> entries) {
         List<SportMatch> matches = sportMatchMapper.selectList(new LambdaQueryWrapper<SportMatch>()
                 .eq(SportMatch::getScheduleId, schedule.getId())
                 .ne(SportMatch::getStatus, 4));
-        List<EntryParticipant> entries = itemEntries.getOrDefault(schedule.getSportItemId(), List.of());
-        if (!matches.isEmpty()) {
-            Set<Long> captains = new HashSet<>();
-            for (SportMatch m : matches) {
-                if (m.getPlayer1Id() != null) captains.add(m.getPlayer1Id());
-                if (m.getPlayer2Id() != null) captains.add(m.getPlayer2Id());
-            }
+        Set<Long> captains = new HashSet<>();
+        for (SportMatch m : matches) {
+            if (m.getPlayer1Id() != null) captains.add(m.getPlayer1Id());
+            if (m.getPlayer2Id() != null) captains.add(m.getPlayer2Id());
+        }
+        // 分组预赛、排名赛没有对阵，参与者以本场参赛名单为准；
+        // 不能用整个项目的全部报名者当成本场占用者，否则会误伤可并行的场次。
+        List<Map<String, Object>> participants = jdbcTemplate.queryForList(
+                "SELECT user_id FROM schedule_participant WHERE schedule_id=?", schedule.getId());
+        for (Map<String, Object> row : participants) {
+            Object userId = row.get("user_id");
+            if (userId instanceof Number number) captains.add(number.longValue());
+        }
+        if (captains.isEmpty()) {
+            // 兼容尚未写参赛名单的旧赛程：无法确定参与范围时保守地视为整个项目占用。
             Set<Long> athletes = new HashSet<>();
-            for (EntryParticipant entry : entries) {
-                if (captains.contains(entry.captainUserId())) {
-                    athletes.addAll(entry.memberUserIds());
-                }
-            }
+            entries.forEach(e -> athletes.addAll(e.memberUserIds()));
             return athletes;
         }
-        Set<Long> athletes = new HashSet<>();
-        entries.forEach(e -> athletes.addAll(e.memberUserIds()));
+        Set<Long> athletes = new HashSet<>(captains);
+        for (EntryParticipant entry : entries) {
+            if (captains.contains(entry.captainUserId())) {
+                athletes.addAll(entry.memberUserIds());
+            }
+        }
         return athletes;
     }
 }
