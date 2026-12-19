@@ -29,6 +29,7 @@ export interface AssignedProject {
   participationMode?: string
   competitionFormat?: string
   eventStatus: number
+  participationScope?: string
   approvedCount: number
   resultCount: number
   publishedCount: number
@@ -48,8 +49,11 @@ export interface LoginVO {
   collegeId?: number
   assignedProjectIds?: number[]
   assignedProjects?: AssignedProject[]
+  historicalProjects?: AssignedProject[]
   collegeResponsible?: boolean
+  hasCollegeReviewAccess?: boolean
   projectResponsible?: boolean
+  hasResultManagementAccess?: boolean
   assignedProjectCount?: number
   studentNo?: string
   college?: string

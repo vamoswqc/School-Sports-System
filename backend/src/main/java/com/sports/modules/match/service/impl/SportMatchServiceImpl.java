@@ -13,8 +13,9 @@ import com.sports.modules.registration.entity.Registration;
 import com.sports.modules.registration.mapper.RegistrationMapper;
 import com.sports.modules.schedule.entity.Schedule;
 import com.sports.modules.schedule.mapper.ScheduleMapper;
-import java.util.ArrayList;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Collections;
 import com.sports.modules.match.entity.SportMatch;
 import com.sports.modules.match.mapper.SportMatchMapper;
@@ -33,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -58,7 +60,7 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
 
     @Override
     public IPage<SportMatchVO> pageMatches(Integer current, Integer size, Long eventId,
-                                           Long sportItemId, Long scheduleId, Integer roundNo, Integer status, boolean onlyMine) {
+                                           Long sportItemId, Long scheduleId, Integer roundNo, Integer status, List<Long> sportItemIds, boolean onlyMine) {
         Page<SportMatch> page = new Page<>(current, size);
         LambdaQueryWrapper<SportMatch> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(eventId != null, SportMatch::getEventId, eventId)
@@ -68,6 +70,12 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
                 .eq(status != null, SportMatch::getStatus, status)
                 .orderByAsc(SportMatch::getMatchTime)
                 .orderByAsc(SportMatch::getId);
+        if (sportItemIds != null) {
+            // 成绩页按“当前负责 / 历史负责”传入本次可查看的项目范围；空集合表示无项目可查
+            List<Long> scopedIds = sportItemIds.stream().filter(id -> id != null && id > 0).distinct().toList();
+            if (scopedIds.isEmpty()) wrapper.eq(SportMatch::getId, -1L);
+            else wrapper.in(SportMatch::getSportItemId, scopedIds);
+        }
         if (onlyMine && SecurityUtils.isTeacher()) {
             List<Long> owned = projectCoaches.assignedProjectIds(SecurityUtils.getUserId());
             if (owned.isEmpty()) {
@@ -195,8 +203,8 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         if (SecurityUtils.isTeacher()) {
             Event event = eventAccess.lock(old.getEventId());
             eventAccess.requireCompetitionOperator(event);
-            if (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED) {
-                throw new BusinessException("赛事开始后才能录入或修改比分");
+            if (event.getStatus() != EventAccess.ONGOING) {
+                throw new BusinessException("仅进行中的赛事允许录入或修改比分");
             }
             projectCoaches.requireAssigned(old.getSportItemId());
         } else {
@@ -256,8 +264,8 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         }
         if (first != null) {
             Event event = eventService.getById(match.getEventId());
-            if (event == null || (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED)) {
-                throw new BusinessException("赛事开始后才能录入或修改比分");
+            if (event == null || event.getStatus() != EventAccess.ONGOING) {
+                throw new BusinessException("仅进行中的赛事允许录入或修改比分");
             }
             if (!Boolean.TRUE.equals(schedule.getMatchesPublished())) {
                 throw new BusinessException("请先由赛事组织者发布本轮对阵后再录入比分");
@@ -395,8 +403,8 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
         requireOrganizer();
         Event event = eventAccess.lock(eventId);
         eventAccess.requireCompetitionOperator(event);
-        if (!List.of(EventAccess.REGISTRATION, EventAccess.ONGOING, EventAccess.ENDED).contains(event.getStatus())) {
-            throw new BusinessException("只能处理已发布赛事的对阵");
+        if (!List.of(EventAccess.REGISTRATION, EventAccess.ONGOING).contains(event.getStatus())) {
+            throw new BusinessException("只能处理未结束且已发布赛事的对阵");
         }
         SportItem item = sportItemService.getById(sportItemId);
         if (item == null || !item.needsMatch() || !Objects.equals(item.getEventId(), eventId) || roundNo < 1) {
@@ -463,7 +471,23 @@ public class SportMatchServiceImpl extends ServiceImpl<SportMatchMapper, SportMa
                 || roundSlots(eventId, itemId, roundNo - 1).stream().anyMatch(slot -> !completedSlots.contains(slot.getId()))) {
             throw new BusinessException("上一轮须全部结束并决出胜者，才能编排下一轮");
         }
-        return previous.stream().map(SportMatch::getWinnerId).distinct().toList();
+        // 淘汰赛人数不是 2 的幂时按签位轮空：上一轮没有实际对阵的参赛者也进入下一轮。
+        // 轮空不在 sport_match 中造一条假比赛，而是根据上一轮参赛范围和已编排双方推算。
+        return advancingEntrants(roundPlayers(eventId, itemId, roundNo - 1), previous);
+    }
+
+    static List<Long> advancingEntrants(List<Long> previousEntrants, List<SportMatch> previousMatches) {
+        Set<Long> advanced = new LinkedHashSet<>();
+        Set<Long> played = new HashSet<>();
+        for (SportMatch match : previousMatches) {
+            if (match.getWinnerId() != null) advanced.add(match.getWinnerId());
+            played.add(match.getPlayer1Id());
+            played.add(match.getPlayer2Id());
+        }
+        for (Long entrant : previousEntrants) {
+            if (!played.contains(entrant)) advanced.add(entrant);
+        }
+        return new ArrayList<>(advanced);
     }
 
     private int roundOf(Schedule schedule) {

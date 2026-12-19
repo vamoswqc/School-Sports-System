@@ -1,6 +1,6 @@
 <template>
-  <div class="page-container">
-    <el-card shadow="never">
+  <div class="page-container management-page">
+    <el-card shadow="never" class="management-panel">
       <el-tabs v-model="activeTab">
         <el-tab-pane label="全部账号" name="accounts">
           <!-- 搜索表单 -->
@@ -39,12 +39,12 @@
               指定学院负责人
             </el-button>
             <el-button v-else type="primary" @click="handleAdd()">
-              <el-icon><Plus /></el-icon>{{ queryParams.role === 'TEACHER' ? '新增教练账号' : '新增用户' }}
+              <el-icon><Plus /></el-icon>{{ queryParams.role === 'TEACHER' ? '新增教师账号' : '新增用户' }}
             </el-button>
           </div>
 
           <!-- 数据表格 -->
-          <el-table :data="tableData" v-loading="loading" border stripe>
+          <el-table :data="tableData" v-loading="loading" class="management-table">
             <el-table-column prop="realName" label="姓名" width="100" />
             <el-table-column prop="roleName" label="角色" width="112">
               <template #default="{ row }">
@@ -101,7 +101,7 @@
               <el-icon><Plus /></el-icon>新增学院
             </el-button>
           </div>
-          <el-table v-loading="managedCollegesLoading" :data="visibleColleges" border stripe
+          <el-table v-loading="managedCollegesLoading" :data="visibleColleges" class="management-table"
             :empty-text="collegeSearch.trim() ? '没有匹配的学院或负责人' : '暂无学院'">
             <el-table-column prop="name" label="学院名称" min-width="145" show-overflow-tooltip />
             <el-table-column label="负责人姓名" min-width="115">
@@ -155,7 +155,7 @@
       :close-on-click-modal="!submitLoading" :close-on-press-escape="!submitLoading">
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="100px">
         <el-form-item v-if="createForCollege?.responsibleTeacher" label="当前负责人">
-          创建后将接替 {{ createForCollege.responsibleTeacher.realName }} 的负责人职责
+          创建后将接替 {{ createForCollege.responsibleTeacher.realName }} 担任学院负责人
         </el-form-item>
         <el-form-item v-if="formData.role !== 'TEACHER' || (editingId && !teacherWorkNumberLocked)" label="登录账号" prop="username">
           <el-input v-model="formData.username" placeholder="请输入登录账号" :disabled="!!editingId" />
@@ -172,7 +172,7 @@
             <el-select v-model="formData.role" placeholder="请选择">
               <el-option v-for="role in accountRoles" :key="role" :label="roleLabel(role)" :value="role" />
             </el-select>
-            <div class="account-role-hint">学院负责人在「学院与负责人」中指定。</div>
+            <div class="account-role-hint">请在「学院与负责人」中指定。</div>
           </div>
         </el-form-item>
         <el-form-item v-if="formData.role === 'STUDENT' || formData.role === 'TEACHER'"
@@ -215,19 +215,19 @@
       :close-on-click-modal="!responsibleSaving" :close-on-press-escape="!responsibleSaving">
       <el-form v-if="responsibleCollege" v-loading="eligibleTeachersLoading" label-width="72px">
         <el-form-item label="学院">{{ responsibleCollege.name }}</el-form-item>
-        <el-form-item v-if="responsibleCollege.responsibleTeacher" label="当前负责">
+        <el-form-item v-if="responsibleCollege.responsibleTeacher" label="当前负责人">
           {{ responsibleCollege.responsibleTeacher.realName }}
         </el-form-item>
-        <el-form-item label="教练账号">
-          <el-select v-model="selectedTeacherId" filterable placeholder="按姓名或工号选择教练"
-            :disabled="responsibleSaving" no-data-text="本学院暂无可选教练账号">
+        <el-form-item label="教师账号">
+          <el-select v-model="selectedTeacherId" filterable placeholder="按姓名或工号选择教师"
+            :disabled="responsibleSaving" no-data-text="本学院暂无可选教师账号">
             <el-option v-for="teacher in eligibleTeachers" :key="teacher.id"
               :label="teacher.workNumber ? teacher.realName + ' · ' + teacher.workNumber : teacher.realName" :value="teacher.id" />
           </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="responsibleSaving" @click="startResponsibleAccount">新建教练账号</el-button>
+        <el-button :disabled="responsibleSaving" @click="startResponsibleAccount">新建教师账号</el-button>
         <el-button type="primary" :disabled="eligibleTeachersLoading || !selectedTeacherId" :loading="responsibleSaving"
           @click="assignResponsibleTeacher">确认指定</el-button>
       </template>
@@ -540,7 +540,7 @@ function handleAdd(college?: ManagedCollege) {
   createForCollege.value = college ?? null
   teacherWorkNumberLocked.value = false
   const teacher = !!college || queryParams.role === 'TEACHER'
-  dialogTitle.value = college ? '新建学院负责人账号' : teacher ? '新增教练账号' : '新增用户'
+    dialogTitle.value = college ? '新建学院负责人账号' : teacher ? '新增教师账号' : '新增用户'
   Object.assign(formData, {
     username: '', password: '', realName: '', role: teacher ? 'TEACHER' : 'STUDENT',
     studentNo: '', collegeId: college?.id ?? queryParams.collegeId, className: '', phone: '', email: '', gender: 'M'
@@ -552,7 +552,7 @@ function handleEdit(row: EditableAccount, fromCollege = false) {
   createForCollege.value = null
   editingCollegeAccount.value = fromCollege || isAssignedTeacher(row)
   editingId.value = row.id
-  dialogTitle.value = editingCollegeAccount.value ? '编辑学院负责人账号' : row.role === 'TEACHER' ? '编辑教练账号' : '编辑用户'
+    dialogTitle.value = editingCollegeAccount.value ? '编辑学院负责人账号' : row.role === 'TEACHER' ? '编辑教师账号' : '编辑用户'
   teacherWorkNumberLocked.value = row.role === 'TEACHER' && !!row.studentNo && row.studentNo === row.username
   Object.assign(formData, {
     username: row.username, password: '', realName: row.realName, role: row.role,
@@ -565,7 +565,7 @@ function handleEdit(row: EditableAccount, fromCollege = false) {
 async function handleSubmit() {
   if (!formRef.value || submitLoading.value) return
   if (formData.role === 'TEACHER' && !formData.collegeId) {
-    ElMessage.warning('请选择教练所属学院')
+    ElMessage.warning('请选择教师所属学院')
     return
   }
   if (!editingId.value && formData.role === 'TEACHER' && (formData.studentNo ?? '').trim().length < 4) {
@@ -583,7 +583,7 @@ async function handleSubmit() {
       const teacher = formData.role === 'TEACHER'
       const path = college ? `/colleges/${college.id}/responsible-teacher` : '/users'
       await post(path, { ...formData, username: teacher ? undefined : formData.username, college: undefined })
-      ElMessage.success(college ? '教练账号已创建并设为学院负责人' : teacher ? '教练账号已创建，可使用工号登录' : '创建成功')
+    ElMessage.success(college ? '教师账号已创建并设为学院负责人' : teacher ? '教师账号已创建，可使用工号登录' : '创建成功')
     }
     dialogVisible.value = false
     await Promise.all([loadData(), activeTab.value === 'colleges' ? loadManagedColleges() : undefined])

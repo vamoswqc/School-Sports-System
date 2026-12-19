@@ -1,6 +1,9 @@
 package com.sports.modules.result.controller;
 
 import com.alibaba.excel.EasyExcel;
+import com.alibaba.excel.ExcelWriter;
+import com.alibaba.excel.write.metadata.WriteSheet;
+import com.alibaba.excel.write.style.column.LongestMatchColumnWidthStyleStrategy;
 import com.sports.common.result.PageResult;
 import com.sports.common.result.Result;
 import com.sports.modules.result.dto.ResultExportRow;
@@ -22,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -60,10 +64,12 @@ public class CompetitionResultController {
             @RequestParam(defaultValue = "10") Integer size,
             @RequestParam(required = false) Long eventId,
             @RequestParam(required = false) Long sportItemId,
+            @RequestParam(required = false) List<Long> sportItemIds,
             @RequestParam(required = false) Long userId,
-            @RequestParam(required = false) Boolean published) {
+            @RequestParam(required = false) Boolean published,
+            @RequestParam(required = false) String keyword) {
         return Result.success(PageResult.of(competitionResultService.pageResultsVO(
-                current, size, eventId, sportItemId, userId, published)));
+                current, size, eventId, sportItemId, sportItemIds, userId, published, keyword)));
     }
 
     @Operation(summary = "获取成绩排名")
@@ -73,21 +79,22 @@ public class CompetitionResultController {
         return Result.success(competitionResultService.getRankingByEventAndItem(eventId, sportItemId));
     }
 
-    @Operation(summary = "获取学生可浏览的已发布赛事和项目")
+    @Operation(summary = "获取可浏览的已发布赛事和项目")
     @GetMapping("/published/projects")
-    @PreAuthorize("hasRole('STUDENT')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'EVENT_ADMIN', 'SUPER_ADMIN')")
     public Result<List<PublishedResultVO.Project>> listPublishedProjects() {
         return Result.success(competitionResultService.listPublishedProjects());
     }
 
     @Operation(summary = "分页浏览已发布的项目成绩")
     @GetMapping("/published")
-    @PreAuthorize("hasRole('STUDENT')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'EVENT_ADMIN', 'SUPER_ADMIN')")
     public Result<PageResult<PublishedResultVO>> pagePublishedResults(@RequestParam Long eventId,
             @RequestParam Long sportItemId, @RequestParam(defaultValue = "1") Integer current,
             @RequestParam(defaultValue = "20") Integer size) {
+        Long viewerId = SecurityUtils.isStudent() ? SecurityUtils.getUserId() : null;
         return Result.success(PageResult.of(competitionResultService.pagePublishedResults(
-                current, size, eventId, sportItemId, SecurityUtils.getUserId())));
+                current, size, eventId, sportItemId, viewerId)));
     }
 
     @Operation(summary = "获取我的成绩")
@@ -170,8 +177,10 @@ public class CompetitionResultController {
     @GetMapping("/export")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public void exportResults(@RequestParam(required = false) Long eventId,
+                              @RequestParam(required = false) List<Long> sportItemIds,
                               HttpServletResponse response) throws IOException {
         List<ResultExportRow> rows = competitionResultService.listResultsVO(eventId).stream()
+                .filter(vo -> sportItemIds == null || sportItemIds.isEmpty() || sportItemIds.contains(vo.getSportItemId()))
                 .map(vo -> {
                     ResultExportRow row = new ResultExportRow();
                     row.setEventName(vo.getEventName());
@@ -203,6 +212,7 @@ public class CompetitionResultController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
     public void downloadTemplate(@RequestParam(required = false) Long eventId,
                                  @RequestParam(required = false) Long sportItemId,
+                                 @RequestParam(defaultValue = "false") boolean blank,
                                  HttpServletResponse response) throws IOException {
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setCharacterEncoding("utf-8");
@@ -214,13 +224,46 @@ public class CompetitionResultController {
                     .doWrite(List.of());
             return;
         }
-        CompetitionResultService.ImportTemplate tpl = competitionResultService.buildImportTemplate(eventId, sportItemId);
+        CompetitionResultService.ImportTemplate tpl = competitionResultService.buildImportTemplate(eventId, sportItemId, blank);
         String fileName = URLEncoder.encode(tpl.fileName(), StandardCharsets.UTF_8).replaceAll("\\+", "%20");
         response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + fileName);
         EasyExcel.write(response.getOutputStream())
                 .head(tpl.head())
+                .registerWriteHandler(new LongestMatchColumnWidthStyleStrategy())
                 .sheet(tpl.sheetName())
                 .doWrite(tpl.rows());
+    }
+
+    @Operation(summary = "批量下载成绩导入模板（每个项目一个 Sheet）")
+    @GetMapping("/templates")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'EVENT_ADMIN', 'TEACHER')")
+    public void downloadTemplates(@RequestParam Long eventId, @RequestParam List<Long> sportItemIds,
+                                  @RequestParam(defaultValue = "false") boolean blank,
+                                  HttpServletResponse response) throws IOException {
+        List<CompetitionResultService.ImportTemplate> templates = new ArrayList<>();
+        for (Long sportItemId : sportItemIds) {
+            templates.add(competitionResultService.buildImportTemplate(eventId, sportItemId, blank));
+        }
+        if (templates.isEmpty()) {
+            throw new IllegalArgumentException("请选择要导出成绩文件的项目");
+        }
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setCharacterEncoding("utf-8");
+        String fileName = URLEncoder.encode("已选项目-成绩导入模板.xlsx", StandardCharsets.UTF_8).replaceAll("\\+", "%20");
+        response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + fileName);
+        ExcelWriter writer = EasyExcel.write(response.getOutputStream()).build();
+        try {
+            for (int i = 0; i < templates.size(); i++) {
+                CompetitionResultService.ImportTemplate tpl = templates.get(i);
+                String base = tpl.fileName().replace(".xlsx", "").replaceAll("[\\\\/:*?\\[\\]]", "_");
+                String sheetName = (base.length() > 31 ? base.substring(0, 31) : base);
+                WriteSheet sheet = EasyExcel.writerSheet(i, sheetName).head(tpl.head())
+                        .registerWriteHandler(new LongestMatchColumnWidthStyleStrategy()).build();
+                writer.write(tpl.rows(), sheet);
+            }
+        } finally {
+            writer.finish();
+        }
     }
 
     @Operation(summary = "导入成绩Excel")

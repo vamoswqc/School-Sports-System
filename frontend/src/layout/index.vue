@@ -9,17 +9,34 @@
         <img :src="logo" alt="logo" class="logo-img" />
         <div v-show="!isCollapse || isCompact" class="logo-text">校园体育<span>赛事管理平台</span></div>
       </div>
+      <div v-if="isCompact && identityBadges.length" class="aside-identity">
+        <span class="aside-user-name">{{ userStore.userInfo?.realName || userStore.userInfo?.username }}</span>
+        <div class="aside-badges">
+          <span v-for="badge in identityBadges" :key="badge.text" class="aside-role-pill">{{ badge.text }}</span>
+        </div>
+      </div>
       <div v-show="!isCollapse || isCompact" class="nav-label">工作空间</div>
       <el-menu
         :default-active="activeMenu"
+        :default-openeds="defaultOpenMenus"
         :collapse="isCollapse && !isCompact"
         :collapse-transition="false"
         router
       >
-        <template v-for="route in menuRoutes" :key="route.path">
-          <el-menu-item v-if="!route.meta?.hidden" :index="route.path" :route="menuTarget(route)">
-            <el-icon><component :is="route.meta?.icon" /></el-icon>
-            <template #title>{{ displayTitle(route.meta, route.name) }}</template>
+        <template v-for="item in navItems" :key="item.index">
+          <el-sub-menu v-if="item.children && item.children.length" :index="item.index" popper-class="aside-submenu-popper">
+            <template #title>
+              <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
+              <span>{{ item.title }}</span>
+            </template>
+            <el-menu-item v-for="child in item.children" :key="child.index" :index="child.index" :route="child.to">
+              <span class="submenu-dot" aria-hidden="true"></span>
+              <template #title>{{ child.title }}</template>
+            </el-menu-item>
+          </el-sub-menu>
+          <el-menu-item v-else :index="item.index" :route="item.to">
+            <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
+            <template #title>{{ item.title }}</template>
           </el-menu-item>
         </template>
       </el-menu>
@@ -37,10 +54,13 @@
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
             <el-breadcrumb-item v-if="userStore.isStudent && currentRoute.name === 'EventDetail'" :to="{ name: 'Events' }">
-              赛事浏览
+              赛事中心
+            </el-breadcrumb-item>
+            <el-breadcrumb-item v-if="parentBreadcrumb">
+              {{ parentBreadcrumb }}
             </el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentRoute.path !== '/dashboard' && currentRoute.meta?.title">
-              {{ displayTitle(currentRoute.meta, currentRoute.name) }}
+              {{ pageTitle }}
             </el-breadcrumb-item>
           </el-breadcrumb>
           <el-button v-if="returnLabel && currentRoute.name !== 'StudentResults'" :icon="ArrowLeft" size="small"
@@ -57,8 +77,8 @@
                   </button>
                 </template>
                 <div class="assigned-popover">
-                  <div class="assigned-popover-title">我负责的运动项目</div>
-                  <div v-if="!userStore.assignedProjects.length" class="assigned-popover-empty">暂无进行中负责项目</div>
+                  <div class="assigned-popover-title">负责项目</div>
+                  <div v-if="!userStore.assignedProjects.length" class="assigned-popover-empty">暂无负责项目</div>
                   <button v-for="project in userStore.assignedProjects" :key="project.id" type="button"
                     class="assigned-popover-item" @click="goToAssignedProject(project)">
                     <div class="assigned-popover-main">
@@ -86,7 +106,10 @@
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
+                <el-dropdown-item disabled class="account-dropdown-identity">
+                  {{ userStore.userInfo?.realName || userStore.userInfo?.username }} · {{ identityBadges.map(b => b.text).join(' / ') || roleLabel }}
+                </el-dropdown-item>
+                <el-dropdown-item divided command="profile">个人中心</el-dropdown-item>
                 <el-dropdown-item command="password">修改密码</el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -98,7 +121,7 @@
       <!-- 主内容区 -->
       <el-main class="layout-main">
         <div v-if="pageDescription" class="page-intro">
-          <div><span class="page-eyebrow">校园体育 / {{ roleLabel }}</span><h1>{{ displayTitle(currentRoute.meta, currentRoute.name) }}</h1><p>{{ pageDescription }}</p></div>
+          <div><span class="page-eyebrow">校园体育 / {{ roleLabel }}<template v-if="parentBreadcrumb"> · {{ parentBreadcrumb }}</template></span><h1>{{ pageTitle }}</h1><p>{{ pageDescription }}</p></div>
           <span class="page-intro-mark" aria-hidden="true"><el-icon><component :is="currentRoute.meta?.icon || 'Trophy'" /></el-icon></span>
         </div>
         <router-view v-slot="{ Component }">
@@ -115,7 +138,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import logo from '@/assets/logo.svg'
 import { useRoute, useRouter } from 'vue-router'
-import type { RouteMeta, RouteRecordRaw } from 'vue-router'
+import type { RouteLocationRaw, RouteMeta, RouteRecordRaw } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
@@ -135,32 +158,154 @@ const compactMedia = window.matchMedia('(max-width: 760px)')
 function updateCompact() { isCompact.value = compactMedia.matches; mobileOpen.value = false }
 onMounted(() => compactMedia.addEventListener('change', updateCompact))
 onUnmounted(() => compactMedia.removeEventListener('change', updateCompact))
-watch(() => route.path, () => { mobileOpen.value = false })
+watch(() => route.fullPath, () => { mobileOpen.value = false })
 const roleLabel = computed(() => ({ ADMIN: '系统管理员', EVENT_ADMIN: '赛事组织者', TEACHER: '教师', STUDENT: '学生' }[userStore.userInfo?.role || ''] || '校园体育'))
+const teacherRegistrationView = computed<'public' | 'college' | 'project'>(() => {
+  const raw = String(route.query.view || '').toLowerCase()
+  if (raw === 'public') return 'public'
+  if (raw === 'project' && userStore.isSportsTeacher) return 'project'
+  // 所有教师默认进入本院报名审核；‘负责项目报名’仅体育学院/体育部教师可进入
+  return 'college'
+})
+const organizerRegistrationView = computed<'all' | 'public'>(() =>
+  String(route.query.view || '').toLowerCase() === 'public' ? 'public' : 'all'
+)
+const teacherResultTab = computed<'manage' | 'published' | 'records'>(() => {
+  const raw = String(route.query.tab || '').toLowerCase()
+  if (raw === 'published') return 'published'
+  if (raw === 'records') return 'records'
+  if (raw === 'manage' && userStore.canAccessResultManagement) return 'manage'
+  if (userStore.canAccessResultManagement) return 'manage'
+  return 'published'
+})
+const studentResultTab = computed<'mine' | 'published' | 'records'>(() => {
+  const raw = String(route.query.tab || '').toLowerCase()
+  if (raw === 'published') return 'published'
+  if (raw === 'records') return 'records'
+  return 'mine'
+})
+const parentBreadcrumb = computed(() => {
+  if (route.name === 'Registrations' || route.name === 'MyRegistrations') return '报名中心'
+  if (route.name === 'Results' || route.name === 'StudentResults' || route.name === 'SchoolRecordManagement') {
+    return '成绩中心'
+  }
+  return ''
+})
+const pageTitle = computed(() => {
+  if (route.name === 'Registrations') {
+    if (userStore.isStudent || userStore.isSystemAdmin) return '参赛名单公示'
+    if (userStore.isEventOrganizer) {
+      return organizerRegistrationView.value === 'public' ? '参赛名单公示' : '全校报名审核'
+    }
+    if (userStore.isCoach) {
+      return {
+        public: '参赛名单公示',
+        college: '本院报名审核',
+        project: '负责项目报名'
+      }[teacherRegistrationView.value]
+    }
+  }
+  if (route.name === 'Results' && userStore.isCoach) {
+    return {
+      manage: '负责项目成绩',
+      published: '全校公示成绩',
+      records: '校纪录'
+    }[teacherResultTab.value]
+  }
+  if (route.name === 'StudentResults') {
+    if (userStore.isStudent) {
+      return {
+        mine: '我的成绩',
+        published: '全校公示成绩',
+        records: '校纪录'
+      }[studentResultTab.value]
+    }
+    return route.query.tab === 'records' ? '校纪录' : '全校公示成绩'
+  }
+  if (route.name === 'SchoolRecordManagement') {
+    if (userStore.isEventOrganizer) return '校纪录核定'
+    return userStore.isCoach ? '校纪录提报记录' : '校纪录'
+  }
+  return String(displayTitle(currentRoute.value.meta, currentRoute.value.name) || '')
+})
 const pageDescription = computed(() => ({
-  News: userStore.isSystemAdmin
-    ? '发布和维护全平台系统公告，及时同步校园体育运行通知。'
-    : userStore.isEventOrganizer
-      ? '发布赛事动态与比赛通知，让校园体育信息及时传达。'
-      : '了解赛事动态，及时获取校园体育新闻与通知。',
   Registrations: userStore.isEventOrganizer
-    ? '集中处理全校公开赛报名审核，跟进学院代表赛审核进度。'
-    : '集中查看本院参赛报名，跟进审核进度与参赛名单。',
-  MyRegistrations: '查看我的参赛项目，掌握每一份报名的审核进度。',
+    ? (organizerRegistrationView.value === 'public'
+      ? '查看各赛事正式参赛名单。'
+      : '审核校园公开赛报名，查看学院代表赛审核进度。')
+    : userStore.isCoach
+      ? (teacherRegistrationView.value === 'college'
+        ? '查看本院在学院代表赛中的报名记录及审核进度。'
+        : teacherRegistrationView.value === 'project'
+          ? '审核负责项目报名，查看负责项目名单。'
+          : '查看各赛事正式参赛名单。')
+      : '查看各赛事正式参赛名单。',
+  MyRegistrations: '查看报名审核进度与参赛信息。',
   Results: userStore.isEventOrganizer
-    ? '跨赛事查看各项目成绩与发布进度，核定校纪录。'
-    : userStore.isProjectResponsible
-      ? '记录每一次拼搏，管理负责项目的成绩录入与发布。'
-      : '查看各赛事项目成绩与校纪录。',
-  StudentResults: '查看比赛成绩与排名，见证每一次进步。',
-  Users: '管理平台账号与学院信息，协同开展校园赛事。',
-  Statistics: '从赛事到参与情况，通过数据了解校园体育。',
+    ? '查看各项目成绩与发布进度。'
+    : teacherResultTab.value === 'manage'
+      ? (userStore.isProjectResponsible
+        ? '管理当前负责项目成绩，查看历史负责项目记录。'
+        : '查看历史负责项目成绩。')
+      : teacherResultTab.value === 'records'
+        ? '查看校纪录及历史突破成绩。'
+        : '查看全校公示成绩。',
+  SchoolRecordManagement: userStore.isEventOrganizer
+    ? '核验校纪录申报，维护校纪录榜。'
+    : '查看校纪录申报与审核进度。',
+  StudentResults: userStore.isStudent
+    ? (studentResultTab.value === 'mine'
+      ? '查看个人与团队成绩及排名。'
+      : studentResultTab.value === 'records'
+        ? '查看校纪录及历史突破成绩。'
+        : '查看全校公示成绩。')
+    : (route.query.tab === 'records'
+      ? '查看校纪录及历史突破成绩。'
+      : '查看全校公示成绩。'),
+  Users: '管理平台账号与学院信息。',
+  Statistics: '查看赛事与参与情况统计。',
   Profile: '管理个人资料与账号信息。'
 } as Record<string, string>)[String(route.name)] || '')
 
 const activeMenu = computed(() => {
-  if (userStore.isEventOrganizer && route.name === 'SportItems' && route.query.fromSchedule === '1') return 'schedules'
+  if (userStore.isEventOrganizer) {
+    if (route.name === 'SportItems' && route.query.fromSchedule === '1') return 'schedules'
+    if (route.name === 'Registrations') return `registrations:${organizerRegistrationView.value}`
+    if (route.name === 'Results') return 'results:overview'
+    if (route.name === 'StudentResults') return 'results:published'
+    if (route.name === 'SchoolRecordManagement') return 'results:records-manage'
+  }
+  if (userStore.isCoach) {
+    if (route.name === 'Registrations') return `registrations:${teacherRegistrationView.value}`
+    if (route.name === 'Results') return `results:${teacherResultTab.value}`
+    if (route.name === 'SchoolRecordManagement') {
+      return userStore.canAccessResultManagement ? 'results:manage' : 'results:records'
+    }
+    if (route.name === 'StudentResults') {
+      return route.query.tab === 'records' ? 'results:records' : 'results:published'
+    }
+  }
+  if (userStore.isStudent) {
+    if (route.name === 'MyRegistrations') return 'registrations:mine'
+    if (route.name === 'Registrations') return 'registrations:public'
+    if (route.name === 'StudentResults') return `results:${studentResultTab.value}`
+  }
+  if (userStore.isSystemAdmin) {
+    if (route.name === 'Registrations') return 'registrations:public'
+    if (route.name === 'StudentResults') {
+      return route.query.tab === 'records' ? 'results:records' : 'results:published'
+    }
+    if (route.name === 'SchoolRecordManagement') return 'results:records'
+  }
   return String(route.meta.activeMenu || route.path.slice(1))
+})
+const defaultOpenMenus = computed(() => {
+  const opened: string[] = []
+  if (route.name === 'Registrations' || route.name === 'MyRegistrations') opened.push('registrations')
+  if (route.name === 'Results' || route.name === 'StudentResults' || route.name === 'SchoolRecordManagement') {
+    opened.push('results')
+  }
+  return opened
 })
 const currentRoute = computed(() => route)
 const identityBadges = computed(() => {
@@ -170,13 +315,16 @@ const identityBadges = computed(() => {
   } else if (userStore.isEventOrganizer) {
     badges.push({ text: '赛事组织者', type: 'primary' })
   } else if (userStore.isCoach) {
+    const college = (userStore.userInfo?.college || '').trim()
+    // 现任学院负责人直接标出负责人；其他教师显示 学院/部门+教师
     if (userStore.isCollegeResponsible) {
-      badges.push({ text: userStore.userInfo?.college ? `${userStore.userInfo.college}负责人` : '学院负责人', type: 'success' })
+      badges.push({ text: college ? `${college}负责人` : '学院负责人', type: 'success' })
+    } else {
+      badges.push({ text: college ? `${college}教师` : '教师', type: 'info' })
     }
     if (userStore.isProjectResponsible) {
-      badges.push({ text: `项目负责人 (${userStore.assignedProjectCount})`, type: 'primary', isProjectBadge: true })
+      badges.push({ text: `项目负责人（${userStore.assignedProjectCount}）`, type: 'primary', isProjectBadge: true })
     }
-    if (!badges.length) badges.push({ text: '教师', type: 'info' })
   } else if (userStore.isStudent) {
     badges.push({ text: '学生', type: 'info' })
   }
@@ -185,39 +333,148 @@ const identityBadges = computed(() => {
 function goToAssignedProject(project: AssignedProject) {
   void router.push({
     name: 'Results',
-    query: { eventId: String(project.eventId), sportItemId: String(project.id) }
+    query: { tab: 'manage', eventId: String(project.eventId), sportItemId: String(project.id) }
   })
 }
 function displayTitle(meta?: RouteMeta, routeName?: unknown) {
-  if (routeName === 'Registrations' && userStore.isCoach) {
-    return '本院报名审核'
-  }
-  if (routeName === 'Schedules' && userStore.isCoach) {
-    return '赛程查看'
-  }
-  if (routeName === 'Results' && userStore.isCoach) {
-    return userStore.isProjectResponsible ? '成绩管理' : '成绩查看'
-  }
-  if (userStore.isSystemAdmin && meta?.adminTitle) return meta.adminTitle
-  if (userStore.isEventOrganizer && meta?.organizerTitle) return meta.organizerTitle
-  if (userStore.isCoach && meta?.coachTitle) return meta.coachTitle
-  if (userStore.isStudent && meta?.studentTitle) return meta.studentTitle
-  if (userStore.isCoach && meta?.viewerTitle) return meta.viewerTitle
+  if (routeName === 'Events') return '赛事中心'
+  if (routeName === 'Registrations') return '报名中心'
+  if (routeName === 'Schedules') return '赛程中心'
+  if (routeName === 'Results') return '成绩中心'
+  if (routeName === 'StudentResults') return '成绩中心'
+  if (routeName === 'News') return '资讯公告'
+  if (routeName === 'Statistics') return '数据分析'
   return meta?.title
 }
 // 顶栏仅保留跨页快捷返回（成绩查询页内由榜单头部统一承接返回）
 
 // 根据角色过滤菜单
+interface NavChild {
+  index: string
+  title: string
+  to: RouteLocationRaw
+}
+interface NavItem {
+  index: string
+  title: string
+  icon?: string
+  to?: RouteLocationRaw
+  children?: NavChild[]
+}
+
 const menuRoutes = computed(() => {
   const routes = router.options.routes.find(r => r.path === '/')?.children || []
   const userRole = userStore.userInfo?.role
 
   return routes.filter(r => {
     if (r.meta?.hidden) return false
-    if (r.meta?.collegeReview && userStore.isCoach && !userStore.isCollegeResponsible) return false
+    const sidebarRoles = r.meta?.sidebarRoles as string[] | undefined
+    if (sidebarRoles && sidebarRoles.length > 0 && (!userRole || !sidebarRoles.includes(userRole))) return false
     const roles = r.meta?.roles as string[] | undefined
     if (!roles || roles.length === 0) return true
     return userRole && roles.includes(userRole)
+  })
+})
+
+const navItems = computed<NavItem[]>(() => {
+  return menuRoutes.value.map(item => {
+    const title = String(displayTitle(item.meta, item.name) || '')
+    const icon = item.meta?.icon ? String(item.meta.icon) : undefined
+
+    if (userStore.isEventOrganizer && item.name === 'Registrations') {
+      return {
+        index: 'registrations',
+        title: '报名中心',
+        icon: 'Document',
+        children: [
+          { index: 'registrations:all', title: '全校报名审核', to: { name: 'Registrations', query: { view: 'all' } } },
+          { index: 'registrations:public', title: '参赛名单公示', to: { name: 'Registrations', query: { view: 'public' } } }
+        ]
+      }
+    }
+
+    if (userStore.isEventOrganizer && item.name === 'Results') {
+      return {
+        index: 'results',
+        title: '成绩中心',
+        icon: 'Medal',
+        children: [
+          { index: 'results:overview', title: '成绩总览', to: { name: 'Results' } },
+          { index: 'results:published', title: '全校公示成绩', to: { name: 'StudentResults', query: { tab: 'published' } } },
+          { index: 'results:records-manage', title: '校纪录核定', to: { name: 'SchoolRecordManagement' } }
+        ]
+      }
+    }
+
+    if (userStore.isCoach && item.name === 'Registrations') {
+      const children: NavChild[] = [
+        { index: 'registrations:college', title: '本院报名审核', to: { name: 'Registrations', query: { view: 'college' } } }
+      ]
+      if (userStore.isSportsTeacher) {
+        children.push({ index: 'registrations:project', title: '负责项目报名', to: { name: 'Registrations', query: { view: 'project' } } })
+      }
+      children.push({ index: 'registrations:public', title: '参赛名单公示', to: { name: 'Registrations', query: { view: 'public' } } })
+      return { index: 'registrations', title: '报名中心', icon, children }
+    }
+
+    if (userStore.isCoach && item.name === 'Results') {
+      const children: NavChild[] = [
+        { index: 'results:published', title: '全校公示成绩', to: { name: 'Results', query: { tab: 'published' } } },
+        { index: 'results:records', title: '校纪录', to: { name: 'Results', query: { tab: 'records' } } }
+      ]
+      if (userStore.canAccessResultManagement) {
+        children.unshift({ index: 'results:manage', title: '负责项目成绩', to: { name: 'Results', query: { tab: 'manage' } } })
+      }
+      return { index: 'results', title: '成绩中心', icon, children }
+    }
+
+    if (userStore.isStudent && item.name === 'MyRegistrations') {
+      return {
+        index: 'registrations',
+        title: '报名中心',
+        icon: 'Document',
+        children: [
+          { index: 'registrations:mine', title: '我的报名', to: { name: 'MyRegistrations' } },
+          { index: 'registrations:public', title: '参赛名单公示', to: { name: 'Registrations', query: { view: 'public' } } }
+        ]
+      }
+    }
+
+    if (userStore.isStudent && item.name === 'StudentResults') {
+      return {
+        index: 'results',
+        title: '成绩中心',
+        icon: 'Medal',
+        children: [
+          { index: 'results:mine', title: '我的成绩', to: { name: 'StudentResults', query: { tab: 'mine' } } },
+          { index: 'results:published', title: '全校公示成绩', to: { name: 'StudentResults', query: { tab: 'published' } } },
+          { index: 'results:records', title: '校纪录', to: { name: 'StudentResults', query: { tab: 'records' } } }
+        ]
+      }
+    }
+
+    if (userStore.isSystemAdmin && item.name === 'Registrations') {
+      return {
+        index: 'registrations:public',
+        title: '报名中心',
+        icon: 'Document',
+        to: { name: 'Registrations', query: { view: 'public' } }
+      }
+    }
+
+    if (userStore.isSystemAdmin && item.name === 'StudentResults') {
+      return {
+        index: 'results',
+        title: '成绩中心',
+        icon: 'Medal',
+        children: [
+          { index: 'results:published', title: '全校公示成绩', to: { name: 'StudentResults', query: { tab: 'published' } } },
+          { index: 'results:records', title: '校纪录', to: { name: 'StudentResults', query: { tab: 'records' } } }
+        ]
+      }
+    }
+
+    return { index: item.path, title, icon, to: menuTarget(item) }
   })
 })
 
@@ -257,59 +514,79 @@ function handleCommand(command: string) {
 .layout-container { height: 100%; }
 .layout-workspace { min-width: 0; }
 .layout-aside {
-  display: flex; flex-direction: column; flex-shrink: 0; background: #142e37; transition: width .22s; overflow: hidden;
+  display: flex; flex-direction: column; flex-shrink: 0; background: #182a35; transition: width .22s; overflow: hidden;
   .logo { min-height: 98px; display: flex; gap: 12px; align-items: center; padding: 0 26px; }
   .logo-img { width: 36px; height: 36px; flex: none; }
-  .logo-text { font-size: 19px; color: #f2f8f6; font-weight: 650; white-space: nowrap; letter-spacing: 1px;
-    span { display: block; margin-top: 5px; color: #8ca6ad; font-size: 11px; font-weight: 400; letter-spacing: 3px; }
+  .logo-text { font-size: 19px; color: #eef4f7; font-weight: 650; white-space: nowrap; letter-spacing: 1px;
+    span { display: block; margin-top: 5px; color: #8196a2; font-size: 12px; font-weight: 400; letter-spacing: 3px; }
   }
-  .nav-label { padding: 5px 30px 16px; color: #758f98; font-size: 11px; letter-spacing: 2px; }
-  .el-menu { --el-menu-bg-color: transparent; --el-menu-text-color: #a4bac1; --el-menu-active-color: #b5ebd9; --el-menu-hover-bg-color: #203e47; border: 0; flex: 1; overflow: auto; padding: 0 14px; }
+  .aside-identity { padding: 0 22px 14px; display: flex; flex-direction: column; gap: 6px;
+    .aside-user-name { font-size: 13px; font-weight: 600; color: #e1edf2; }
+    .aside-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+    .aside-role-pill { padding: 2px 8px; border-radius: 5px; font-size: 12px; color: #c3d8e2; background: #213b48; border: 1px solid #34515e; }
+  }
+  .nav-label { padding: 5px 30px 16px; color: #8196a2; font-size: 12px; letter-spacing: 2px; }
+  .el-menu { --el-menu-bg-color: transparent; --el-menu-text-color: #b4c4cc; --el-menu-active-color: #dcebf2; --el-menu-hover-bg-color: #213b48; border: 0; flex: 1; overflow: auto; padding: 0 14px; }
   :deep(.el-menu-item) { height: 48px; line-height: 48px; border-radius: 9px; margin-bottom: 7px; padding: 0 16px !important; font-size: 14px;
     .el-icon { font-size: 19px; margin-right: 12px; }
-    &.is-active { background: #275148; color: #c9f2df; font-weight: 600; box-shadow: inset 3px 0 #76cbaa; }
+    &.is-active { background: #274756; color: #f0f6f8; font-weight: 600; box-shadow: inset 3px 0 #d9b872; }
   }
-  .aside-footer { display: flex; align-items: center; gap: 9px; min-height: 70px; padding: 16px 28px; border-top: 1px solid #29424a; color: #819da5; font-size: 11px; white-space: nowrap; }
-  .brand-dot { width: 6px; height: 6px; border-radius: 50%; background: #79bfa7; flex: none; }
-  &.is-collapsed { .logo { padding: 0 18px; } .el-menu { padding: 0 10px; } :deep(.el-menu-item) { padding: 0 14px !important; .el-icon { margin: 0; } } .aside-footer { justify-content: center; padding: 16px; } }
+  :deep(.el-sub-menu) { margin-bottom: 7px;
+    > .el-sub-menu__title { height: 48px; line-height: 48px; border-radius: 9px; padding: 0 16px !important; font-size: 14px; color: #b4c4cc;
+      .el-icon { font-size: 19px; margin-right: 12px; }
+      &:hover { background: #213b48; color: #dbe9ef; }
+    }
+    &.is-active > .el-sub-menu__title { color: #dcebf2; font-weight: 600; }
+    .el-menu { background: transparent; padding: 4px 0 2px; }
+    .el-menu-item { height: 40px; line-height: 40px; margin-bottom: 4px; padding: 0 14px 0 38px !important; font-size: 13px; color: #9db1bb;
+      &:last-child { margin-bottom: 0; }
+      .submenu-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; margin-right: 10px; flex: none; }
+      &.is-active { background: #274756; color: #f0f6f8; font-weight: 600; box-shadow: inset 3px 0 #d9b872;
+        .submenu-dot { opacity: 1; background: #d9b872; }
+      }
+    }
+  }
+  .aside-footer { display: flex; align-items: center; gap: 9px; min-height: 70px; padding: 16px 28px; border-top: 1px solid #2a4350; color: #8196a2; font-size: 12px; white-space: nowrap; }
+  .brand-dot { width: 6px; height: 6px; border-radius: 50%; background: #d9b872; flex: none; }
+  &.is-collapsed { .logo { padding: 0 18px; } .el-menu { padding: 0 10px; } :deep(.el-menu-item), :deep(.el-sub-menu > .el-sub-menu__title) { padding: 0 14px !important; .el-icon { margin: 0; } } .aside-footer { justify-content: center; padding: 16px; } }
 }
-.layout-header { min-height: 72px; height: auto; padding: 12px 30px; background: #fff; border-bottom: 1px solid #e5eded; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.layout-header { min-height: 72px; height: auto; padding: 12px 30px; background: #fff; border-bottom: 1px solid #dde3e1; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .header-left { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; min-width: 0; .el-breadcrumb { line-height: 1.6; font-size: 13px; } }
-.collapse-btn { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border: 1px solid #e8eeee; border-radius: 9px; color: #687f88; background: #fff; cursor: pointer; .el-icon { font-size: 18px; } &:hover { color: #168578; background: #f2f8f6; } }
+.collapse-btn { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border: 1px solid #e9edec; border-radius: 9px; color: #566a73; background: #fff; cursor: pointer; .el-icon { font-size: 18px; } &:hover { color: #0f766e; background: #eef4f7; } }
 .header-right { display: flex; align-items: center; gap: 17px; flex: none; }
 .header-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .header-role {
-  padding: 4px 10px; color: #668178; background: #f1f7f4; border: 1px solid #e4eee8; border-radius: 5px; font-size: 11px; white-space: nowrap;
-  &.is-primary { color: #167b70; background: #eaf4f2; border-color: #cfe4df; }
-  &.is-success { color: #28765d; background: #edf5f1; border-color: #c9e1d5; }
-  &.is-warning { color: #926622; background: #faf5eb; border-color: #ead9c0; }
-  &.is-info { color: #63707b; background: #f3f5f7; border-color: #dce2e6; }
+  padding: 4px 10px; color: #526671; background: #f4f6f6; border: 1px solid #e3e9eb; border-radius: 5px; font-size: 12px; white-space: nowrap;
+  &.is-primary { color: #0f766e; background: #e8f2ef; border-color: #cfe3dd; }
+  &.is-success { color: #236248; background: #eaf4ef; border-color: #c0d9d0; }
+  &.is-warning { color: #8a5d14; background: #f8eee6; border-color: #e7d4ba; }
+  &.is-info { color: #566a73; background: #f1f4f4; border-color: #dce3e7; }
   &.is-clickable {
     display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-family: inherit;
     &:hover { filter: brightness(0.96); }
   }
 }
-.assigned-popover-title { font-size: 13px; font-weight: 600; color: #243b48; margin-bottom: 10px; }
-.assigned-popover-empty { font-size: 12px; color: #819198; padding: 8px 0; }
+.assigned-popover-title { font-size: 13px; font-weight: 600; color: #1f2a30; margin-bottom: 10px; }
+.assigned-popover-empty { font-size: 12px; color: #5f7078; padding: 8px 0; }
 .assigned-popover-item {
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 9px 10px; border: 1px solid #e6efef; border-radius: 8px; background: #fafcfb;
+  padding: 9px 10px; border: 1px solid #e3ece9; border-radius: 8px; background: #fbfdfc;
   cursor: pointer; text-align: left; margin-bottom: 6px; font-family: inherit;
   &:last-child { margin-bottom: 0; }
-  &:hover { border-color: #9ecfc2; background: #f1f8f6; }
+  &:hover { border-color: #9fcfc3; background: #eef7f4; }
 }
 .assigned-popover-main {
   min-width: 0;
-  strong { display: block; font-size: 13px; color: #243b48; }
-  span { display: block; font-size: 11px; color: #7a8e96; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  strong { display: block; font-size: 13px; color: #1f2a30; }
+  span { display: block; font-size: 12px; color: #5f7078; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-.user-info { display: flex; align-items: center; gap: 9px; cursor: pointer; .username { color: #3a525c; font-size: 13px; } .el-icon { color: #95a6ad; font-size: 12px; } }
+.user-info { display: flex; align-items: center; gap: 9px; cursor: pointer; .username { color: #4e6069; font-size: 13px; } .el-icon { color: #74858c; font-size: 12px; } }
 .layout-main { padding: 28px 30px; background: var(--app-canvas); }
-.page-intro { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px;
-  .page-eyebrow { font-size: 11px; color: #7d9798; letter-spacing: 1px; }
-  h1 { margin: 8px 0; font-size: 26px; color: #243b48; font-weight: 650; letter-spacing: .5px; }
-  p { margin: 0; color: #819198; font-size: 13px; line-height: 1.7; }
-  .page-intro-mark { width: 50px; height: 50px; flex: none; border-radius: 15px; display: grid; place-items: center; color: #7aa698; background: #e7f0eb; font-size: 24px; }
+.page-intro { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; padding-bottom: 18px; border-bottom: 1px solid var(--app-border);
+  .page-eyebrow { font-size: 12px; color: var(--app-muted); letter-spacing: .5px; }
+  h1 { margin: 6px 0; font-size: 26px; color: var(--app-ink); font-weight: 600; letter-spacing: .1px; }
+  p { margin: 0; color: var(--app-muted); font-size: 13px; line-height: 1.65; }
+  .page-intro-mark { width: 46px; height: 46px; flex: none; border-radius: 12px; display: grid; place-items: center; color: #355f70; background: #edf3f6; font-size: 22px; }
 }
 .fade-enter-active, .fade-leave-active { transition: opacity .15s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
@@ -324,5 +601,44 @@ function handleCommand(command: string) {
   .user-info .username { display: none; }
   .layout-main { padding: 18px 14px; }
   .page-intro { margin-bottom: 18px; h1 { font-size: 23px; } .page-intro-mark { display: none; } }
+}
+</style>
+
+<style lang="scss">
+.aside-submenu-popper {
+  border: 1px solid #2f4d5a !important;
+  background: #182a35 !important;
+  border-radius: 10px !important;
+  .el-menu--popup {
+    background: #182a35 !important;
+    min-width: 160px;
+    padding: 6px !important;
+  }
+  .el-menu-item {
+    height: 38px !important;
+    line-height: 38px !important;
+    border-radius: 7px;
+    color: #b4c4cc !important;
+    font-size: 13px;
+    .submenu-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: .55;
+      margin-right: 10px;
+      flex: none;
+    }
+    &:hover {
+      background: #213b48 !important;
+      color: #dbe9ef !important;
+    }
+    &.is-active {
+      background: #274756 !important;
+      color: #f0f6f8 !important;
+      font-weight: 600;
+      .submenu-dot { opacity: 1; background: #d9b872; }
+    }
+  }
 }
 </style>

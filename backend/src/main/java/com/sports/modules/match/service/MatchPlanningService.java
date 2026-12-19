@@ -13,12 +13,12 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class MatchPlanningService {
-    public record RoundRow(Long eventId, String eventName, Long sportItemId, String sportItemName,
+    public record RoundRow(Long eventId, String eventName, Integer eventStatus, Long sportItemId, String sportItemName,
                            int roundNo, String state, int slots, int pairedSlots, int matchCount,
                            boolean canManage, boolean started, boolean registrationClosed, int pending, int approved) {}
 
     private static final String ROUNDS = """
-            SELECT e.id AS event_id,e.event_name,p.id AS item_id,p.item_name,p.responsible_coach_id,
+            SELECT e.id AS event_id,e.event_name,e.status AS event_status,p.id AS item_id,p.item_name,p.responsible_coach_id,
               COALESCE(s.round_no,1) AS round_no, COUNT(s.id) AS slots,
               COUNT(m.schedule_id) AS paired_slots, COALESCE(SUM(m.matches),0) AS match_count,
               MAX(CASE WHEN s.status IN (2,3) THEN 1 ELSE 0 END) AS started,
@@ -62,11 +62,15 @@ public class MatchPlanningService {
         List<RoundRow> rows = jdbc.query("SELECT *" + query + " " + """
                 ORDER BY FIELD(state, 'NEEDS_MATCHES', 'NO_SCHEDULE', 'READY', 'PUBLISHED'),
                          event_id DESC,item_id,round_no LIMIT ? OFFSET ?
-                """, (row, index) -> new RoundRow(row.getLong("event_id"), row.getString("event_name"),
-                row.getLong("item_id"), row.getString("item_name"), row.getInt("round_no"), row.getString("state"),
-                row.getInt("slots"), row.getInt("paired_slots"), row.getInt("match_count"),
-                SecurityUtils.isEventOrganizer(), row.getBoolean("started"),
-                row.getBoolean("registration_closed"), row.getInt("pending"), row.getInt("approved")), arguments.toArray());
+                """, (row, index) -> {
+                    int eventStatus = row.getInt("event_status");
+                    boolean activeEvent = eventStatus == 2 || eventStatus == 3;
+                    return new RoundRow(row.getLong("event_id"), row.getString("event_name"), eventStatus,
+                            row.getLong("item_id"), row.getString("item_name"), row.getInt("round_no"), row.getString("state"),
+                            row.getInt("slots"), row.getInt("paired_slots"), row.getInt("match_count"),
+                            SecurityUtils.isEventOrganizer() && activeEvent, row.getBoolean("started"),
+                            row.getBoolean("registration_closed"), row.getInt("pending"), row.getInt("approved"));
+                }, arguments.toArray());
         return new Page<RoundRow>(page, pageSize, total == null ? 0 : total).setRecords(rows);
     }
 

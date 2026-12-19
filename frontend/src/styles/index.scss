@@ -1,6 +1,7 @@
 @use './management';
 @use './theme';
 @use './analytics';
+@use './catalog';
 // 通用类
 .flex {
   display: flex;

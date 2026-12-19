@@ -35,9 +35,14 @@ public class EventQueryDTO {
     private String type;
 
     /**
-     * 状态 (1-草稿 2-报名中 3-进行中 4-已结束)
+     * 状态 (1-草稿 2-报名中 3-进行中 4-已结束 5-已取消)
      */
     private Integer status;
+
+    /**
+     * 细分阶段筛选（REGISTERING-报名中 PENDING_SCHEDULE-报名已截止待排程）
+     */
+    private String stage;
 
     /**
      * 年份
@@ -45,6 +50,8 @@ public class EventQueryDTO {
     private Integer year;
 
     private Boolean openForRegistration;
+
+    private Boolean onlyMine;
 
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate startFrom;

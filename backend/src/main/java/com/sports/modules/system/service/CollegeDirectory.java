@@ -85,6 +85,18 @@ public class CollegeDirectory {
                 Long.class, collegeId, userId).isEmpty();
     }
 
+    public boolean hasHistoricalCollegeReviews(Long userId) {
+        if (userId == null) return false;
+        return !jdbc.queryForList("""
+                SELECT r.id
+                FROM registration r
+                JOIN event e ON e.id = r.event_id AND e.is_deleted = 0
+                WHERE r.audit_by = ? AND r.is_deleted = 0
+                  AND e.participation_scope = 'COLLEGE' AND e.status IN (2, 3, 4)
+                LIMIT 1
+                """, Long.class, userId).isEmpty();
+    }
+
     public void assignResponsibleTeacher(Long collegeId, Long teacherId) {
         int updated = jdbc.update("""
                 UPDATE college c JOIN sys_user u ON u.id=? AND u.college_id=c.id
@@ -114,6 +126,11 @@ public class CollegeDirectory {
             throw new BusinessException("学院名称已存在");
         }
         jdbc.update("UPDATE sys_user SET department=? WHERE college_id=?", next, id);
-        jdbc.update("UPDATE event SET organizer=? WHERE organizer=? AND participation_scope='OPEN'", next, previous);
+        // 报名、学院赛负责学院、赛事主办方等保存了学院名称快照的地方也要同步改名
+        jdbc.update("UPDATE registration SET college=? WHERE college_id=?", next, id);
+        jdbc.update("UPDATE registration SET college=? WHERE college_id IS NULL AND college=?", next, previous);
+        jdbc.update("UPDATE event_college_coach SET college=? WHERE college_id=?", next, id);
+        jdbc.update("UPDATE event_college_coach SET college=? WHERE college_id IS NULL AND college=?", next, previous);
+        jdbc.update("UPDATE event SET organizer=? WHERE organizer=?", next, previous);
     }
 }

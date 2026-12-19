@@ -20,6 +20,19 @@ public class EventVO {
     public record PopularProject(Long eventId, String eventName, Long sportItemId, String name,
                                  LocalDate regEndDate, String participationMode, int currentParticipants) {}
 
+    public record PreparationSummary(
+            boolean registrationClosed,
+            int activeItemCount,
+            long pendingRegistrationCount,
+            long approvedRegistrationCount,
+            int scheduledItemCount,
+            int totalScheduleCount,
+            int publishedScheduleCount,
+            int matchRequiredItemCount,
+            int unpairedMatchSlotCount,
+            boolean readyToStart
+    ) {}
+
     /**
      * 赛事ID
      */
@@ -114,6 +127,8 @@ public class EventVO {
     private Integer sportItemCount;
 
     private List<ProjectMatch> matchingProjects;
+
+    private PreparationSummary preparation;
 
     /**
      * 创建时间

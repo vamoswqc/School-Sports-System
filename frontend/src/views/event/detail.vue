@@ -30,6 +30,8 @@
               <el-icon><ArrowLeft /></el-icon>{{ previousPage === 'Schedules' ? '返回赛程' : '返回列表' }}
             </el-button>
             <el-button v-if="eventData.id" type="primary" plain @click="showProjects">查看项目</el-button>
+            <el-button v-if="userStore.isCoach && [3, 4].includes(eventData.status)" type="primary" plain
+              @click="viewPublishedResults()">查看公示成绩</el-button>
             <el-button v-if="canOpenRegistrations" type="primary" @click="goToRegistrations()">
               报名名单
             </el-button>
@@ -310,7 +312,7 @@ import PublishedMatchList from '@/views/schedule/PublishedMatchList.vue'
 import { useProjectPublication } from '@/views/schedule/useProjectPublication'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
 import EventWorkspace from './EventWorkspace.vue'
-import { managementStatusType, registrationStatus } from './registrationStatus'
+import { eventStatusTone, managementStatusType, registrationStatus } from './registrationStatus'
 
 const route = useRoute()
 const router = useRouter()
@@ -437,7 +439,7 @@ async function loadEventDetail() {
     if (request !== detailRequest) return
     eventData.value = res.data
     const [items, schedule] = await Promise.allSettled([
-      get<SportItem[]>(`/sport-items/event/${eventId}`, { includeInactive: !userStore.isStudent }),
+      get<SportItem[]>(`/sport-items/event/${eventId}`, { includeInactive: userStore.isAdmin }),
       get(`/schedules`, { eventId, size: 100 })
     ])
     if (request !== detailRequest) return
@@ -495,7 +497,7 @@ function showProject(item: SportItem) {
 function showProjectById(id: number) {
   const item = sportItems.value.find(project => project.id === id)
   if (item) showProject(item)
-  else ElMessage.warning('本场赛事中没有可查看的该项目')
+else ElMessage.warning('本场赛事暂无该项目')
 }
 
 function participationDescription(item: SportItem) {
@@ -541,13 +543,7 @@ function goToRegistrations(sportItemId?: number, pending = false) {
 }
 
 function getStatusType(status: number): any {
-  const map: Record<number, string> = {
-    1: 'info',
-    2: 'primary',
-    3: 'success',
-    4: 'warning'
-  }
-  return map[status] || 'info'
+  return eventStatusTone(status)
 }
 
 function getScheduleStatusType(status: number): any {

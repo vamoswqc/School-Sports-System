@@ -154,7 +154,12 @@ public class AuthServiceImpl implements AuthService {
         boolean isTeacher = "TEACHER".equals(user.getRole());
         java.util.List<com.sports.modules.sportitem.service.ProjectCoachAccess.AssignedProject> assigned =
                 isTeacher ? projectCoaches.assignedProjects(user.getId()) : java.util.List.of();
+        java.util.List<com.sports.modules.sportitem.service.ProjectCoachAccess.AssignedProject> historical =
+                isTeacher ? projectCoaches.historicalProjects(user.getId()) : java.util.List.of();
         int assignedProjects = assigned.size();
+        boolean collegeLead = isTeacher && colleges.isResponsibleTeacher(user.getId(), user.getCollegeId(), false);
+        boolean hasCollegeReviewAccess = collegeLead
+                || (isTeacher && colleges.hasHistoricalCollegeReviews(user.getId()));
         LoginVO vo = LoginVO.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
@@ -167,8 +172,11 @@ public class AuthServiceImpl implements AuthService {
                 .collegeId(user.getCollegeId())
                 .assignedProjectIds(isTeacher ? projectCoaches.assignedProjectIds(user.getId()) : java.util.List.of())
                 .assignedProjects(assigned)
-                .collegeResponsible(isTeacher && colleges.isResponsibleTeacher(user.getId(), user.getCollegeId(), false))
+                .historicalProjects(historical)
+                .collegeResponsible(collegeLead)
+                .hasCollegeReviewAccess(hasCollegeReviewAccess)
                 .projectResponsible(assignedProjects > 0)
+                .hasResultManagementAccess(isTeacher && (assignedProjects > 0 || !historical.isEmpty()))
                 .assignedProjectCount(assignedProjects)
                 .department(user.getCollege())
                 .className(user.getClassName())

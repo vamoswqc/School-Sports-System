@@ -25,10 +25,18 @@ public interface CompetitionResultService extends IService<CompetitionResult> {
      */
     IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId, Long userId, Boolean published);
 
+    default IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId, List<Long> sportItemIds, Long userId, Boolean published, String keyword) {
+        return pageResults(current, size, eventId, sportItemId, userId, published);
+    }
+
     /**
      * 分页查询成绩（返回VO）
      */
     IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId, Long userId, Boolean published);
+
+    default IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId, List<Long> sportItemIds, Long userId, Boolean published, String keyword) {
+        return pageResultsVO(current, size, eventId, sportItemId, userId, published);
+    }
 
     /**
      * 根据赛事和项目获取成绩排名
@@ -94,6 +102,9 @@ public interface CompetitionResultService extends IService<CompetitionResult> {
      * 按项目生成成绩导入模板（预填已通过报名选手/队伍及对应计分列）
      */
     ImportTemplate buildImportTemplate(Long eventId, Long sportItemId);
+
+    /** 按项目生成成绩导入模板；blank=true 时只保留名单，清空所有已有成绩 */
+    ImportTemplate buildImportTemplate(Long eventId, Long sportItemId, boolean blank);
 
     /**
      * Excel 导入成绩

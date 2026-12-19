@@ -20,8 +20,18 @@
       <section class="analytics-panel" aria-labelledby="statistics-trend-heading">
         <header class="analytics-panel-header">
           <h2 id="statistics-trend-heading">月度赛事趋势</h2>
+          <span class="analytics-panel-note">同一时间轴 · 各指标独立刻度</span>
         </header>
-        <AnalyticsChart :option="trendOption" :busy="loading"
+        <div v-if="trendRows.length" class="trend-multiples" role="group" aria-label="月度赛事数、报名数、参赛人数趋势">
+          <div v-for="(series, index) in trendSeries" :key="series.key" class="trend-mini">
+            <div class="trend-mini-head">
+              <span class="trend-mini-label"><i :style="{ backgroundColor: series.color }" aria-hidden="true"></i>{{ series.name }}</span>
+              <span class="trend-mini-unit">{{ series.unit }}</span>
+            </div>
+            <AnalyticsChart :option="trendOptions[index] || null" :busy="loading" empty-text="暂无趋势数据" />
+          </div>
+        </div>
+        <AnalyticsChart v-else :option="null" :busy="loading"
           :empty-text="trendFailed ? '月度趋势加载失败' : '所选日期范围内暂无趋势数据'" />
       </section>
 
@@ -73,6 +83,7 @@ import AnalyticsDistribution from '@/components/analytics/AnalyticsDistribution.
 import AnalyticsMetrics from '@/components/analytics/AnalyticsMetrics.vue'
 import AnalyticsRanking from '@/components/analytics/AnalyticsRanking.vue'
 import { get } from '@/utils/request'
+import { chartInk, chartPalette, chartTooltip } from '@/styles/chartTheme'
 
 type DateQuery = { startFrom?: string; startTo?: string }
 type EventOption = { id: number; name: string }
@@ -105,11 +116,12 @@ let scoreRequest = 0
 let typeRequest = 0
 
 const metrics = computed(() => [
-  { label: '赛事总数', value: overview.value?.totalEvents, unit: '场', icon: Trophy, tone: 'blue' as const },
-  { label: '参赛人数', value: overview.value?.totalParticipants, unit: '人', icon: User, tone: 'teal' as const },
-  { label: '报名总数', value: overview.value?.totalRegistrations, unit: '条', icon: Document, tone: 'amber' as const },
+  { label: '赛事总数', value: overview.value?.totalEvents, unit: '场', icon: Trophy, tone: 'neutral' as const },
+  { label: '参赛人数', value: overview.value?.totalParticipants, unit: '人', icon: User, tone: 'success' as const },
+  { label: '报名总数', value: overview.value?.totalRegistrations, unit: '条', icon: Document, tone: 'info' as const },
   { label: '成绩记录', value: overview.value?.totalResults, unit: '条', icon: Medal, tone: 'violet' as const }
 ])
+const metricFormatter = new Intl.NumberFormat('zh-CN')
 const scoreEmptyText = computed(() => {
   if (eventOptionsFailed.value) return '赛事选项加载失败，请重新查询'
   if (scoreFailed.value) return '成绩分布加载失败'
@@ -119,45 +131,55 @@ const typeLabels: Record<DistributionMode, string> = { events: '赛事', items: 
 const typeTotalLabel = computed(() => typeLabels[distribution.value])
 const itemNames: Record<string, string> = { TRACK: '径赛', FIELD: '田赛', BALL: '球类', WATER: '水上', OTHER: '其他' }
 
-const trendSeries: { name: string; key: keyof Omit<TrendRow, 'month'>; color: string; symbol: string }[] = [
-  { name: '赛事数', key: 'eventCount', color: '#168578', symbol: 'circle' },
-  { name: '报名数', key: 'registrationCount', color: '#6b99bb', symbol: 'diamond' },
-  { name: '参赛人数', key: 'participantCount', color: '#e0b56a', symbol: 'triangle' }
+const trendSeries: { name: string; key: keyof Omit<TrendRow, 'month'>; color: string; symbol: string; unit: string }[] = [
+  { name: '赛事数', key: 'eventCount', color: chartPalette[0], symbol: 'circle', unit: '场' },
+  { name: '报名数', key: 'registrationCount', color: chartPalette[1], symbol: 'circle', unit: '条' },
+  { name: '参赛人数', key: 'participantCount', color: chartPalette[3], symbol: 'circle', unit: '人' }
 ]
 
-const trendOption = computed<EChartsOption | null>(() => {
-  if (!trendRows.value.length) return null
-  const series: LineSeriesOption[] = trendSeries.map(({ name, key, color, symbol }) => ({
-    name, type: 'line', smooth: true, symbol, symbolSize: 7,
-    showSymbol: trendRows.value.length <= 12,
-    itemStyle: { color },
-    lineStyle: { width: 2.5, color },
-    areaStyle: { color, opacity: 0.08 },
-    data: trendRows.value.map(row => row[key])
-  }))
-  return {
-    color: trendSeries.map(line => line.color),
-    tooltip: {
-      trigger: 'axis', renderMode: 'richText', confine: true,
-      axisPointer: { type: 'line', lineStyle: { color: '#a2b3be', type: 'dashed' } },
-      backgroundColor: '#fff', borderColor: '#e3ebeb', borderWidth: 1,
-      textStyle: { color: '#243b48', fontSize: 12 }, padding: [8, 12],
-      extraCssText: 'border-radius:10px;box-shadow:0 8px 28px rgba(24,55,61,.1);'
-    },
-    legend: { top: 4, left: 4, itemWidth: 16, itemGap: 16, textStyle: { color: '#6c7f87' } },
-    grid: { left: 6, right: 16, top: 54, bottom: 10, containLabel: true },
-    xAxis: {
-      type: 'category', boundaryGap: false, data: trendRows.value.map(row => row.month),
-      axisTick: { show: false }, axisLine: { lineStyle: { color: '#e5eded' } },
-      axisLabel: { color: '#7c8c95', hideOverlap: true }
-    },
-    yAxis: {
-      type: 'value', minInterval: 1,
-      axisLabel: { color: '#7c8c95' },
-      splitLine: { lineStyle: { color: '#edf2f2', type: 'dashed' } }
-    },
-    series
-  }
+function monthLabel(value: string) {
+  const match = /^\d{4}-(\d{1,2})$/.exec(value)
+  return match ? `${Number(match[1])}月` : value
+}
+
+// Each metric gets its own zero-based Y axis so counts of different magnitudes stay readable.
+const trendOptions = computed<(EChartsOption | null)[]>(() => {
+  if (!trendRows.value.length) return trendSeries.map(() => null)
+  return trendSeries.map(({ name, key, color, unit }) => {
+    const lineSeries: LineSeriesOption = {
+      name, type: 'line', smooth: false, symbol: 'circle', symbolSize: 6,
+      showSymbol: trendRows.value.length <= 12,
+      itemStyle: { color },
+      lineStyle: { width: 2.5, color },
+      areaStyle: { color, opacity: 0.09 },
+      emphasis: { focus: 'series' },
+      data: trendRows.value.map(row => row[key])
+    }
+    return {
+      tooltip: {
+        ...chartTooltip, trigger: 'axis', renderMode: 'richText', confine: true,
+        axisPointer: { type: 'line', lineStyle: { color: '#93aca8', type: 'dashed' } },
+        formatter: (params: any) => {
+          const item = Array.isArray(params) ? params[0] : params
+          const row = trendRows.value[item?.dataIndex ?? 0]
+          return row ? `${row.month}\n${name}：${metricFormatter.format(row[key])} ${unit}` : ''
+        }
+      },
+      grid: { left: 2, right: 12, top: 16, bottom: 4, containLabel: true },
+      xAxis: {
+        type: 'category', boundaryGap: false,
+        data: trendRows.value.map(row => row.month),
+        axisTick: { show: false }, axisLine: { lineStyle: { color: chartInk.border } },
+        axisLabel: { color: chartInk.muted, fontSize: 11, hideOverlap: true, formatter: monthLabel }
+      },
+      yAxis: {
+        type: 'value', min: 0, minInterval: 1, splitNumber: 3,
+        axisLabel: { color: chartInk.muted, fontSize: 11 },
+        splitLine: { lineStyle: { color: chartInk.grid, type: 'dashed' } }
+      },
+      series: [lineSeries]
+    }
+  })
 })
 
 onMounted(refresh)
@@ -274,5 +296,56 @@ async function loadTypeDistribution(params: DateQuery = range.value) {
 <style scoped>
 .statistics-page .search-form {
   margin-bottom: 0;
+}
+
+.trend-multiples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.trend-mini {
+  --analytics-plot-height: 188px;
+  min-width: 0;
+  padding: 2px 10px 4px;
+  border: 1px solid #e5eeeb;
+  border-radius: 10px;
+  background: #f8f9f7;
+}
+
+.trend-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+  padding: 6px 2px 0;
+}
+
+.trend-mini-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--app-ink, #1f2a30);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trend-mini-label i {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.trend-mini-unit {
+  color: var(--app-muted, #5f7078);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@container analytics-panel (max-width: 560px) {
+  .trend-multiples { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

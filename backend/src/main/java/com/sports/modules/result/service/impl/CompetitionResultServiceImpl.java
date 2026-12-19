@@ -76,16 +76,41 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     public IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId,
                                                 Long userId, Boolean published) {
+        return pageResults(current, size, eventId, sportItemId, null, userId, published, null);
+    }
+
+    @Override
+    public IPage<CompetitionResult> pageResults(Integer current, Integer size, Long eventId, Long sportItemId,
+                                                List<Long> sportItemIds, Long userId, Boolean published, String keyword) {
         Page<CompetitionResult> page = new Page<>(current, size);
+        List<Long> validItemIds = sportItemIds == null ? List.of() : sportItemIds.stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
 
         LambdaQueryWrapper<CompetitionResult> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(eventId != null, CompetitionResult::getEventId, eventId)
-                .eq(sportItemId != null, CompetitionResult::getSportItemId, sportItemId)
+                .eq(sportItemId != null && validItemIds.isEmpty(), CompetitionResult::getSportItemId, sportItemId)
+                .in(!validItemIds.isEmpty(), CompetitionResult::getSportItemId, validItemIds)
                 .eq(userId != null, CompetitionResult::getUserId, userId)
                 .eq(published != null, CompetitionResult::getPublished, published)
                 .orderByAsc(CompetitionResult::getRanking).orderByAsc(CompetitionResult::getId);
+        if (StringUtils.hasText(keyword)) {
+            String escaped = keyword.trim()
+                    .replace("!", "!!")
+                    .replace("%", "!%")
+                    .replace("_", "!_");
+            String pattern = "%" + escaped + "%";
+            wrapper.and(q -> q
+                    .apply("EXISTS (SELECT 1 FROM sys_user u WHERE u.id = result.user_id AND (u.real_name LIKE {0} ESCAPE '!' OR u.student_no LIKE {0} ESCAPE '!' OR u.department LIKE {0} ESCAPE '!'))", pattern)
+                    .or().apply("EXISTS (SELECT 1 FROM registration r WHERE r.id = result.registration_id AND (r.team_name LIKE {0} ESCAPE '!' OR r.college LIKE {0} ESCAPE '!'))", pattern)
+                    .or().apply("EXISTS (SELECT 1 FROM sport_item si WHERE si.id = result.sport_item_id AND si.item_name LIKE {0} ESCAPE '!')", pattern)
+                    .or().apply("EXISTS (SELECT 1 FROM event ev WHERE ev.id = result.event_id AND ev.event_name LIKE {0} ESCAPE '!')", pattern));
+        }
         eventAccess.restrict(wrapper, CompetitionResult::getEventId);
-
+        if (!restrictTeacherResultScope(wrapper)) {
+            return new Page<CompetitionResult>(current, size).setRecords(List.of()).setTotal(0);
+        }
 
         return this.page(page, wrapper);
     }
@@ -93,7 +118,13 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     public IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId,
                                                     Long userId, Boolean published) {
-        IPage<CompetitionResult> resultPage = pageResults(current, size, eventId, sportItemId, userId, published);
+        return pageResultsVO(current, size, eventId, sportItemId, null, userId, published, null);
+    }
+
+    @Override
+    public IPage<CompetitionResultVO> pageResultsVO(Integer current, Integer size, Long eventId, Long sportItemId,
+                                                    List<Long> sportItemIds, Long userId, Boolean published, String keyword) {
+        IPage<CompetitionResult> resultPage = pageResults(current, size, eventId, sportItemId, sportItemIds, userId, published, keyword);
         return convertToVOPage(resultPage);
     }
 
@@ -395,8 +426,9 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     private void lockScoreEvent(Long eventId) {
         Event event = eventAccess.lock(eventId);
         eventAccess.requireVisible(event);
+        // 赛事结束后，仍由本人负责且成绩尚未发布的项目，允许项目负责人继续补录并发布；已发布后只读
         if (event.getStatus() != EventAccess.ONGOING && event.getStatus() != EventAccess.ENDED) {
-            throw new BusinessException("赛事开始后才能录入或调整成绩");
+            throw new BusinessException("仅进行中或已结束但尚未归档的赛事允许录入、调整或发布成绩");
         }
     }
 
@@ -547,8 +579,23 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
                 .orderByAsc(CompetitionResult::getRanking)
                 .orderByAsc(CompetitionResult::getId);
         eventAccess.restrict(wrapper, CompetitionResult::getEventId);
+        if (!restrictTeacherResultScope(wrapper)) {
+            return List.of();
+        }
 
         return convertToVOList(this.list(wrapper));
+    }
+
+    private boolean restrictTeacherResultScope(LambdaQueryWrapper<CompetitionResult> wrapper) {
+        if (!SecurityUtils.isTeacher()) {
+            return true;
+        }
+        List<Long> allowedProjectIds = projectCoaches.managedOrHistoricalProjectIds(SecurityUtils.getUserId());
+        if (allowedProjectIds.isEmpty()) {
+            return false;
+        }
+        wrapper.in(CompetitionResult::getSportItemId, allowedProjectIds);
+        return true;
     }
 
     private static final Pattern MM_SS_PATTERN = Pattern.compile("^(\\d+):(\\d{1,2}(?:\\.\\d{1,2})?)$");
@@ -556,6 +603,12 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
     @Override
     @Transactional(readOnly = true)
     public ImportTemplate buildImportTemplate(Long eventId, Long sportItemId) {
+        return buildImportTemplate(eventId, sportItemId, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ImportTemplate buildImportTemplate(Long eventId, Long sportItemId, boolean blank) {
         if (sportItemId == null) {
             throw new BusinessException("请选择运动项目");
         }
@@ -569,7 +622,8 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
 
         Event event = eventService.getById(resolvedEventId);
         List<ProjectCoachAccess.Participant> participants = projectCoaches.participants(sportItemId);
-        Map<Long, CompetitionResult> existingByUser = this.list(projectResults(resolvedEventId, sportItemId)).stream()
+        Map<Long, CompetitionResult> existingByUser = blank ? Map.of()
+                : this.list(projectResults(resolvedEventId, sportItemId)).stream()
                 .collect(Collectors.toMap(CompetitionResult::getUserId, r -> r, (a, b) -> a));
 
         boolean isTeam = "TEAM".equalsIgnoreCase(item.getParticipationMode());
@@ -1153,6 +1207,7 @@ public class CompetitionResultServiceImpl extends ServiceImpl<CompetitionResultM
             Event event = eventMap.get(result.getEventId());
             if (event != null) {
                 vo.setEventName(event.getName());
+                vo.setEventStatus(event.getStatus());
             }
 
             SportItem sportItem = sportItemMap.get(result.getSportItemId());

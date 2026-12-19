@@ -23,7 +23,7 @@ public class RegistrationRoster {
     private final SysUserMapper userMapper;
     private final JdbcTemplate jdbc;
 
-    public record Member(Long id, String name) {}
+    public record Member(Long id, String name, String gender) {}
 
     public List<Long> validate(SportItem item, RegistrationDTO dto, SysUser captain, Long collegeId) {
         List<SysUser> users = new ArrayList<>();
@@ -92,10 +92,13 @@ public class RegistrationRoster {
 
     public List<Member> members(Long registrationId) {
         return jdbc.query("""
-                SELECT u.id, COALESCE(NULLIF(u.real_name,''),u.username) AS member_name
+                SELECT u.id, COALESCE(NULLIF(u.real_name,''),u.username) AS member_name, u.gender AS gender
                 FROM registration_member rm JOIN sys_user u ON u.id=rm.user_id
                 WHERE rm.registration_id=? ORDER BY u.id
-                """, (rs, row) -> new Member(rs.getLong("id"), rs.getString("member_name")), registrationId);
+                """, (rs, row) -> {
+            int gender = rs.getInt("gender");
+            return new Member(rs.getLong("id"), rs.getString("member_name"), gender == 1 ? "M" : gender == 2 ? "F" : null);
+        }, registrationId);
     }
 
     public List<Long> participantIds(Registration registration) {

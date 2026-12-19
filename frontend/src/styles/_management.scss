@@ -1,10 +1,10 @@
 .management-page {
-  --management-ink: #243b48;
-  --management-muted: #6c8088;
-  --management-accent: #168578;
-  --management-border: #e1ebea;
-  --management-soft: #f7faf9;
-  --management-radius: 14px;
+  --management-ink: #1f2a30;
+  --management-muted: #5f7078;
+  --management-accent: #0f766e;
+  --management-border: #dde3e1;
+  --management-soft: #f8f9f7;
+  --management-radius: var(--app-radius-md, 12px);
   min-width: 0;
 }
 
@@ -16,7 +16,7 @@
 .management-page .management-panel > .el-card__header {
   padding: 20px 22px;
   border-bottom-color: var(--management-border);
-  background: linear-gradient(110deg, #f4f9f6, #fff 78%);
+  background: linear-gradient(110deg, #f5f8f9, #fff 78%);
 }
 
 .management-page .management-panel > .el-card__body {
@@ -62,10 +62,10 @@
   place-items: center;
   width: 42px;
   height: 42px;
-  border: 1px solid #d8eae3;
+  border: 1px solid #d4e0e6;
   border-radius: 12px;
-  color: var(--management-accent);
-  background: #e8f3ee;
+  color: #355f70;
+  background: #edf3f6;
 }
 
 .management-heading-note,
@@ -126,9 +126,9 @@
 }
 
 .management-page .management-table {
-  --el-table-header-bg-color: #f5f8f7;
+  --el-table-header-bg-color: #f5f7f6;
   --el-table-header-text-color: var(--management-muted);
-  --el-table-row-hover-bg-color: #f1f8f5;
+  --el-table-row-hover-bg-color: #f3f6f7;
   --el-table-border-color: var(--management-border);
   border: 1px solid var(--management-border);
   border-radius: 9px;
@@ -153,36 +153,36 @@
 }
 
 .management-page .management-status {
-  --el-tag-bg-color: #f0f4fa;
-  --el-tag-border-color: #d7e1ed;
-  --el-tag-text-color: #455d77;
+  --el-tag-bg-color: #eef3f8;
+  --el-tag-border-color: #d7e2ed;
+  --el-tag-text-color: #3c5870;
   flex: none;
   justify-self: end;
   font-weight: 500;
 }
 
 .management-page .management-status.el-tag--primary {
-  --el-tag-bg-color: #eaf4f2;
-  --el-tag-border-color: #cfe4df;
-  --el-tag-text-color: #168578;
+  --el-tag-bg-color: #e8f2ef;
+  --el-tag-border-color: #cfe3dd;
+  --el-tag-text-color: #0f766e;
 }
 
 .management-page .management-status.el-tag--success {
-  --el-tag-bg-color: #eaf7f1;
-  --el-tag-border-color: #c9e8da;
-  --el-tag-text-color: #227254;
+  --el-tag-bg-color: #eaf4ef;
+  --el-tag-border-color: #c5e0d5;
+  --el-tag-text-color: #236248;
 }
 
 .management-page .management-status.el-tag--warning {
-  --el-tag-bg-color: #fff5df;
-  --el-tag-border-color: #f3dfac;
-  --el-tag-text-color: #855612;
+  --el-tag-bg-color: #fbf1e4;
+  --el-tag-border-color: #ead3b3;
+  --el-tag-text-color: #7a4907;
 }
 
 .management-page .management-status.el-tag--danger {
-  --el-tag-bg-color: #fdefef;
-  --el-tag-border-color: #f2cdcd;
-  --el-tag-text-color: #a43e40;
+  --el-tag-bg-color: #f9eceb;
+  --el-tag-border-color: #eccaca;
+  --el-tag-text-color: #9d2a22;
 }
 
 .management-page .management-pagination {

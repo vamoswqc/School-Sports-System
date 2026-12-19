@@ -32,6 +32,10 @@ public class RegistrationVO {
     private String participationMode;
     private java.util.List<String> memberNames;
     private java.util.List<Long> memberIds;
+    /** 报名人性别，M=男，F=女；用于报名中心人员标识。 */
+    private String gender;
+    /** 与 memberNames 同序的队员性别，M=男，F=女。 */
+    private java.util.List<String> memberGenders;
     private Integer teamSize;
     private String username;
     private String realName;

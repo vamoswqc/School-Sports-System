@@ -36,7 +36,7 @@ public class SportItemServiceImpl extends ServiceImpl<SportItemMapper, SportItem
         LambdaQueryWrapper<SportItem> wrapper = new LambdaQueryWrapper<>();
         Event event = eventAccess.requireVisible(eventId);
         wrapper.eq(SportItem::getEventId, eventId)
-                .eq(!includeInactive || SecurityUtils.isStudent(), SportItem::getStatus, 1)
+                .eq(!includeInactive || !SecurityUtils.isAdmin(), SportItem::getStatus, 1)
                 .orderByAsc(SportItem::getId);
         List<SportItem> items = this.list(wrapper);
         if (SecurityUtils.isStudent() && EventAccess.COLLEGE.equals(event.getParticipationScope())
@@ -62,7 +62,7 @@ public class SportItemServiceImpl extends ServiceImpl<SportItemMapper, SportItem
                 .orderByDesc(SportItem::getCreateTime);
 
         eventAccess.restrict(wrapper, SportItem::getEventId);
-        wrapper.eq(SecurityUtils.isStudent(), SportItem::getStatus, 1).orderByDesc(SportItem::getId);
+        wrapper.eq(!SecurityUtils.isAdmin(), SportItem::getStatus, 1).orderByDesc(SportItem::getId);
         IPage<SportItem> result = this.page(page, wrapper);
         fillCoachNames(result.getRecords());
         return result;

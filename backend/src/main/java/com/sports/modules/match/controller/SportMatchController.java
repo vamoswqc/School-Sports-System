@@ -12,6 +12,7 @@ import com.sports.modules.match.vo.SportMatchVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -60,8 +61,9 @@ public class SportMatchController {
             @RequestParam(required = false) Long scheduleId,
             @RequestParam(required = false) Integer roundNo,
             @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) List<Long> sportItemIds,
             @RequestParam(defaultValue = "false") boolean onlyMine) {
-        return Result.success(sportMatchService.pageMatches(current, size, eventId, sportItemId, scheduleId, roundNo, status, onlyMine));
+        return Result.success(sportMatchService.pageMatches(current, size, eventId, sportItemId, scheduleId, roundNo, status, sportItemIds, onlyMine));
     }
 
     @GetMapping("/planning")

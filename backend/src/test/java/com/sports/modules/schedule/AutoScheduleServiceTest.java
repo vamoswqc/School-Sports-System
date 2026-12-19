@@ -180,7 +180,7 @@ class AutoScheduleServiceTest {
         assertEquals(2, result.scheduledItems());
         assertEquals(1, result.skippedItems().size());
         assertEquals("跳远", result.skippedItems().get(0).sportItemName());
-        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("奇数")));
+        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("轮空") && w.contains("自动进入下一轮")));
 
         ArgumentCaptor<Schedule> scheduleCaptor = ArgumentCaptor.forClass(Schedule.class);
         verify(scheduleMapper, times(2)).insert(scheduleCaptor.capture());
@@ -261,6 +261,199 @@ class AutoScheduleServiceTest {
         assertTrue(result.warnings().stream().noneMatch(w -> w.contains("奇数")));
         verify(jdbcTemplate, times(3)).update(contains("INSERT INTO schedule_participant"),
                 any(), eq(1L), eq(112L), any(), any(), anyInt());
+    }
+
+    @Test
+    void coSchedulesIndependentItemsInSameTimeSlot() {
+        loginAs("EVENT_ADMIN");
+        Event event = closedEvent();
+        event.setStartDate(LocalDate.now().plusDays(1));
+        event.setEndDate(event.getStartDate());
+        when(eventAccess.lockActive(1L)).thenReturn(event);
+        when(jdbcTemplate.queryForObject(contains("status=1"), eq(Long.class), eq(1L))).thenReturn(0L);
+        when(scheduleMapper.selectList(any())).thenReturn(List.of());
+
+        SportItem track = item(101L, "男子100米", "TRACK", "TIME", "RANKING");
+        SportItem water = item(102L, "男子50米自由泳", "WATER", "TIME", "RANKING");
+        SportItem field = item(103L, "男子跳远", "FIELD", "DISTANCE", "RANKING");
+        when(sportItemService.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(track, water, field));
+        when(registrationMapper.selectList(any())).thenReturn(List.of(
+                reg(1L, 101L, 201L), reg(2L, 101L, 202L),
+                reg(3L, 102L, 203L), reg(4L, 102L, 204L),
+                reg(5L, 103L, 205L), reg(6L, 103L, 206L)));
+        when(projectCoaches.coaches()).thenReturn(List.of(
+                new ProjectCoachAccess.Coach(301L, "张教练", "teacher1", "体育部"),
+                new ProjectCoachAccess.Coach(302L, "李教练", "teacher2", "体育学院"),
+                new ProjectCoachAccess.Coach(303L, "王教练", "teacher3", "体育学院")));
+        doAnswer(inv -> {
+            Schedule s = inv.getArgument(0);
+            s.setId(s.getSportItemId() * 10);
+            return 1;
+        }).when(scheduleMapper).insert(any(Schedule.class));
+
+        AutoScheduleDTO dto = new AutoScheduleDTO();
+        dto.setEventId(1L);
+        AutoScheduleResultVO result = service.autoArrange(dto);
+
+        assertEquals(3, result.schedulesCreated());
+        assertEquals(3, result.scheduledItems());
+        assertEquals(0, result.matchesCreated());
+        ArgumentCaptor<Schedule> captor = ArgumentCaptor.forClass(Schedule.class);
+        verify(scheduleMapper, times(3)).insert(captor.capture());
+        List<Schedule> created = captor.getAllValues();
+        assertEquals(1L, created.stream().map(s -> s.getMatchDate() + " " + s.getStartTime()).distinct().count());
+        assertEquals(3L, created.stream().map(Schedule::getLocation).distinct().count());
+        assertEquals(3L, created.stream().map(Schedule::getRefereeId).distinct().count());
+        assertEquals(LocalTime.of(8, 30), created.get(0).getStartTime());
+    }
+
+    @Test
+    void doesNotFallbackToOverlappingScheduleWhenAnAthleteIsShared() {
+        loginAs("EVENT_ADMIN");
+        Event event = closedEvent();
+        event.setStartDate(LocalDate.now().plusDays(1));
+        event.setEndDate(event.getStartDate());
+        when(eventAccess.lockActive(1L)).thenReturn(event);
+        when(jdbcTemplate.queryForObject(contains("status=1"), eq(Long.class), eq(1L))).thenReturn(0L);
+        when(scheduleMapper.selectList(any())).thenReturn(List.of());
+
+        SportItem first = item(111L, "共享选手-A", "TRACK", "TIME", "RANKING");
+        SportItem second = item(112L, "共享选手-B", "TRACK", "TIME", "RANKING");
+        when(sportItemService.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(first, second));
+        when(registrationMapper.selectList(any())).thenReturn(List.of(
+                reg(1L, 111L, 201L), reg(2L, 111L, 202L),
+                reg(3L, 112L, 201L), reg(4L, 112L, 204L)));
+        when(projectCoaches.coaches()).thenReturn(List.of(
+                new ProjectCoachAccess.Coach(301L, "张教练", "teacher1", "体育部"),
+                new ProjectCoachAccess.Coach(302L, "李教练", "teacher2", "体育学院")));
+        doAnswer(inv -> {
+            Schedule s = inv.getArgument(0);
+            s.setId(s.getSportItemId() * 10);
+            return 1;
+        }).when(scheduleMapper).insert(any(Schedule.class));
+
+        AutoScheduleDTO dto = new AutoScheduleDTO();
+        dto.setEventId(1L);
+        dto.setDayStart(LocalTime.of(8, 30));
+        dto.setDayEnd(LocalTime.of(9, 20));
+        AutoScheduleResultVO result = service.autoArrange(dto);
+
+        assertEquals(1, result.schedulesCreated());
+        assertEquals(1, result.scheduledItems());
+        assertEquals(1, result.skippedItems().size());
+        assertEquals(112L, result.skippedItems().get(0).sportItemId());
+        assertTrue(result.skippedItems().get(0).reason().contains("参赛者"));
+        verify(scheduleMapper, times(1)).insert(any(Schedule.class));
+    }
+
+    @Test
+    void createsProperFirstRoundWithByesForFiveKnockoutEntrants() {
+        loginAs("EVENT_ADMIN");
+        Event event = closedEvent();
+        when(eventAccess.lockActive(1L)).thenReturn(event);
+        when(jdbcTemplate.queryForObject(contains("status=1"), eq(Long.class), eq(1L))).thenReturn(0L);
+        when(scheduleMapper.selectList(any())).thenReturn(List.of());
+
+        SportItem knockout = item(121L, "五人制淘汰赛", "BALL", "WIN_LOSS", "KNOCKOUT");
+        when(sportItemService.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(knockout));
+        when(registrationMapper.selectList(any())).thenReturn(List.of(
+                reg(1L, 121L, 201L), reg(2L, 121L, 202L), reg(3L, 121L, 203L),
+                reg(4L, 121L, 204L), reg(5L, 121L, 205L)));
+        when(projectCoaches.coaches()).thenReturn(List.of(
+                new ProjectCoachAccess.Coach(301L, "张教练", "teacher1", "体育部")));
+        doAnswer(inv -> {
+            Schedule s = inv.getArgument(0);
+            s.setId(s.getSportItemId() * 10);
+            return 1;
+        }).when(scheduleMapper).insert(any(Schedule.class));
+
+        AutoScheduleDTO dto = new AutoScheduleDTO();
+        dto.setEventId(1L);
+        AutoScheduleResultVO result = service.autoArrange(dto);
+
+        assertEquals(1, result.schedulesCreated());
+        assertEquals(1, result.matchesCreated());
+        assertEquals(1, result.scheduledItems());
+        assertTrue(result.skippedItems().isEmpty());
+        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("共 5 人/队") && w.contains("3 人/队轮空")));
+        ArgumentCaptor<SportMatch> captor = ArgumentCaptor.forClass(SportMatch.class);
+        verify(sportMatchMapper, times(1)).insert(captor.capture());
+        assertEquals("1/4决赛", captor.getValue().getRoundName());
+        assertNotEquals(captor.getValue().getPlayer1Id(), captor.getValue().getPlayer2Id());
+    }
+
+    @Test
+    void avoidsAthleteConflictWithAnotherEventsExistingSchedule() {
+        loginAs("EVENT_ADMIN");
+        Event event = closedEvent();
+        event.setStartDate(LocalDate.now().plusDays(1));
+        event.setEndDate(event.getStartDate());
+        when(eventAccess.lockActive(1L)).thenReturn(event);
+        when(jdbcTemplate.queryForObject(contains("status=1"), eq(Long.class), eq(1L))).thenReturn(0L);
+
+        Schedule otherEventSchedule = new Schedule();
+        otherEventSchedule.setId(500L);
+        otherEventSchedule.setEventId(2L);
+        otherEventSchedule.setSportItemId(222L);
+        otherEventSchedule.setMatchDate(event.getStartDate());
+        otherEventSchedule.setStartTime(LocalTime.of(8, 30));
+        otherEventSchedule.setEndTime(LocalTime.of(9, 15));
+        otherEventSchedule.setLocation("综合体育馆");
+        otherEventSchedule.setStatus(1);
+        when(scheduleMapper.selectList(any())).thenReturn(List.of(otherEventSchedule));
+
+        SportItem track = item(131L, "男子100米", "TRACK", "TIME", "RANKING");
+        when(sportItemService.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(track));
+        when(registrationMapper.selectList(any())).thenReturn(
+                List.of(reg(1L, 131L, 201L), reg(2L, 131L, 202L)),
+                List.of(regInEvent(41L, 2L, 222L, 201L)));
+        when(sportMatchMapper.selectList(any())).thenReturn(List.of());
+        when(jdbcTemplate.queryForList(contains("registration_member"), any(Object[].class))).thenReturn(List.of());
+        when(jdbcTemplate.queryForList(contains("FROM sys_user"), any(Object[].class))).thenReturn(List.of());
+        when(jdbcTemplate.queryForList(contains("schedule_participant"), any(Object[].class)))
+                .thenReturn(List.of(Map.of("user_id", 201L)));
+        when(projectCoaches.coaches()).thenReturn(List.of(
+                new ProjectCoachAccess.Coach(301L, "张教练", "teacher1", "体育部"),
+                new ProjectCoachAccess.Coach(302L, "李教练", "teacher2", "体育学院") ));
+        doAnswer(inv -> {
+            Schedule s = inv.getArgument(0);
+            s.setId(1310L);
+            return 1;
+        }).when(scheduleMapper).insert(any(Schedule.class));
+
+        AutoScheduleDTO dto = new AutoScheduleDTO();
+        dto.setEventId(1L);
+        dto.setOverwriteDrafts(false);
+        AutoScheduleResultVO result = service.autoArrange(dto);
+
+        assertEquals(1, result.schedulesCreated());
+        assertTrue(result.skippedItems().isEmpty());
+        ArgumentCaptor<Schedule> captor = ArgumentCaptor.forClass(Schedule.class);
+        verify(scheduleMapper, times(1)).insert(captor.capture());
+        assertNotEquals(LocalTime.of(8, 30), captor.getValue().getStartTime());
+    }
+
+    private Registration regInEvent(Long id, Long eventId, Long itemId, Long userId) {
+        Registration r = reg(id, itemId, userId);
+        r.setEventId(eventId);
+        return r;
+    }
+
+    private SportItem item(Long id, String name, String type, String scoreType, String format) {
+        SportItem item = new SportItem();
+        item.setId(id);
+        item.setEventId(1L);
+        item.setName(name);
+        item.setType(type);
+        item.setScoreType(scoreType);
+        item.setSortRule("TIME".equals(scoreType) ? "ASC" : "DESC");
+        item.setCompetitionFormat(format);
+        item.setStatus(1);
+        return item;
     }
 
     private Registration reg(Long id, Long itemId, Long userId) {

@@ -16,6 +16,7 @@ import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { AriaComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { Histogram } from '@element-plus/icons-vue'
+import { chartThemeName } from '@/styles/chartTheme'
 
 use([BarChart, LineChart, PieChart, AriaComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -35,7 +36,7 @@ function paint() {
     return
   }
   if (!chart) {
-    chart = init(plot.value)
+    chart = init(plot.value, chartThemeName)
     chart.on('click', (params: any) => emit('select', params))
   }
   chart.setOption({

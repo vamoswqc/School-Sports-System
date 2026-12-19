@@ -156,7 +156,7 @@ function changePage(value: number) {
 }
 
 function planningNote(row: RoundRow) {
-  if (row.state === 'PUBLISHED') return '对阵已发布，可查看'
+  if (row.state === 'PUBLISHED') return '对阵已发布'
   if (row.roundNo > 1) return '使用上一轮的晋级名单'
   if (!row.registrationClosed) return '报名尚未截止'
   if (row.pending) return '还有 ' + row.pending + ' 条报名待审核'
@@ -213,7 +213,7 @@ async function changePublication(row: RoundRow, published: boolean) {
   flex-direction: column;
   gap: 10px;
   padding: 15px 17px;
-  border: 1px solid var(--management-border, #e1ebea);
+  border: 1px solid var(--management-border, #dde3e1);
   border-radius: 12px;
   background: #fff;
 }
@@ -235,11 +235,11 @@ async function changePublication(row: RoundRow, published: boolean) {
   display: grid;
   grid-template-columns: 64px 1fr;
   gap: 8px;
-  color: var(--management-ink, #243b48);
+  color: var(--management-ink, #1f2a30);
 }
 
 .planning-card-facts > div > span:first-child {
-  color: var(--management-muted, #6c8088);
+  color: var(--management-muted, #5f7078);
 }
 
 .planning-card-footer {
@@ -249,6 +249,6 @@ async function changePublication(row: RoundRow, published: boolean) {
   gap: 12px;
   margin-top: auto;
   padding-top: 8px;
-  border-top: 1px solid var(--management-border, #e1ebea);
+  border-top: 1px solid var(--management-border, #dde3e1);
 }
 </style>

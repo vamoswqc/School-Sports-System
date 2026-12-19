@@ -19,7 +19,7 @@
 import type { Component } from 'vue'
 
 defineProps<{
-  metrics: { label: string; value?: number; icon: Component; unit: string; tone: 'blue' | 'teal' | 'amber' | 'violet' }[]
+  metrics: { label: string; value?: number; icon: Component; unit: string; tone: 'neutral' | 'primary' | 'info' | 'success' | 'warning' | 'violet' }[]
   busy: boolean
 }>()
 
