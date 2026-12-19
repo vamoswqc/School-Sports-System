@@ -43,7 +43,8 @@
       <div v-if="viewMode === 'cards'" v-loading="loading" class="news-card-stage">
         <div v-if="tableData.length" class="catalog-grid">
           <article v-for="row in tableData" :key="row.id" class="catalog-card news-card"
-            :class="`news-card--${(row.type || 'NEWS').toLowerCase()}`"
+            :class="[`news-card--${(row.type || 'NEWS').toLowerCase()}`, { 'is-pinned-feature': row.isTop === 1 }]"
+            :data-mark="row.type === 'NOTICE' ? '通' : row.type === 'NEWS' ? '闻' : '告'"
             @click="handleView(row)">
             <header class="news-card-head">
               <div class="news-card-tags">
@@ -472,25 +473,57 @@ async function handleDelete(row: any) {
 }
 
 .news-card {
-  --news-category-ink: #185d53;
-  --news-category-surface: #e4f2ec;
+  --news-category-ink: #8a5a14;
+  --news-category-surface: #fbf1dd;
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: 11px;
-  padding: 16px;
+  gap: 12px;
+  padding: 18px 18px 16px 20px;
+  overflow: hidden;
   overflow-wrap: anywhere;
   cursor: pointer;
+  background: linear-gradient(180deg, #fff 0%, #fcfdfd 100%);
+  transform: translateY(0);
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
 }
 
-.news-card--news {
-  --news-category-ink: #2d587b;
-  --news-category-surface: #e8f0f8;
+.news-card::before {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 0;
+  width: 4px;
+  content: '';
+  background: var(--news-category-ink);
 }
 
-.news-card--notice {
-  --news-category-ink: #805001;
-  --news-category-surface: #faf0dc;
+.news-card::after {
+  position: absolute;
+  right: 12px;
+  bottom: 58px;
+  z-index: 0;
+  content: attr(data-mark);
+  color: var(--news-category-ink);
+  font-size: 96px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: .045;
+  pointer-events: none;
+  transform: rotate(-7deg);
 }
+
+.news-card > * { position: relative; z-index: 1; }
+.news-card:hover, .news-card:focus-within { border-color: var(--news-category-ink); box-shadow: 0 10px 24px rgb(24 45 56 / 9%); transform: translateY(-2px); }
+
+.news-card.is-pinned-feature:first-child { grid-column: 1 / -1; padding: 22px 24px 18px 26px; }
+.news-card.is-pinned-feature:first-child .news-card-title { max-width: 860px; font-size: 22px; line-height: 1.45; }
+.news-card.is-pinned-feature:first-child .news-card-excerpt { max-width: 820px; font-size: 14px; -webkit-line-clamp: 3; }
+.news-card.is-pinned-feature:first-child::after { right: 24px; bottom: 44px; font-size: 132px; opacity: .055; }
+
+.news-card--announcement { --news-category-ink: #8a5a14; --news-category-surface: #fbf1dd; }
+.news-card--news { --news-category-ink: #255f84; --news-category-surface: #e8f1f8; }
+.news-card--notice { --news-category-ink: #5b4a87; --news-category-surface: #f0edf8; }
 
 .news-card-head, .news-card-tags, .news-card-meta, .news-card-ops {
   display: flex;
@@ -501,7 +534,7 @@ async function handleDelete(row: any) {
 
 .news-card-head { justify-content: space-between; }
 .news-card-meta, .news-card-date { color: var(--catalog-muted); font-size: 12px; }
-.news-card-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.news-card-date { padding: 4px 8px; border: 1px solid #e7eceb; border-radius: 7px; background: #f4f6f5; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .news-card-ops .el-button + .el-button { margin-left: 0; }
 
 .news-category, .news-pinned, .news-card-views {
@@ -511,14 +544,14 @@ async function handleDelete(row: any) {
 }
 
 .news-category {
-  border-radius: 5px;
-  padding: 4px 7px;
+  border-radius: 999px;
+  padding: 4px 9px;
   color: var(--news-category-ink);
   background: var(--news-category-surface);
   font-size: 12px;
   font-weight: 600;
 }
-.news-pinned { color: #7c4d19; font-size: 12px; }
+.news-pinned { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid #ead6ad; border-radius: 999px; color: #7c4d19; background: #f9eed6; font-size: 12px; font-weight: 600; }
 
 .news-card-title {
   margin: 0;
@@ -534,21 +567,21 @@ async function handleDelete(row: any) {
   background: none;
   color: var(--catalog-ink);
   font: inherit;
-  font-weight: 650;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
 
 .news-card-title button:hover, .news-table-title:hover {
-  color: var(--catalog-accent);
+  color: var(--news-category-ink, var(--catalog-accent));
   text-decoration: underline;
 }
 
 .news-card-excerpt {
   margin: 0;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.75;
   color: var(--catalog-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -560,17 +593,20 @@ async function handleDelete(row: any) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 8px;
+  padding: 5px 9px;
   border: 0;
-  border-radius: 5px;
-  background: #eaf4ef;
-  color: var(--catalog-accent);
+  border-radius: 7px;
+  background: #edf3f6;
+  color: #1e5678;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
+  transition: background .18s ease;
 }
 
-.news-read-link:hover { background: #dceee6; }
+.news-read-link:hover { background: #dfeef7; }
+.news-read-link .el-icon { transition: transform .18s ease; }
+.news-read-link:hover .el-icon { transform: translateX(3px); }
 
 .news-detail {
   padding: 4px 4px 20px;
@@ -587,7 +623,7 @@ async function handleDelete(row: any) {
   margin: 0 0 10px;
   font-size: 23px;
   line-height: 1.4;
-  color: #243b48;
+  color: #1f2a30;
 }
 
 .news-meta {
@@ -598,12 +634,14 @@ async function handleDelete(row: any) {
   gap: 8px 16px;
   padding: 11px 0;
   margin: 0 0 16px;
-  border-bottom: 1px solid #dce7e6;
+  border-bottom: 1px solid var(--app-border);
 }
 
 @container (max-width: 470px) {
-  .news-card { padding: 12px; }
-  .news-card-title { font-size: 16px; }
+  .news-card, .news-card.is-pinned-feature:first-child { padding: 16px 14px 14px 18px; }
+  .news-card-title, .news-card.is-pinned-feature:first-child .news-card-title { font-size: 17px; }
+  .news-card.is-pinned-feature:first-child .news-card-excerpt { font-size: 13px; -webkit-line-clamp: 2; }
+  .news-card.is-pinned-feature:first-child::after { right: 6px; bottom: 64px; font-size: 82px; }
 }
 
 @media (max-width: 540px) {

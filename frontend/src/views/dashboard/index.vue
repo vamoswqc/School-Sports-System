@@ -172,6 +172,7 @@ import { useUserStore } from '@/stores/user'
 import { get } from '@/utils/request'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
 import { assignedProjectProgress, scoreModeLabel } from '@/utils/projectStatus'
+import { eventStatusChartColors } from '@/views/event/registrationStatus'
 
 type DashboardStats = {
   totalEvents: number
@@ -213,26 +214,18 @@ const assignedSummaryText = computed(() => {
   return `共 ${list.length} 项 · 待录入 ${pendingEntry} 项 · 待发布 ${unpublished} 项`
 })
 
-const statusColors: Record<number, string> = {
-  1: '#8c9ba5',
-  2: '#6b99bb',
-  3: '#168578',
-  4: '#8f85b7',
-  5: '#cf7f7e'
-}
-
 const metrics = computed(() => {
   // 非学院负责人的教师没有报名审核职责，后端固定返回待审核 0；改展示其真正关心的负责项目数
   const reviewMetric = userStore.isCoach && !userStore.isCollegeResponsible
-    ? { label: '负责项目', value: userStore.assignedProjectCount, unit: '项', tone: 'teal' as const, icon: Trophy }
+    ? { label: '负责项目', value: userStore.assignedProjectCount, unit: '项', tone: 'primary' as const, icon: Trophy }
     : {
         label: userStore.isCollegeResponsible ? '本院待审核报名' : '待审核报名',
-        value: stats.value?.pendingRegistrations, unit: '条', tone: 'amber' as const, icon: Clock
+        value: stats.value?.pendingRegistrations, unit: '条', tone: 'warning' as const, icon: Clock
       }
   return [
-    { label: '赛事总数', value: stats.value?.totalEvents, unit: '场', tone: 'blue' as const, icon: Trophy },
-    { label: '进行中赛事', value: stats.value?.ongoingEvents, unit: '场', tone: 'teal' as const, icon: VideoPlay },
-    { label: userStore.isStudent ? '我的报名' : '报名总数', value: stats.value?.totalRegistrations, unit: '条', tone: 'violet' as const, icon: Document },
+    { label: '赛事总数', value: stats.value?.totalEvents, unit: '场', tone: 'neutral' as const, icon: Trophy },
+    { label: '进行中赛事', value: stats.value?.ongoingEvents, unit: '场', tone: 'success' as const, icon: VideoPlay },
+    { label: userStore.isStudent ? '我的报名' : '报名总数', value: stats.value?.totalRegistrations, unit: '条', tone: 'info' as const, icon: Document },
     reviewMetric
   ]
 })
@@ -329,7 +322,7 @@ async function loadRanking() {
 async function loadStatus() {
   try {
     const { data } = await get<EventStatus[]>('/statistics/event-status')
-    statusRows.value = (data || []).map(row => ({ name: row.statusName, value: row.count, color: statusColors[row.status] }))
+    statusRows.value = (data || []).map(row => ({ name: row.statusName, value: row.count, color: eventStatusChartColors[row.status] }))
   } catch {
     statusFailed.value = true
   } finally {
@@ -344,58 +337,80 @@ async function loadStatus() {
   display: flex;
   align-items: center;
   overflow: hidden;
-  min-height: 206px;
-  padding: 30px 34px;
-  border: 1px solid #dce9e3;
+  min-height: 184px;
+  padding: 26px 32px;
+  border: 1px solid #2b4655;
   border-radius: 16px;
-  background: linear-gradient(105deg, #e8f1e9, #f4f6ec);
+  background: linear-gradient(115deg, #162b37 0%, #203e4c 55%, #2a4f5d 100%);
+  box-shadow: 0 12px 30px rgb(20 33 38 / 16%);
 }
 
-.welcome-copy { position: relative; z-index: 1; }
-.welcome-kicker { display: flex; align-items: center; gap: 8px; font-size: 11px; letter-spacing: 2px; color: #719084; span { width: 6px; height: 6px; border-radius: 50%; background: #3b937b; } }
-.welcome-panel h1 { margin: 17px 0 10px; color: #233f38; font-size: 28px; font-weight: 650; letter-spacing: .5px; }
-.welcome-panel p { margin: 0; color: #778b80; line-height: 1.8; font-size: 13px; }
-.welcome-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 24px; font-size: 11px; color: #6f887d; .meta-divider { width: 1px; height: 11px; background: #baccc0; margin: 0 3px; } }
-.welcome-track { position: absolute; width: 350px; right: 22px; top: -17px; color: #4e9981; }
+.welcome-panel::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: '';
+  background: radial-gradient(circle at 84% 10%, rgb(224 181 106 / 22%), transparent 33%), linear-gradient(115deg, transparent 0 54%, rgb(255 255 255 / 5%) 54% 54.4%, transparent 54.4% 62%, rgb(255 255 255 / 4%) 62% 62.3%, transparent 62.3%);
+}
+
+.welcome-panel::after {
+  position: absolute;
+  top: -190px;
+  right: -190px;
+  width: 470px;
+  height: 470px;
+  pointer-events: none;
+  content: '';
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 50%;
+  box-shadow: 0 0 0 48px rgb(255 255 255 / 3%), 0 0 0 96px rgb(255 255 255 / 2%);
+}
+
+.welcome-copy { position: relative; z-index: 1; max-width: min(76%, 700px); }
+.welcome-kicker { display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 2px; color: #b8cbd4; span { width: 6px; height: 6px; border-radius: 50%; background: #e0b56a; box-shadow: 0 0 0 4px rgb(224 181 106 / 17%); } }
+.welcome-panel h1 { margin: 14px 0 8px; color: #f3f7f9; font-size: 28px; font-weight: 600; letter-spacing: .2px; }
+.welcome-panel p { margin: 0; color: #c2d2d8; line-height: 1.8; font-size: 14px; }
+.welcome-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: fit-content; margin-top: 22px; padding: 6px 11px; border: 1px solid rgb(255 255 255 / 14%); border-radius: 999px; font-size: 12px; color: #cad9df; background: rgb(255 255 255 / 7%); .el-icon { color: #e0b56a; } .meta-divider { width: 1px; height: 11px; background: rgb(255 255 255 / 25%); margin: 0 3px; } }
+.welcome-track { position: absolute; width: 360px; right: 16px; top: -16px; color: #b8cfd2; opacity: .56; }
 .assigned-projects-panel { margin-top: 18px; }
 .todos-failed-alert { margin-bottom: 12px; }
-.assigned-project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.assigned-project-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr)); gap: 12px; }
 .assigned-project-card {
-  padding: 14px 16px; border: 1px solid #e1ece8; border-radius: 12px; background: #fbfdfc;
+  padding: 14px 16px; border: 1px solid #dde3e1; border-radius: 12px; background: #fbfdfc;
   display: flex; flex-direction: column; gap: 10px;
 }
 .assigned-project-head {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
-  strong { font-size: 15px; color: #223b45; }
+  strong { font-size: 15px; color: #1f2a30; }
 }
-.assigned-project-event { font-size: 12px; color: #718890; margin-top: 2px; }
-.assigned-project-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: #617a82; }
-.assigned-project-actions { display: flex; gap: 14px; padding-top: 6px; border-top: 1px dashed #e2ece8; font-size: 13px; }
+.assigned-project-event { font-size: 12px; color: #566a73; margin-top: 2px; }
+.assigned-project-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: #4e6069; }
+.assigned-project-actions { display: flex; gap: 14px; padding-top: 6px; border-top: 1px dashed #e9edec; font-size: 13px; }
 .assigned-action-link {
-  color: #168578; font-weight: 500; text-decoration: none;
+  color: #0f766e; font-weight: 500; text-decoration: none;
   &:hover { text-decoration: underline; }
-  &.is-secondary { color: #5b727a; font-weight: 400; }
+  &.is-secondary { color: #4e6069; font-weight: 400; }
 }
 .todo-card {
-  padding: 14px 16px; border: 1px solid #e1ece8; border-radius: 12px; background: #fbfdfc;
+  padding: 14px 16px; border: 1px solid #dde3e1; border-radius: 12px; background: #fbfdfc;
   display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: inherit;
-  transition: border-color .16s, background-color .16s;
-  &:hover { border-color: #79bfa7; background: #f2f9f7; }
+  transition: border-color .16s, background-color .16s, box-shadow .16s, transform .16s;
+  &:hover { border-color: #74aba1; background: #f1f7f5; box-shadow: 0 4px 12px rgb(24 49 45 / 6%); transform: translateY(-1px); }
 }
 .todo-card-top {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  strong { font-size: 15px; color: #223b45; }
+  display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px;
+  strong { font-size: 15px; color: #1f2a30; }
 }
-.todo-card-desc { font-size: 12px; color: #6d838b; line-height: 1.5; }
+.todo-card-desc { font-size: 12px; color: #5f7078; line-height: 1.5; }
 .college-reminder-bar {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
-  padding: 12px 16px; border: 1px solid #e1ece8; border-radius: 12px; background: #fbfdfc;
+  padding: 12px 16px; border: 1px solid #dde3e1; border-radius: 12px; background: #fbfdfc;
 }
 .college-reminder-text {
-  font-size: 14px; color: #243b48;
-  strong { color: #168578; font-size: 18px; margin: 0 4px; }
+  font-size: 14px; color: #1f2a30;
+  strong { color: #0f766e; font-size: 18px; margin: 0 4px; }
 }
-.section-heading { display: flex; align-items: center; gap: 14px; margin-top: 4px; h2 { font-size: 16px; font-weight: 600; margin: 0; color: var(--app-ink, #243b48); } span { color: #8d9ca2; font-size: 11px; } }
+.section-heading { display: flex; align-items: center; gap: 12px; margin-top: 4px; h2 { font-size: 17px; font-weight: 600; margin: 0; color: var(--app-ink, #1f2a30); } span { color: #5f7078; font-size: 12px; } }
 
 .analytics-dashboard-viewer {
   grid-template-columns: minmax(0, 1fr);
@@ -411,10 +426,11 @@ async function loadStatus() {
 }
 
 @media (max-width: 760px) {
-  .welcome-panel { padding: 25px 22px; min-height: 220px; }
+  .welcome-panel { padding: 24px 22px; min-height: 206px; }
+  .welcome-copy { max-width: 100%; }
   .welcome-panel h1 { font-size: 23px; }
-  .welcome-track { right: -170px; opacity: .25; }
-  .welcome-meta { max-width: 250px; line-height: 1.7; }
+  .welcome-track { right: -170px; opacity: .28; }
+  .welcome-meta { max-width: 100%; line-height: 1.7; border-radius: 12px; }
   .section-heading { gap: 10px; }
 }
 </style>

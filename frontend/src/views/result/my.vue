@@ -67,7 +67,7 @@
       <section class="analytics-panel" aria-labelledby="my-rank-dist-title">
         <header class="analytics-panel-header">
           <h2 id="my-rank-dist-title">名次与奖牌构成</h2>
-          <span class="analytics-panel-note">点击金/银/铜扇区快速筛选</span>
+          <span class="analytics-panel-note">已发布成绩 · 点击扇区快速筛选</span>
         </header>
         <div class="my-donut-wrap">
           <div class="my-donut-box">
@@ -93,7 +93,7 @@
       <section class="analytics-panel" aria-labelledby="my-event-bar-title">
         <header class="analytics-panel-header">
           <h2 id="my-event-bar-title">各赛事成绩收获</h2>
-          <span class="analytics-panel-note">点击赛事柱条定位明细</span>
+          <span class="analytics-panel-note">{{ eventBreakdown.length > 6 ? '展示前 6 场 · ' : '' }}点击柱条定位明细</span>
         </header>
         <div class="my-bar-box">
           <AnalyticsChart :option="eventBarOption" :busy="loading" empty-text="暂无赛事收获数据" @select="onEventBarSelect" />
@@ -190,6 +190,7 @@ import type { EChartsOption } from 'echarts'
 import { get } from '@/utils/request'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
 import AnalyticsChart from '@/components/analytics/AnalyticsChart.vue'
+import { chartInk, chartPalette, chartTooltip } from '@/styles/chartTheme'
 
 const router = useRouter()
 const { shortcut, remember, restore } = useStudentShortcuts()
@@ -291,18 +292,24 @@ const statistics = reactive({
   bronzeMedals: 0
 })
 
+const medalPalette = {
+  gold: '#9a6918',
+  silver: '#64748b',
+  bronze: '#9a5f35',
+  other: chartPalette[0]
+}
+
+// The donut only counts published results, so its slices and the central medal rate share one denominator.
 const rankSlices = computed(() => {
   const gold = publishedRecords.value.filter(r => r.ranking === 1).length
   const silver = publishedRecords.value.filter(r => r.ranking === 2).length
   const bronze = publishedRecords.value.filter(r => r.ranking === 3).length
   const other = publishedRecords.value.filter(r => !r.ranking || r.ranking > 3).length
-  const pending = records.value.filter(r => r.unpublished).length
   const list: { key: string; name: string; value: number; color: string; medal?: MedalFilter }[] = [
-    { key: 'gold', name: '金牌（第1名）', value: gold, color: '#c58c2a', medal: 'GOLD' },
-    { key: 'silver', name: '银牌（第2名）', value: silver, color: '#7b8b98', medal: 'SILVER' },
-    { key: 'bronze', name: '铜牌（第3名）', value: bronze, color: '#b46d43', medal: 'BRONZE' },
-    { key: 'other', name: '其他完赛名次', value: other, color: '#168578' },
-    { key: 'pending', name: '待发布成绩', value: pending, color: '#cbd5da' }
+    { key: 'gold', name: '金牌（第1名）', value: gold, color: medalPalette.gold, medal: 'GOLD' },
+    { key: 'silver', name: '银牌（第2名）', value: silver, color: medalPalette.silver, medal: 'SILVER' },
+    { key: 'bronze', name: '铜牌（第3名）', value: bronze, color: medalPalette.bronze, medal: 'BRONZE' },
+    { key: 'other', name: '其他完赛名次', value: other, color: medalPalette.other }
   ]
   return list.filter(item => item.value > 0)
 })
@@ -311,16 +318,8 @@ const donutOption = computed<EChartsOption | null>(() => {
   if (!rankSlices.value.length) return null
   return {
     tooltip: {
-      trigger: 'item',
-      renderMode: 'richText',
-      confine: true,
-      formatter: '{b}\n{c} 项（{d}%）',
-      backgroundColor: '#fff',
-      borderColor: '#e3ebeb',
-      borderWidth: 1,
-      padding: [8, 12],
-      textStyle: { color: '#243b48', fontSize: 12 },
-      extraCssText: 'border-radius:10px;box-shadow:0 8px 28px rgba(24,55,61,.1);'
+      ...chartTooltip, trigger: 'item', renderMode: 'richText', confine: true,
+      formatter: '{b}\n{c} 项（{d}%）'
     },
     series: [{
       name: '成绩分布',
@@ -356,48 +355,45 @@ const eventBreakdown = computed(() => {
   }
   return Array.from(map.values())
     .sort((a, b) => (b.gold * 100 + b.silver * 10 + b.bronze + b.other) - (a.gold * 100 + a.silver * 10 + a.bronze + a.other))
-    .slice(0, 6)
 })
 
+// Keep the API data untouched; the chart only shows the six strongest events and says so in its header.
+const eventBreakdownVisible = computed(() => eventBreakdown.value.slice(0, 6))
+
 const eventBarOption = computed<EChartsOption | null>(() => {
-  if (!eventBreakdown.value.length) return null
-  const ordered = [...eventBreakdown.value].reverse()
+  if (!eventBreakdownVisible.value.length) return null
+  const ordered = [...eventBreakdownVisible.value].reverse()
   return {
     tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: '#fff',
-      borderColor: '#e3ebeb',
-      borderWidth: 1,
-      textStyle: { color: '#243b48', fontSize: 12 },
-      extraCssText: 'border-radius:10px;box-shadow:0 8px 28px rgba(24,55,61,.1);'
+      ...chartTooltip, trigger: 'axis', confine: true,
+      axisPointer: { type: 'shadow', shadowStyle: { color: '#f1f6f4' } }
     },
     legend: {
       bottom: 0,
       icon: 'roundRect',
       itemWidth: 10,
       itemHeight: 10,
-      textStyle: { color: '#536773', fontSize: 12 }
+      textStyle: { color: chartInk.secondary, fontSize: 12 }
     },
     grid: { left: 8, right: 16, top: 8, bottom: 34, containLabel: true },
     xAxis: {
       type: 'value',
       minInterval: 1,
-      splitLine: { lineStyle: { color: '#edf2f2' } },
-      axisLabel: { color: '#7c8c95', fontSize: 11 }
+      splitLine: { lineStyle: { color: chartInk.grid } },
+      axisLabel: { color: chartInk.muted, fontSize: 11 }
     },
     yAxis: {
       type: 'category',
       data: ordered.map(e => e.name.length > 12 ? e.name.slice(0, 12) + '…' : e.name),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: '#3a525c', fontSize: 12 }
+      axisLabel: { color: chartInk.regular, fontSize: 12 }
     },
     series: [
-      { name: '金牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: '#c58c2a', borderRadius: [0, 0, 0, 0] }, data: ordered.map(e => e.gold) },
-      { name: '银牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: '#7b8b98' }, data: ordered.map(e => e.silver) },
-      { name: '铜牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: '#b46d43' }, data: ordered.map(e => e.bronze) },
-      { name: '其他名次', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: '#168578', borderRadius: [0, 4, 4, 0] }, data: ordered.map(e => e.other) }
+      { name: '金牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: medalPalette.gold }, data: ordered.map(e => e.gold) },
+      { name: '银牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: medalPalette.silver }, data: ordered.map(e => e.silver) },
+      { name: '铜牌', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: medalPalette.bronze }, data: ordered.map(e => e.bronze) },
+      { name: '其他名次', type: 'bar', stack: 'total', barMaxWidth: 18, itemStyle: { color: medalPalette.other, borderRadius: [0, 4, 4, 0] }, data: ordered.map(e => e.other) }
     ]
   }
 })
@@ -423,7 +419,7 @@ function onDonutSelect(params: any) {
 }
 
 function onEventBarSelect(params: any) {
-  const ordered = [...eventBreakdown.value].reverse()
+  const ordered = [...eventBreakdownVisible.value].reverse()
   const item = typeof params?.dataIndex === 'number' ? ordered[params.dataIndex] : undefined
   if (!item) return
   const nextId = appliedFilters.value.eventId === item.id ? undefined : item.id
@@ -569,9 +565,9 @@ function rememberResultView() {
   flex-direction: column;
   text-align: left;
   padding: 16px 18px;
-  border-radius: 12px;
-  border: 1px solid #e4ecec;
-  background: #fbfdfd;
+  border-radius: var(--app-radius-md, 12px);
+  border: 1px solid var(--app-border, #dde3e1);
+  background: #fbfdfc;
   overflow: hidden;
   cursor: pointer;
   font-family: inherit;
@@ -582,7 +578,7 @@ function rememberResultView() {
     position: absolute;
     inset: 0 0 auto;
     height: 3px;
-    background: #168578;
+    background: #0f766e;
   }
 
   &:hover {
@@ -591,46 +587,46 @@ function rememberResultView() {
   }
 
   &.is-total {
-    background: linear-gradient(180deg, #f3faf8 0%, #ffffff 100%);
-    border-color: #d3e7e2;
+    background: linear-gradient(180deg, #eef7f3 0%, #ffffff 100%);
+    border-color: #cfe3dd;
     &.is-active {
-      border-color: #168578;
+      border-color: #0f766e;
       box-shadow: 0 0 0 2px rgb(22 133 120 / 16%);
     }
   }
 
   &.is-gold {
-    background: linear-gradient(180deg, #fdf8ec 0%, #ffffff 100%);
-    border-color: #ead8ae;
-    &::before { background: #c58c2a; }
+    background: linear-gradient(180deg, #fbf7ed 0%, #ffffff 100%);
+    border-color: #e6d6b2;
+    &::before { background: #9a6918; }
     .honor-value { color: #9a6918; }
-    .honor-badge { color: #9a6918; background: #f6ebd1; }
+    .honor-badge { color: #9a6918; background: #f3e7d1; }
     &.is-active {
-      border-color: #c58c2a;
+      border-color: #9a6918;
       box-shadow: 0 0 0 2px rgb(197 140 42 / 22%);
     }
   }
 
   &.is-silver {
-    background: linear-gradient(180deg, #f5f8fa 0%, #ffffff 100%);
-    border-color: #d8e0e6;
-    &::before { background: #748491; }
-    .honor-value { color: #546470; }
-    .honor-badge { color: #546470; background: #e6ecf0; }
+    background: linear-gradient(180deg, #f3f6f8 0%, #ffffff 100%);
+    border-color: #d8e1e7;
+    &::before { background: #64748b; }
+    .honor-value { color: #566a73; }
+    .honor-badge { color: #566a73; background: #e7edf1; }
     &.is-active {
-      border-color: #748491;
+      border-color: #64748b;
       box-shadow: 0 0 0 2px rgb(116 132 145 / 22%);
     }
   }
 
   &.is-bronze {
-    background: linear-gradient(180deg, #fbf4ee 0%, #ffffff 100%);
-    border-color: #ebd3c1;
-    &::before { background: #b46d43; }
+    background: linear-gradient(180deg, #faf4ef 0%, #ffffff 100%);
+    border-color: #e5d1c3;
+    &::before { background: #9a5f35; }
     .honor-value { color: #8f5230; }
-    .honor-badge { color: #8f5230; background: #f3dfd2; }
+    .honor-badge { color: #8f5230; background: #f0e0d6; }
     &.is-active {
-      border-color: #b46d43;
+      border-color: #9a5f35;
       box-shadow: 0 0 0 2px rgb(180 109 67 / 22%);
     }
   }
@@ -645,17 +641,17 @@ function rememberResultView() {
 
 .honor-label {
   font-size: 13px;
-  color: #536773;
+  color: #4e6069;
   font-weight: 600;
 }
 
 .honor-badge {
   padding: 2px 7px;
   border-radius: 99px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  color: #167b70;
-  background: #e4f2ee;
+  color: #0f766e;
+  background: #e2f1ed;
 }
 
 .honor-value {
@@ -664,13 +660,13 @@ function rememberResultView() {
   font-weight: 700;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  color: #167b70;
+  color: #0f766e;
 }
 
 .honor-sub {
   margin-top: 6px;
   font-size: 12px;
-  color: #7c8c95;
+  color: #5f7078;
 }
 
 .my-visual-grid {
@@ -716,12 +712,12 @@ function rememberResultView() {
     font-size: 22px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    color: #243b48;
+    color: #1f2a30;
   }
   span {
     margin-top: 2px;
-    font-size: 11px;
-    color: #7c8c95;
+    font-size: 12px;
+    color: #5f7078;
   }
 }
 
@@ -741,8 +737,8 @@ function rememberResultView() {
   padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: #f8fbfb;
-  color: #4b616d;
+  background: #f8f9f7;
+  color: #4e6069;
   font-size: 12px;
   text-align: left;
   cursor: default;
@@ -751,21 +747,21 @@ function rememberResultView() {
   &.is-clickable {
     cursor: pointer;
     &:hover {
-      border-color: #cfe4df;
-      background: #eef7f5;
+      border-color: #cfe3dd;
+      background: #edf5f3;
     }
   }
 
   &.is-active {
-    border-color: #168578;
-    background: #eaf4f2;
+    border-color: #0f766e;
+    background: #e8f2ef;
     font-weight: 600;
   }
 
   strong {
     margin-left: auto;
     font-variant-numeric: tabular-nums;
-    color: #243b48;
+    color: #1f2a30;
   }
 }
 
@@ -792,19 +788,19 @@ function rememberResultView() {
   gap: 8px;
   strong {
     font-size: 15px;
-    color: #243b48;
+    color: #1f2a30;
   }
 }
 
 .my-results-count {
   font-size: 12px;
-  color: #7c8c95;
+  color: #5f7078;
 }
 
 .my-score-value {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: #243b48;
+  color: #1f2a30;
 }
 
 .rank-pill {
@@ -818,32 +814,32 @@ function rememberResultView() {
   font-variant-numeric: tabular-nums;
 
   &.is-rank-1 {
-    color: #926622;
-    background: #faf3e0;
-    border: 1px solid #ead4a1;
+    color: #8a5d14;
+    background: #f7eedb;
+    border: 1px solid #e3d0a8;
   }
 
   &.is-rank-2 {
-    color: #546470;
-    background: #eef2f5;
-    border: 1px solid #d2dbe2;
+    color: #566a73;
+    background: #f0f3f5;
+    border: 1px solid #d5dde4;
   }
 
   &.is-rank-3 {
-    color: #965733;
-    background: #f8eee7;
-    border: 1px solid #e6c6b1;
+    color: #8f5230;
+    background: #f7eee7;
+    border: 1px solid #e1c9b9;
   }
 }
 
 .rank-number {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: #5b6e78;
+  color: #566a73;
 }
 
 .rank-empty {
-  color: #98a6ad;
+  color: #74858c;
 }
 
 @media (max-width: 960px) {

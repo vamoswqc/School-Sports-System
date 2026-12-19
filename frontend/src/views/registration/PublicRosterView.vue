@@ -64,11 +64,14 @@
                   <div class="roster-card-grid">
                     <article v-for="row in group.rows" :key="row.id" class="roster-card" @click="openDetail(row)">
                       <div class="roster-card-top">
-                        <span class="roster-avatar" :class="{ 'is-team': !!row.teamName }">
+                        <span class="roster-avatar" :class="row.teamName ? ['is-team', teamGenderClass(row.memberGenders)] : genderClass(row.gender)">
                           {{ (row.teamName || row.realName || row.username || '?').charAt(0) }}
                         </span>
                         <div class="roster-person">
+                          <div class="roster-person-name">
                           <strong>{{ row.teamName || row.realName || row.username || '—' }}</strong>
+                          <span v-if="!row.teamName && genderLabel(row.gender)" class="roster-gender-tag" :class="genderClass(row.gender)">{{ genderLabel(row.gender) }}</span>
+                        </div>
                           <span>
                             <template v-if="row.teamName">{{ row.realName || row.username }} · {{ row.teamSize }}人 · </template>
                             <template v-else>{{ row.studentNo || '—' }} · </template>
@@ -77,7 +80,7 @@
                         </div>
                       </div>
                       <div v-if="row.teamName && row.memberNames?.length" class="roster-members">
-                        <span v-for="m in row.memberNames" :key="m" class="roster-member-pill">{{ m }}</span>
+                        <span v-for="(m, index) in row.memberNames" :key="`${m}-${index}`" class="roster-member-pill" :class="genderClass(row.memberGenders?.[index])">{{ m }}<i v-if="genderLabel(row.memberGenders?.[index])" class="roster-member-sex">{{ genderLabel(row.memberGenders?.[index]) }}</i></span>
                       </div>
                     </article>
                   </div>
@@ -87,11 +90,14 @@
               <div v-else class="roster-card-grid">
                 <article v-for="row in displayedRows" :key="row.id" class="roster-card" @click="openDetail(row)">
                   <div class="roster-card-top">
-                    <span class="roster-avatar" :class="{ 'is-team': !!row.teamName }">
+                    <span class="roster-avatar" :class="row.teamName ? ['is-team', teamGenderClass(row.memberGenders)] : genderClass(row.gender)">
                       {{ (row.teamName || row.realName || row.username || '?').charAt(0) }}
                     </span>
                     <div class="roster-person">
-                      <strong>{{ row.teamName || row.realName || row.username || '—' }}</strong>
+                      <div class="roster-person-name">
+                          <strong>{{ row.teamName || row.realName || row.username || '—' }}</strong>
+                          <span v-if="!row.teamName && genderLabel(row.gender)" class="roster-gender-tag" :class="genderClass(row.gender)">{{ genderLabel(row.gender) }}</span>
+                        </div>
                       <span>
                         <template v-if="row.teamName">{{ row.realName || row.username }} · {{ row.teamSize }}人 · </template>
                         <template v-else>{{ row.studentNo || '—' }} · </template>
@@ -100,7 +106,7 @@
                     </div>
                   </div>
                   <div v-if="row.teamName && row.memberNames?.length" class="roster-members">
-                    <span v-for="m in row.memberNames" :key="m" class="roster-member-pill">{{ m }}</span>
+                    <span v-for="(m, index) in row.memberNames" :key="`${m}-${index}`" class="roster-member-pill" :class="genderClass(row.memberGenders?.[index])">{{ m }}<i v-if="genderLabel(row.memberGenders?.[index])" class="roster-member-sex">{{ genderLabel(row.memberGenders?.[index]) }}</i></span>
                   </div>
                 </article>
               </div>
@@ -113,7 +119,10 @@
           <el-table v-else :data="displayedRows" v-loading="loadingRows" class="management-table" row-key="id">
             <el-table-column label="参赛者 / 队伍" min-width="155">
               <template #default="{ row }">
-                <strong>{{ row.teamName || row.realName || row.username || '—' }}</strong>
+                <div class="roster-person-name">
+                          <strong>{{ row.teamName || row.realName || row.username || '—' }}</strong>
+                          <span v-if="!row.teamName && genderLabel(row.gender)" class="roster-gender-tag" :class="genderClass(row.gender)">{{ genderLabel(row.gender) }}</span>
+                        </div>
                 <div class="roster-table-sub">
                   <template v-if="row.teamName">{{ row.realName }} · {{ row.teamSize }}人</template>
                   <template v-else>{{ row.studentNo || '—' }}</template>
@@ -126,7 +135,12 @@
             <el-table-column v-if="shouldGroupByProject" prop="sportItemName" label="运动项目" min-width="115" />
             <el-table-column v-if="!selectedEventId" prop="eventName" label="所属赛事" min-width="145" show-overflow-tooltip />
             <el-table-column label="队员" min-width="140">
-              <template #default="{ row }">{{ row.memberNames?.length ? row.memberNames.join('、') : '个人' }}</template>
+              <template #default="{ row }">
+                <div v-if="row.memberNames?.length" class="roster-table-members">
+                  <span v-for="(m, index) in row.memberNames" :key="`${m}-${index}`" class="roster-member-pill" :class="genderClass(row.memberGenders?.[index])">{{ m }}<i v-if="genderLabel(row.memberGenders?.[index])" class="roster-member-sex">{{ genderLabel(row.memberGenders?.[index]) }}</i></span>
+                </div>
+                <span v-else>个人</span>
+              </template>
             </el-table-column>
             <el-table-column label="操作" width="76" fixed="right">
               <template #default="{ row }">
@@ -154,11 +168,11 @@
     <el-drawer v-model="detailVisible" title="参赛信息" size="min(440px, 94vw)" destroy-on-close>
       <div class="detail-box">
         <div class="detail-hero">
-          <span class="roster-avatar is-lg" :class="{ 'is-team': !!detailRow.teamName }">
+          <span class="roster-avatar is-lg" :class="detailRow.teamName ? ['is-team', teamGenderClass(detailRow.memberGenders)] : genderClass(detailRow.gender)">
             {{ (detailRow.teamName || detailRow.realName || detailRow.username || '?').charAt(0) }}
           </span>
           <div class="detail-hero-info">
-            <h3>{{ detailRow.teamName || detailRow.realName || detailRow.username || '—' }}</h3>
+            <div class="roster-detail-name"><h3>{{ detailRow.teamName || detailRow.realName || detailRow.username || '—' }}</h3><span v-if="!detailRow.teamName && genderLabel(detailRow.gender)" class="roster-gender-tag" :class="genderClass(detailRow.gender)">{{ genderLabel(detailRow.gender) }}</span></div>
             <p>{{ detailRow.college || '未填学院' }}<template v-if="detailRow.studentNo"> · {{ detailRow.studentNo }}</template></p>
           </div>
           <el-tag type="success" round>已确认</el-tag>
@@ -173,7 +187,7 @@
           <el-descriptions-item v-if="detailRow.teamName" label="队长 / 联系人">{{ detailRow.realName || '—' }}</el-descriptions-item>
           <el-descriptions-item v-if="detailRow.teamName && detailRow.memberNames?.length" label="队员名单">
             <div class="roster-members">
-              <span v-for="m in detailRow.memberNames" :key="m" class="roster-member-pill">{{ m }}</span>
+              <span v-for="(m, index) in detailRow.memberNames" :key="`${m}-${index}`" class="roster-member-pill" :class="genderClass(detailRow.memberGenders?.[index])">{{ m }}<i v-if="genderLabel(detailRow.memberGenders?.[index])" class="roster-member-sex">{{ genderLabel(detailRow.memberGenders?.[index]) }}</i></span>
             </div>
           </el-descriptions-item>
           <el-descriptions-item label="报名时间">{{ detailRow.createTime || '—' }}</el-descriptions-item>
@@ -188,6 +202,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { get } from '@/utils/request'
 import { useUserStore } from '@/stores/user'
+import { genderClass, genderLabel, teamGenderClass } from '@/utils/gender'
 import EventProjectSplitLayout, { type SplitEventItem, type SplitProjectItem } from '@/components/EventProjectSplitLayout.vue'
 
 interface SportItemEntry {
@@ -491,7 +506,7 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 .roster-board {
-  border: 1px solid #e0ecea;
+  border: 1px solid #dde3e1;
   border-radius: 14px;
   background: #fff;
   padding: 16px;
@@ -505,7 +520,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 10px 14px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #edf4f3;
+  border-bottom: 1px solid #eef1f0;
 }
 
 .roster-toolbar-info {
@@ -513,14 +528,14 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  strong { font-size: 15px; color: #1b3b44; }
+  strong { font-size: 15px; color: #1f2a30; }
 }
 
 .roster-count-pill {
   padding: 2px 9px;
   border-radius: 999px;
-  background: #edf7f4;
-  color: #147a6d;
+  background: #eef7f3;
+  color: #0f766e;
   font-size: 12px;
   font-weight: 600;
 }
@@ -555,11 +570,11 @@ onUnmounted(() => {
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-  &:hover { border-color: #168578; color: #168578; }
-  &.is-active { background: #168578; border-color: #168578; color: #fff; .college-chip-count { color: #d5f4e8; } }
+  &:hover { border-color: #0f766e; color: #0f766e; }
+  &.is-active { background: #0f766e; border-color: #0f766e; color: #fff; .college-chip-count { color: #d5f4e8; } }
 }
 
-.college-chip-count { font-size: 11px; color: #7a9199; }
+.college-chip-count { font-size: 12px; color: #7a9199; }
 
 .roster-stage { margin-top: 14px; min-height: 120px; }
 .roster-groups { display: flex; flex-direction: column; gap: 18px; }
@@ -579,7 +594,7 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  strong { font-size: 14px; color: #1b3b44; }
+  strong { font-size: 14px; color: #1f2a30; }
 }
 
 .roster-group-event { font-size: 12px; color: #6f868e; }
@@ -588,13 +603,13 @@ onUnmounted(() => {
   border-radius: 999px;
   background: #eef5f4;
   color: #4e6972;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .roster-drill-btn {
   border: 0;
   background: transparent;
-  color: #168578;
+  color: #0f766e;
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -612,12 +627,12 @@ onUnmounted(() => {
   padding: 12px 13px;
   border: 1px solid #e4efed;
   border-radius: 11px;
-  background: #fbfefd;
+  background: #fbfdfc;
   cursor: pointer;
   transition: border-color .15s, box-shadow .15s, transform .15s;
   &:hover {
-    border-color: #8cc9ba;
-    box-shadow: 0 4px 12px rgb(22 133 120 / 8%);
+    border-color: #9db8c6;
+    box-shadow: 0 4px 12px rgb(28 51 68 / 8%);
     transform: translateY(-1px);
   }
 }
@@ -628,16 +643,41 @@ onUnmounted(() => {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #e1f3ee;
-  color: #137669;
+  background: #eef2f4;
+  color: #566a73;
   font-size: 14px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  &.is-team { background: #e3eef7; color: #2b6491; }
+  &.is-male { background: #e2f0fa; color: #1f5f8a; }
+  &.is-female { background: #fbe8f0; color: #96445f; }
+  &.is-team { background: #fbf1e2; color: #7a5416; }
+  &.is-team.is-male-team { background: #e2f0fa; color: #1f5f8a; }
+  &.is-team.is-female-team { background: #fbe8f0; color: #96445f; }
+  &.is-team.is-mixed-team { background: linear-gradient(135deg, #dcecf8 0 50%, #f8deea 50% 100%); color: #35505e; box-shadow: inset 0 0 0 1px #fff, 0 0 0 2px #bacdd8; }
   &.is-lg { width: 46px; height: 46px; font-size: 18px; }
+}
+
+.roster-person-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.roster-detail-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.roster-table-members { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.roster-gender-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  &.is-male { color: #1f5f8a; background: #e8f3fb; border-color: #c4dceb; }
+  &.is-female { color: #96445f; background: #fceef3; border-color: #efc9d7; }
 }
 
 .roster-person {
@@ -652,7 +692,7 @@ onUnmounted(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  span {
+  > span {
     font-size: 12px;
     color: #6d838b;
     overflow: hidden;
@@ -664,12 +704,19 @@ onUnmounted(() => {
 .roster-members { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 
 .roster-member-pill {
+  display: inline-flex;
+  align-items: center;
   padding: 2px 7px;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: #eef5f4;
   color: #3f5c65;
-  font-size: 11px;
+  font-size: 12px;
+  &.is-male { color: #255f84; background: #edf5fb; border-color: #cfdfec; }
+  &.is-female { color: #96445f; background: #fcf1f5; border-color: #efd0db; }
 }
+
+.roster-member-sex { margin-left: 4px; font-size: 11px; font-style: normal; font-weight: 700; opacity: .82; }
 
 .roster-table-sub { font-size: 12px; color: #748a92; }
 .detail-box { display: flex; flex-direction: column; gap: 18px; }

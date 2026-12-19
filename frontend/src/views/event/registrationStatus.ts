@@ -22,11 +22,25 @@ export function registrationStatus(event: EventLike, forManagement = false) {
   return '报名中'
 }
 
+const eventStatusTones = { 1: 'info', 2: 'primary', 3: 'success', 4: 'info', 5: 'danger' } as const
+
+/** One semantic color per event status, shared by cards, tags and charts. */
+export const eventStatusChartColors: Record<number, string> = {
+  1: '#64748b',
+  2: '#0f766e',
+  3: '#2c7a5a',
+  4: '#566a73',
+  5: '#b42318'
+}
+
+export function eventStatusTone(status: number) {
+  return eventStatusTones[status as keyof typeof eventStatusTones] ?? 'info'
+}
+
 export function managementStatusType(statusOrEvent: number | EventLike) {
   const status = typeof statusOrEvent === 'number' ? statusOrEvent : statusOrEvent?.status
   if (typeof statusOrEvent !== 'number' && isPendingSchedule(statusOrEvent)) {
     return 'warning'
   }
-  const types = { 2: 'primary', 3: 'success', 4: 'info', 5: 'danger' } as const
-  return types[status as keyof typeof types] ?? 'info'
+  return eventStatusTone(Number(status))
 }

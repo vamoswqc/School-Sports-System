@@ -240,7 +240,7 @@ function clearProjects() {
 .split-nav {
   position: sticky;
   top: 14px;
-  border: 1px solid #e0ecea;
+  border: 1px solid #dde3e1;
   border-radius: 14px;
   background: #fff;
   overflow: hidden;
@@ -252,15 +252,15 @@ function clearProjects() {
   align-items: center;
   justify-content: space-between;
   padding: 12px 12px 10px;
-  border-bottom: 1px solid #edf4f3;
-  background: #f8fbfa;
+  border-bottom: 1px solid #eef1f0;
+  background: #f8f9f7;
 }
 
 .split-nav-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  strong { font-size: 14px; color: #1b3b44; }
+  strong { font-size: 14px; color: #1f2a30; }
 }
 
 .split-nav-count {
@@ -268,7 +268,7 @@ function clearProjects() {
   border-radius: 999px;
   background: #e5f3ef;
   color: #157c6e;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -277,11 +277,11 @@ function clearProjects() {
   border: 1px solid #d7e7e4;
   border-radius: 6px;
   background: #fff;
-  color: #546e76;
+  color: #566a73;
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-  &:hover { border-color: #168578; color: #168578; }
+  &:hover { border-color: #0f766e; color: #0f766e; }
 }
 
 .split-nav-rail {
@@ -294,12 +294,12 @@ function clearProjects() {
   padding: 14px 6px;
   border: 1px solid #dceae8;
   border-radius: 12px;
-  background: #f8fbfa;
-  color: #168578;
+  background: #f8f9f7;
+  color: #0f766e;
   cursor: pointer;
   font: inherit;
   transition: background .15s, border-color .15s;
-  &:hover { background: #ebf6f3; border-color: #168578; }
+  &:hover { background: #ebf6f3; border-color: #0f766e; }
 }
 
 .rail-arrow { font-size: 13px; font-weight: 700; }
@@ -337,10 +337,10 @@ function clearProjects() {
   font: inherit;
   cursor: pointer;
   transition: background .14s, border-color .14s, color .14s;
-  &:hover { background: #f2f8f6; border-color: #dcebe8; }
+  &:hover { background: #eef7f3; border-color: #dcebe8; }
   &.is-active {
-    background: #168578;
-    border-color: #168578;
+    background: #0f766e;
+    border-color: #0f766e;
     color: #fff;
     .event-item-name { color: #fff; }
     .event-item-sub { color: #d6f3ea; }
@@ -351,8 +351,8 @@ function clearProjects() {
   &.is-all {
     align-items: center;
     justify-content: space-between;
-    background: #f6faf9;
-    &.is-active { background: #168578; }
+    background: #f8f9f7;
+    &.is-active { background: #0f766e; }
   }
 }
 
@@ -367,13 +367,13 @@ function clearProjects() {
 .event-item-name {
   font-size: 13px;
   font-weight: 600;
-  color: #1f3c46;
+  color: #1f2a30;
   line-height: 1.35;
   word-break: break-word;
 }
 
 .event-item-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: #778e96;
 }
 
@@ -381,8 +381,8 @@ function clearProjects() {
   padding: 1px 7px;
   border-radius: 999px;
   background: #e7f1f0;
-  color: #546e76;
-  font-size: 11px;
+  color: #566a73;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -402,7 +402,7 @@ function clearProjects() {
   background: #9fb2b8;
   &.is-s1 { background: #b0bec5; }
   &.is-s2 { background: #e6a23c; }
-  &.is-s3 { background: #168578; }
+  &.is-s3 { background: #0f766e; }
   &.is-s4 { background: #90a4ae; }
   &.is-s5 { background: #e06c6c; }
 }
@@ -415,7 +415,7 @@ function clearProjects() {
 }
 
 .split-project-panel {
-  border: 1px solid #e0ecea;
+  border: 1px solid #dde3e1;
   border-radius: 14px;
   background: #fff;
   padding: 14px 16px;
@@ -465,7 +465,7 @@ function clearProjects() {
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-  &:hover:not(:disabled) { border-color: #168578; color: #168578; }
+  &:hover:not(:disabled) { border-color: #0f766e; color: #0f766e; }
   &.is-active { background: #eaf7f3; border-color: #9ad2c3; color: #127166; font-weight: 600; }
   &:disabled { opacity: 0.45; cursor: not-allowed; }
 }
@@ -487,7 +487,7 @@ function clearProjects() {
   margin-top: 10px;
   padding: 8px 12px;
   border-radius: 9px;
-  background: #f6faf9;
+  background: #f8f9f7;
   border: 1px dashed #d3e5e1;
   display: flex;
   flex-wrap: wrap;
@@ -495,17 +495,17 @@ function clearProjects() {
   gap: 8px 10px;
   cursor: pointer;
   font-size: 13px;
-  &:hover { border-color: #168578; background: #eff8f5; }
+  &:hover { border-color: #0f766e; background: #eff8f5; }
 }
 
 .collapsed-label { font-size: 12px; color: #6c838b; }
 .collapsed-summary { color: #1c3d46; font-weight: 600; flex: 1; min-width: 120px; }
-.collapsed-hint { font-size: 12px; color: #168578; }
+.collapsed-hint { font-size: 12px; color: #0f766e; }
 
 .project-picker-body {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid #edf4f3;
+  border-top: 1px solid #eef1f0;
 }
 
 .project-chip-grid {
@@ -527,18 +527,18 @@ function clearProjects() {
   font-size: 13px;
   cursor: pointer;
   transition: border-color .14s, background .14s, color .14s;
-  &:hover { border-color: #168578; background: #f0f9f6; }
+  &:hover { border-color: #0f766e; background: #f0f9f6; }
   &.is-checked {
-    border-color: #168578;
+    border-color: #0f766e;
     background: #eaf7f3;
     color: #126b60;
     font-weight: 600;
     .chip-checkbox {
-      background: #168578;
-      border-color: #168578;
+      background: #0f766e;
+      border-color: #0f766e;
       color: #fff;
     }
-    .chip-count { background: #168578; color: #fff; }
+    .chip-count { background: #0f766e; color: #fff; }
   }
 }
 
@@ -551,7 +551,7 @@ function clearProjects() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   flex: none;
 }
@@ -561,7 +561,7 @@ function clearProjects() {
   border-radius: 4px;
   background: #e5f0f5;
   color: #3a6882;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -570,12 +570,12 @@ function clearProjects() {
   border-radius: 999px;
   background: #e8f1f0;
   color: #5d747c;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .split-board {
-  border: 1px solid #e0ecea;
+  border: 1px solid #dde3e1;
   border-radius: 14px;
   background: #fff;
   padding: 16px;

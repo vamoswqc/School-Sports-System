@@ -1,6 +1,6 @@
 <template>
-  <div class="page-container">
-    <el-card shadow="never">
+  <div class="page-container management-page">
+    <el-card shadow="never" class="management-panel">
       <el-tabs v-model="activeTab">
         <el-tab-pane label="全部账号" name="accounts">
           <!-- 搜索表单 -->
@@ -44,7 +44,7 @@
           </div>
 
           <!-- 数据表格 -->
-          <el-table :data="tableData" v-loading="loading" border stripe>
+          <el-table :data="tableData" v-loading="loading" class="management-table">
             <el-table-column prop="realName" label="姓名" width="100" />
             <el-table-column prop="roleName" label="角色" width="112">
               <template #default="{ row }">
@@ -101,7 +101,7 @@
               <el-icon><Plus /></el-icon>新增学院
             </el-button>
           </div>
-          <el-table v-loading="managedCollegesLoading" :data="visibleColleges" border stripe
+          <el-table v-loading="managedCollegesLoading" :data="visibleColleges" class="management-table"
             :empty-text="collegeSearch.trim() ? '没有匹配的学院或负责人' : '暂无学院'">
             <el-table-column prop="name" label="学院名称" min-width="145" show-overflow-tooltip />
             <el-table-column label="负责人姓名" min-width="115">

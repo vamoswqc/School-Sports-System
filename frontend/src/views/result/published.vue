@@ -383,7 +383,7 @@ function personalSummary(row: PersonalPlacement) {
 
 <style lang="scss" scoped>
 .published-board-card {
-  border: 1px solid #e0ecea;
+  border: 1px solid #dde3e1;
   border-radius: 14px;
   background: #fff;
   padding: 16px;
@@ -398,7 +398,7 @@ function personalSummary(row: PersonalPlacement) {
   gap: 10px 14px;
   padding-bottom: 12px;
   margin-bottom: 14px;
-  border-bottom: 1px solid #edf4f3;
+  border-bottom: 1px solid #eef1f0;
 }
 
 .published-toolbar-left {
@@ -406,7 +406,7 @@ function personalSummary(row: PersonalPlacement) {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  strong { font-size: 15px; color: #1b3b44; }
+  strong { font-size: 15px; color: #1f2a30; }
 }
 
 .published-scope-hint { font-size: 12px; color: #6d848c; }
@@ -420,7 +420,7 @@ function personalSummary(row: PersonalPlacement) {
   gap: 10px 14px;
   padding-bottom: 12px;
   margin-bottom: 14px;
-  border-bottom: 1px solid #edf4f3;
+  border-bottom: 1px solid #eef1f0;
 }
 
 .board-header-main {
@@ -449,8 +449,8 @@ function personalSummary(row: PersonalPlacement) {
 .board-count-pill {
   padding: 2px 9px;
   border-radius: 999px;
-  background: #edf7f4;
-  color: #147a6d;
+  background: #eef7f3;
+  color: #0f766e;
   font-size: 12px;
   font-weight: 600;
 }
@@ -470,32 +470,50 @@ function personalSummary(row: PersonalPlacement) {
 .personal-badge {
   padding: 2px 8px;
   border-radius: 999px;
-  background: #168578;
+  background: #0f766e;
   color: #fff;
   font-size: 12px;
   font-weight: 600;
 }
 
 .personal-score-value { font-size: 16px; color: #144d46; }
-.personal-rank-pill { font-size: 13px; font-weight: 600; color: #168578; }
+.personal-rank-pill { font-size: 13px; font-weight: 600; color: #0f766e; }
 
 .podium-section {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
+  padding: 16px 12px 4px;
+  border: 1px solid #e2ecea;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 0%, rgb(232 190 114 / 13%), transparent 46%), linear-gradient(180deg, #f8f9f7, #fff);
 }
 
 .podium-card {
-  padding: 14px;
+  position: relative;
+  flex: 1 1 190px;
+  max-width: 280px;
+  min-height: 112px;
+  padding: 15px 16px;
+  overflow: hidden;
+  border: 1px solid #e2ecea;
   border-radius: 12px;
-  border: 1px solid #e3eeec;
-  background: #fbfefd;
+  background: #fff;
+  box-shadow: 0 5px 16px rgb(24 49 45 / 4%);
   &.is-champion {
-    border-color: #e6c678;
-    background: linear-gradient(180deg, #fffdf4 0%, #fff 100%);
+    min-height: 140px;
+    border-color: #dfbf68;
+    background: linear-gradient(160deg, #fff9e8 0%, #fffdf6 55%, #fff 100%);
+    box-shadow: 0 10px 26px rgb(138 93 20 / 14%);
+    transform: translateY(-9px);
   }
-  &.is-mine { box-shadow: 0 0 0 2px rgba(22, 133, 120, 0.22); }
+  &.rank-2 { border-color: #d5dfe5; background: linear-gradient(165deg, #f7f9fb, #fff); }
+  &.rank-3 { border-color: #e6d0c1; background: linear-gradient(165deg, #fbf5ef, #fff); }
+  &.is-mine { box-shadow: 0 0 0 2px rgb(15 118 110 / 26%), 0 8px 20px rgb(24 49 45 / 7%); }
+  &::after { position: absolute; right: -24px; bottom: -42px; width: 92px; height: 92px; content: ''; border: 1px solid currentColor; border-radius: 50%; outline: 1px solid currentColor; outline-offset: -10px; opacity: .08; pointer-events: none; }
 }
 
 .podium-top {
@@ -503,17 +521,37 @@ function personalSummary(row: PersonalPlacement) {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 9px;
 }
 
-.podium-medal { font-size: 12px; font-weight: 700; color: #546e76; }
-.podium-card.is-champion .podium-medal { color: #b57a0d; }
-.podium-name { font-size: 15px; font-weight: 650; color: #1d3c46; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.podium-score {
-  margin-top: 6px;
-  strong { font-size: 20px; color: #147a6d; }
-  span { margin-left: 4px; font-size: 12px; color: #617a82; }
+.podium-medal {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #566a73;
+  &::before { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border: 1px solid currentColor; border-radius: 50%; font-size: 12px; font-weight: 700; background: rgb(255 255 255 / 65%); }
 }
+.rank-1 .podium-medal { color: #8a5d14; }
+.rank-2 .podium-medal { color: #566a73; }
+.rank-3 .podium-medal { color: #8f5230; }
+.rank-1 .podium-medal::before { content: '1'; }
+.rank-2 .podium-medal::before { content: '2'; }
+.rank-3 .podium-medal::before { content: '3'; }
+.podium-name { font-size: 15px; font-weight: 600; color: #1f2a30; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podium-card.is-champion .podium-name { font-size: 17px; }
+.podium-score {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 7px;
+  strong { font-size: 22px; line-height: 1.1; color: #0f766e; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  span { font-size: 12px; color: #5f7078; }
+}
+.podium-card.is-champion .podium-score strong { font-size: 28px; color: #8a5d14; }
+.podium-card.rank-2 .podium-score strong { color: #566a73; }
+.podium-card.rank-3 .podium-score strong { color: #8f5230; }
 
 .project-grid {
   display: grid;
@@ -528,7 +566,7 @@ function personalSummary(row: PersonalPlacement) {
   padding: 14px 16px;
   border: 1px solid #e2eeec;
   border-radius: 12px;
-  background: #fbfefd;
+  background: #fbfdfc;
   cursor: pointer;
   transition: border-color .15s, box-shadow .15s, transform .15s;
   &:hover {
@@ -536,7 +574,7 @@ function personalSummary(row: PersonalPlacement) {
     box-shadow: 0 5px 16px rgb(20 68 62 / 7%);
     transform: translateY(-1px);
   }
-  &.has-personal { border-left: 3px solid #168578; }
+  &.has-personal { border-left: 3px solid #0f766e; }
 }
 
 .project-card-top {
@@ -560,8 +598,8 @@ function personalSummary(row: PersonalPlacement) {
   background: #f3f9f7;
 }
 
-.metric-label { font-size: 11px; color: #6f868e; }
-.metric-value { font-size: 14px; color: #203d47; &.is-best { color: #147a6d; } }
+.metric-label { font-size: 12px; color: #6f868e; }
+.metric-value { font-size: 14px; color: #203d47; &.is-best { color: #0f766e; } }
 
 .project-personal-chip {
   padding: 5px 9px;
@@ -583,7 +621,14 @@ function personalSummary(row: PersonalPlacement) {
 }
 
 .publish-time { color: #7f949c; }
-.view-board { display: inline-flex; align-items: center; gap: 3px; color: #168578; font-weight: 600; }
+.view-board { display: inline-flex; align-items: center; gap: 3px; color: #0f766e; font-weight: 600; }
 .load-more { margin-top: 16px; text-align: center; }
 .mt-20 { margin-top: 16px; }
+
+@media (max-width: 620px) {
+  .podium-section { flex-direction: column; align-items: stretch; padding: 12px; }
+  .podium-card { flex: none; max-width: none; min-height: 0; }
+  .podium-rank-1, .podium-card.rank-1 { order: -1; transform: none; }
+  .podium-card.is-champion { transform: none; min-height: 0; }
+}
 </style>

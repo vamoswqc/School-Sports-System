@@ -1,5 +1,5 @@
 <template>
-  <div class="page-container catalog-page" :class="{ 'management-page': !userStore.isStudent }">
+  <div class="page-container catalog-page event-page" :class="{ 'management-page': !userStore.isStudent }">
     <header class="catalog-heading">
       <div class="catalog-heading-main">
         <span class="catalog-heading-icon" aria-hidden="true"><el-icon><Trophy /></el-icon></span>
@@ -13,16 +13,32 @@
 
     <section v-if="userStore.isStudent && (popularLoading || popularFailed || popularProjects.length)"
       class="popular-section" aria-labelledby="popular-projects-title" v-loading="popularLoading">
-      <h2 id="popular-projects-title" class="section-title">近期热门项目</h2>
-      <div v-if="popularProjects.length" class="popular-grid">
-        <RouterLink v-for="project in popularProjects" :key="project.sportItemId" class="popular-project"
+      <div class="popular-heading">
+        <div class="popular-heading-main">
+          <h2 id="popular-projects-title" class="section-title">近期热门项目</h2>
+          <span class="popular-kicker">报名热度榜</span>
+        </div>
+        <span class="popular-note">按报名人数排序</span>
+      </div>
+      <div v-if="popularProjects.length" class="popular-board" :class="`is-count-${popularProjects.length}`">
+        <RouterLink v-for="(project, index) in popularProjects" :key="project.sportItemId" class="popular-rank-row"
+          :class="{ 'is-top': index === 0 }" :aria-label="`第${index + 1}名 ${project.name}，${project.eventName}，${project.currentParticipants}${project.participationMode === 'TEAM' ? '队' : '人'}已报名`"
           :to="eventDetailLink(project.eventId, project.sportItemId, '')">
-          <strong>{{ project.name }}</strong>
-          <span class="event-subtitle">{{ project.eventName }}</span>
-          <span class="popular-meta">
-            <span>报名截止 {{ project.regEndDate }}</span>
-            <span v-if="project.currentParticipants > 0">已报名 {{ project.currentParticipants }}{{ project.participationMode === 'TEAM' ? '队' : '人' }}</span>
-          </span>
+          <span class="popular-rank-no" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
+          <span class="popular-project-icon" aria-hidden="true"><SportGlyph :name="project.name" :size="20" /></span>
+          <div class="popular-row-main">
+            <strong>{{ project.name }}</strong>
+            <span>{{ project.eventName }}</span>
+          </div>
+          <div class="popular-heat">
+            <span class="popular-heat-count"><strong>{{ project.currentParticipants }}</strong>{{ project.participationMode === 'TEAM' ? ' 支队伍' : ' 人' }}已报名</span>
+            <span class="popular-heat-track"><i :style="{ width: popularHeatWidth(project.currentParticipants) }" /></span>
+          </div>
+          <div class="popular-deadline">
+            <span :class="{ 'is-urgent': (popularDaysLeft(project.regEndDate) ?? 99) <= 3 }">{{ popularDeadlineLabel(project.regEndDate) }}</span>
+            <small>{{ project.regEndDate?.slice(5) }} 截止</small>
+          </div>
+          <span class="popular-rank-arrow" aria-hidden="true">→</span>
         </RouterLink>
       </div>
       <p v-else-if="!popularLoading" class="event-empty" role="status">
@@ -93,14 +109,17 @@
         <div v-if="tableData.length" class="catalog-grid">
           <article v-for="row in tableData" :key="row.id" class="catalog-card event-card"
             :class="`event-card--${row.type?.toLowerCase() || 'other'}`">
-            <header class="event-card-header">
-              <span class="event-type-icon" aria-hidden="true">
-                <el-icon><component :is="eventTypeIcons[row.type] || Trophy" /></el-icon>
+            <div class="event-card-cover">
+              <span class="event-card-cover-kicker">{{ row.typeName || '其他' }}赛事</span>
+              <span class="event-card-cover-glyph" aria-hidden="true">
+                <SportGlyph :name="row.name" :type="row.type" :size="60" :stroke-width="1.2" />
               </span>
+            </div>
+            <div class="event-card-body">
+            <header class="event-card-header">
               <div class="event-card-heading">
                 <h2><RouterLink class="event-card-title" :to="eventDetailLink(row.id)">{{ row.name }}</RouterLink></h2>
                 <div class="event-subtitle">
-                  <span>{{ row.typeName || '其他' }}</span>
                   <span>{{ row.participationScope === 'COLLEGE' ? '学院代表赛' : '校园公开赛' }}</span>
                   <span v-if="typeof row.sportItemCount === 'number'">{{ row.sportItemCount }} 个项目</span>
                 </div>
@@ -202,6 +221,7 @@
                 </div>
               </template>
             </footer>
+            </div>
           </article>
         </div>
         <el-empty v-else-if="!loading" :image-size="78"
@@ -283,11 +303,12 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
-import { isPendingSchedule, managementStatusType, registrationStatus } from './registrationStatus'
+import { eventStatusTone, isPendingSchedule, managementStatusType, registrationStatus } from './registrationStatus'
 import dayjs from 'dayjs'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
-import { ArrowDown, ArrowRight, Calendar, Clock, Football, Location, Plus, RefreshLeft, Search, Ship, Stopwatch, Trophy } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, Calendar, Clock, Location, Plus, RefreshLeft, Search, Trophy } from '@element-plus/icons-vue'
+import SportGlyph from '@/components/SportGlyph.vue'
 import { get, post, put, del } from '@/utils/request'
 
 const router = useRouter()
@@ -342,6 +363,28 @@ async function loadPopularProjects() {
   }
 }
 
+const popularMaxParticipants = computed(() =>
+  Math.max(1, ...popularProjects.value.map(project => project.currentParticipants || 0))
+)
+function popularHeatWidth(count: number) {
+  // 热度条按榜首人数归一化，最少保留一小段，避免 0 人时看起来像渲染错误
+  return `${Math.max(8, Math.round(((count || 0) / popularMaxParticipants.value) * 100))}%`
+}
+function popularDaysLeft(regEndDate: string) {
+  if (!regEndDate) return null
+  const [year, month, day] = regEndDate.split('-').map(Number)
+  if (!year || !month || !day) return null
+  const end = Date.UTC(year, month - 1, day)
+  const now = new Date()
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.max(0, Math.round((end - today) / 86400000))
+}
+function popularDeadlineLabel(regEndDate: string) {
+  const days = popularDaysLeft(regEndDate)
+  if (days === null) return '截止日期待定'
+  return days === 0 ? '今天截止' : `还剩 ${days} 天`
+}
+
 const loading = ref(false)
 const listFailed = ref(false)
 const tableData = ref<EventListEntry[]>([])
@@ -349,11 +392,6 @@ const total = ref(0)
 const dateRange = ref<[string, string] | null>(null)
 const selection = ref<{ id: number; status: number }[]>([])
 const selectedIdSet = computed(() => new Set(selection.value.map(item => item.id)))
-const eventTypeIcons: Record<string, typeof Trophy> = {
-  TRACK_FIELD: Stopwatch,
-  BALL: Football,
-  SWIMMING: Ship
-}
 const eventPageTitle = computed(() => {
   if (userStore.isStudent) return '赛事浏览'
   if (userStore.isSystemAdmin) return '赛事总览'
@@ -608,14 +646,7 @@ function updateQuery() {
 }
 
 function getStatusType(status: number): any {
-  const map: Record<number, string> = {
-    1: 'info',
-    2: 'primary',
-    3: 'success',
-    4: 'warning',
-    5: 'danger'
-  }
-  return map[status] || 'info'
+  return eventStatusTone(status)
 }
 
 function eventCardStatus(event: EventListEntry) {
@@ -737,6 +768,52 @@ async function handleDelete(row: any) {
 </script>
 
 <style scoped>
+.event-page .catalog-heading {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 26px 28px;
+  border: 1px solid #2c4856;
+  border-radius: 16px;
+  background: linear-gradient(115deg, #172c38 0%, #203e4c 55%, #2a505e 100%);
+  box-shadow: 0 10px 26px rgb(20 33 38 / 13%);
+}
+
+.event-page .catalog-heading::before {
+  position: absolute;
+  z-index: 0;
+  top: -140px;
+  right: 120px;
+  width: 330px;
+  height: 330px;
+  content: '';
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle at center, transparent 0 22px, rgb(184 207 210 / 24%) 22px 23px);
+  opacity: .75;
+  pointer-events: none;
+}
+
+.event-page .catalog-heading::after {
+  position: absolute;
+  z-index: 0;
+  top: 50%;
+  right: 26px;
+  content: 'EVENT INDEX';
+  color: rgb(255 255 255 / 6%);
+  font-size: 42px;
+  font-weight: 800;
+  line-height: .9;
+  letter-spacing: .08em;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.event-page .catalog-heading > * { position: relative; z-index: 1; }
+.event-page .catalog-heading h1 { color: #f3f8fa; font-size: 30px; letter-spacing: .5px; }
+.event-page .catalog-heading p { color: #bfd2d9; }
+.event-page .catalog-heading .catalog-heading-icon { color: #e0b56a; background: rgb(255 255 255 / 8%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%); }
+
 .event-filter-select {
   width: 130px;
 }
@@ -791,69 +868,189 @@ async function handleDelete(row: any) {
   gap: 10px;
 }
 
-.popular-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
-  gap: 12px;
-}
+.popular-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.popular-heading-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+.popular-kicker { padding: 2px 8px; border: 1px solid #e3ceb0; border-radius: 999px; background: #fbf4e6; color: #986827; font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+.popular-note { color: var(--catalog-muted); font-size: 12px; }
 
-.popular-project {
+.popular-board { display: grid; gap: 8px; }
+.popular-rank-row {
   display: grid;
-  gap: 6px;
+  grid-template-columns: 42px 34px minmax(0, 1.15fr) minmax(170px, .85fr) 112px 18px;
+  grid-template-areas: 'rank icon main heat deadline arrow';
+  align-items: center;
+  column-gap: 12px;
   min-width: 0;
-  padding: 13px 15px;
+  padding: 12px 16px;
   border: 1px solid var(--catalog-border);
-  border-radius: var(--catalog-radius);
-  overflow-wrap: anywhere;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #f9fcfb, #fff 70%);
   color: var(--catalog-ink);
   text-decoration: none;
-  background: #f7fcf9;
+  transition: border-color .16s, box-shadow .16s, transform .16s;
+}
+.popular-rank-row:hover, .popular-rank-row:focus-visible {
+  border-color: #b8d2cb;
+  box-shadow: 0 6px 16px rgb(24 49 45 / 7%);
+  transform: translateX(2px);
+}
+.popular-rank-row.is-top { border-color: #decdaa; background: linear-gradient(90deg, #fcf6e9, #fff 70%); }
+.popular-rank-no { grid-area: rank; color: #9aaaa5; font-size: 23px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.03em; line-height: 1; }
+.popular-rank-row.is-top .popular-rank-no { color: #aa7929; }
+.popular-project-icon { grid-area: icon; display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: #355f70; background: #edf3f6; }
+.popular-row-main { grid-area: main; display: grid; gap: 2px; min-width: 0; }
+.popular-row-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--catalog-ink); font-size: 15px; }
+.popular-row-main > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--catalog-muted); font-size: 12px; }
+.popular-heat { grid-area: heat; display: grid; gap: 5px; min-width: 0; }
+.popular-heat-count { color: var(--catalog-muted); font-size: 12px; line-height: 1.2; white-space: nowrap; }
+.popular-heat-count strong { color: var(--catalog-ink); font-size: 17px; font-variant-numeric: tabular-nums; }
+.popular-heat-track { display: block; height: 5px; overflow: hidden; border-radius: 999px; background: #e8f0ed; }
+.popular-heat-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #4f9d91, #12796f); }
+.popular-rank-row.is-top .popular-heat-track i { background: linear-gradient(90deg, #d5a34e, #b17928); }
+.popular-deadline { grid-area: deadline; display: grid; justify-items: end; gap: 3px; text-align: right; }
+.popular-deadline > span { padding: 2px 8px; border-radius: 999px; background: #edf5f2; color: #456760; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.popular-deadline > span.is-urgent { background: #fff0da; color: #a35a16; }
+.popular-deadline small { color: var(--catalog-muted); font-size: 11px; }
+.popular-rank-arrow { grid-area: arrow; color: #8da4a0; font-size: 18px; transition: transform .16s, color .16s; }
+.popular-rank-row:hover .popular-rank-arrow, .popular-rank-row:focus-visible .popular-rank-arrow { color: var(--catalog-accent); transform: translateX(3px); }
+
+/* 少项目时不做固定高度占位：1 个项目就是 1 行、2 个就是 2 行；行高只做轻微放大 */
+.popular-board.is-count-1 .popular-rank-row { padding-block: 19px; }
+.popular-board.is-count-1 .popular-rank-no { font-size: 29px; }
+.popular-board.is-count-2 .popular-rank-row { padding-block: 15px; }
+
+@media (max-width: 900px) {
+  .popular-rank-row {
+    grid-template-columns: 36px 30px minmax(0, 1fr) 18px;
+    grid-template-areas:
+      'rank icon main arrow'
+      'rank icon heat deadline';
+    row-gap: 7px;
+  }
 }
 
-.popular-project:hover,
-.popular-project:focus-visible {
-  border-color: var(--el-color-primary);
-}
-
-.popular-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
+@media (max-width: 560px) {
+  .popular-rank-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'rank main arrow'
+      'heat heat deadline';
+  }
+  .popular-project-icon { display: none; }
+  .popular-deadline { justify-items: end; }
 }
 
 .event-card {
+  --event-accent: #566a73;
+  --event-accent-soft: #eef3f4;
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: 13px;
-  padding: 16px;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  background: #fff;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+
+.event-card::before {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  height: 3px;
+  content: '';
+  background: linear-gradient(90deg, var(--event-accent), transparent 78%);
+  opacity: .9;
+}
+
+.event-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgb(24 45 56 / 9%); }
+
+.event-card--track_field { --event-accent: #0f766e; --event-accent-soft: #e8f2ef; }
+.event-card--ball { --event-accent: #8a551d; --event-accent-soft: #fbf1e2; }
+.event-card--swimming { --event-accent: #1d6fa5; --event-accent-soft: #e8f2f9; }
+.event-card--other { --event-accent: #6d4a9e; --event-accent-soft: #f2edf8; }
+
+.event-card-cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 74px;
+  padding: 10px 16px 12px;
+  overflow: hidden;
+  color: var(--event-accent);
+  border-bottom: 1px solid rgb(20 48 58 / 6%);
+  background: radial-gradient(circle at 88% 12%, rgb(255 255 255 / 80%), transparent 34%), linear-gradient(115deg, var(--event-accent-soft) 0%, #fff 88%);
+}
+
+.event-card-cover::before {
+  position: absolute;
+  top: -82px;
+  right: 48px;
+  width: 148px;
+  height: 148px;
+  content: '';
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle at center, transparent 0 19px, currentColor 19px 20px, transparent 20px 40px);
+  opacity: .14;
+  pointer-events: none;
+}
+
+.event-card-cover-kicker {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid rgb(255 255 255 / 75%);
+  border-radius: 999px;
+  color: var(--event-accent);
+  background: rgb(255 255 255 / 62%);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  white-space: nowrap;
+}
+
+.event-card-cover-glyph {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin-right: 2px;
+  transition: transform .2s ease;
+}
+
+.event-card:hover .event-card-cover-glyph { transform: rotate(-4deg) translateY(-2px) scale(1.04); }
+
+.event-card-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 14px 12px;
 }
 
 .event-card-header {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: 10px;
+  gap: 8px;
 }
-
-.event-type-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 7px;
-  color: #426275;
-  background: #eaf0f5;
-  font-size: 19px;
-}
-
-.event-card--track_field .event-type-icon { color: #156c5a; background: #e4f1e9; }
-.event-card--ball .event-type-icon { color: #8a551d; background: #f8efdf; }
-.event-card--swimming .event-type-icon { color: #2a5d87; background: #e7f1fa; }
 
 .event-card-heading h2 {
-  margin: 0 0 4px;
+  margin: 0 0 3px;
   font-size: 17px;
+  font-weight: 600;
   line-height: 1.4;
 }
 
@@ -880,6 +1077,7 @@ async function handleDelete(row: any) {
 
 .event-subtitle { display: flex; flex-wrap: wrap; gap: 2px 8px; line-height: 1.5; }
 .event-subtitle span + span::before { content: '·'; margin-right: 8px; }
+.event-subtitle span:first-child { color: var(--event-accent); font-weight: 600; }
 
 .event-empty {
   margin: 0;
@@ -892,10 +1090,11 @@ async function handleDelete(row: any) {
 .event-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px 14px;
+  gap: 6px 12px;
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 6px;
+  padding: 9px 11px;
+  border: 1px solid #edf3f1;
+  border-radius: 9px;
   background: var(--catalog-muted-surface);
   font-size: 13px;
 }
@@ -911,11 +1110,16 @@ async function handleDelete(row: any) {
   font-size: 12px;
 }
 
+.event-facts dt .el-icon { color: var(--event-accent); opacity: .9; }
+
 .event-facts dd {
-  margin: 3px 0 0 18px;
-  line-height: 1.45;
+  margin: 2px 0 0 18px;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
+
+.event-card .catalog-footer { gap: 6px 10px; padding-top: 8px; }
+.event-card .event-card-quick { gap: 5px 10px; }
 
 .matched-projects {
   display: flex;
@@ -942,7 +1146,7 @@ async function handleDelete(row: any) {
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 5px;
   color: var(--catalog-accent);
   background: #eaf4ef;
@@ -984,18 +1188,29 @@ async function handleDelete(row: any) {
 }
 
 .more-op-btn {
-  color: var(--management-muted, #6c8088);
+  color: var(--management-muted, #5f7078);
   font-size: 13px;
 }
 
 @container (max-width: 470px) {
   .event-filters .event-date-filter { flex-basis: 100%; }
   .event-filters .event-filter-checkbox { flex-basis: 100%; }
-  .event-card { padding: 12px; }
+  .event-card { padding: 0; }
+  .event-card-cover { min-height: 62px; padding: 9px 12px 10px; }
+  .event-card-cover-glyph { width: 48px; height: 48px; margin-right: 0; }
+  .event-card-cover-glyph :deep(.sport-glyph) { width: 46px; height: 46px; }
+  .event-card-body { gap: 9px; padding: 10px 12px 11px; }
   .event-card-header { column-gap: 8px; }
   .event-card-heading h2 { font-size: 15px; }
-  .event-type-icon { width: 30px; height: 30px; font-size: 16px; }
   .event-card-status { flex-direction: column; align-items: end; gap: 3px; }
   .event-card-ops { margin-left: 0; }
 }
+
+@media (max-width: 760px) {
+  .event-page .catalog-heading { padding: 20px 18px; }
+  .event-page .catalog-heading h1 { font-size: 24px; }
+  .event-page .catalog-heading::before { right: -50px; }
+  .event-page .catalog-heading::after { display: none; }
+}
+
 </style>

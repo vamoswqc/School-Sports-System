@@ -1,6 +1,8 @@
 <template>
   <div class="register-container">
-    <div class="register-box">
+    <div class="register-shell">
+      <AuthBrandPanel />
+      <div class="register-box">
       <div class="register-header">
         <span class="register-eyebrow">校园体育 · CAMPUS SPORTS</span><h1>开启你的运动之旅</h1>
         <p>完善个人资料，加入校园赛事</p>
@@ -49,13 +51,16 @@
           <el-button @click="router.push('/login')">返回登录</el-button>
         </el-form-item>
       </el-form>
+      </div>
     </div>
+    <div class="auth-footer">校园体育赛事管理平台 · 让运动成为校园的日常</div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import AuthBrandPanel from './AuthBrandPanel.vue'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, FormInstance, FormRules } from 'element-plus'
 import { get } from '@/utils/request'
@@ -133,9 +138,29 @@ async function handleRegister() {
 </script>
 
 <style lang="scss" scoped>
-.register-container { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 10% 20%, #deebe3, transparent 55%), #f2f5f3; padding: 36px 18px; }
-.register-box { width: min(660px, 100%); padding: 38px 44px; background: #fff; border: 1px solid #e2eae5; border-radius: 20px; box-shadow: 0 14px 50px rgb(29 62 51 / 6%); }
-.register-header { margin-bottom: 28px; padding-bottom: 24px; border-bottom: 1px solid #edf1ee; .register-eyebrow { font-size: 11px; color: #81a08e; letter-spacing: 2px; } h1 { font-size: 26px; color: #28493b; margin: 14px 0 10px; } p { font-size: 12px; color: #93a096; margin: 0; } }
-.register-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; :deep(.el-form-item) { min-width: 0; margin-bottom: 20px; } :deep(.el-form-item__label) { font-size: 12px; } :deep(.el-form-item:last-child) { grid-column: 1 / -1; margin: 4px 0 0; } }
-@media (max-width: 560px) { .register-box { padding: 28px 24px; } .register-form { grid-template-columns: 1fr; } .register-header h1 { font-size: 23px; } }
+.register-container { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 24px; background: radial-gradient(ellipse at 15% 20%, #e6edf0, transparent 55%), var(--app-canvas); }
+.register-shell { width: min(1120px, 100%); display: grid; grid-template-columns: minmax(250px, .82fr) minmax(0, 1.18fr); background: #fff; border: 1px solid var(--app-border); border-radius: 22px; overflow: hidden; box-shadow: 0 20px 70px rgb(20 33 38 / 11%); }
+.register-box { align-self: center; padding: 36px 46px; min-width: 0; }
+.register-header { margin-bottom: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.register-eyebrow { font-size: 12px; color: #566a73; letter-spacing: .8px; }
+.register-header h1 { font-size: 26px; color: var(--app-ink); margin: 12px 0 8px; font-weight: 600; }
+.register-header p { font-size: 13px; color: var(--app-muted); margin: 0; }
+.register-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
+.register-form :deep(.el-form-item) { min-width: 0; margin-bottom: 18px; }
+.register-form :deep(.el-form-item__label) { font-size: 13px; color: var(--app-ink-secondary); }
+.register-form :deep(.el-form-item:last-child) { grid-column: 1 / -1; margin: 4px 0 0; }
+.register-form :deep(.el-form-item:last-child .el-form-item__content) { gap: 10px; }
+.auth-footer { color: var(--app-muted); margin-top: 22px; font-size: 12px; text-align: center; letter-spacing: .3px; }
+@media (max-width: 960px) {
+  .register-box { padding: 30px; }
+  .register-form { grid-template-columns: 1fr; }
+  .register-shell { grid-template-columns: minmax(230px, .8fr) minmax(0, 1.2fr); }
+}
+@media (max-width: 680px) {
+  .register-container { padding: 24px 16px; }
+  .register-shell { grid-template-columns: 1fr; border-radius: 18px; }
+  .register-box { padding: 26px 24px; }
+  .register-header h1 { font-size: 23px; }
+  .auth-footer { font-size: 12px; line-height: 1.7; }
+}
 </style>

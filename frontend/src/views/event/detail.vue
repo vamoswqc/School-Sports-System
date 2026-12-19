@@ -312,7 +312,7 @@ import PublishedMatchList from '@/views/schedule/PublishedMatchList.vue'
 import { useProjectPublication } from '@/views/schedule/useProjectPublication'
 import { useStudentShortcuts } from '@/router/studentShortcuts'
 import EventWorkspace from './EventWorkspace.vue'
-import { managementStatusType, registrationStatus } from './registrationStatus'
+import { eventStatusTone, managementStatusType, registrationStatus } from './registrationStatus'
 
 const route = useRoute()
 const router = useRouter()
@@ -543,13 +543,7 @@ function goToRegistrations(sportItemId?: number, pending = false) {
 }
 
 function getStatusType(status: number): any {
-  const map: Record<number, string> = {
-    1: 'info',
-    2: 'primary',
-    3: 'success',
-    4: 'warning'
-  }
-  return map[status] || 'info'
+  return eventStatusTone(status)
 }
 
 function getScheduleStatusType(status: number): any {

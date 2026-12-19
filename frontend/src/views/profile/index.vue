@@ -1,14 +1,14 @@
 <template>
-  <div class="page-container">
-    <el-row :gutter="20" style="row-gap: 20px">
+  <div class="page-container management-page profile-page">
+    <el-row :gutter="20" class="profile-layout">
       <!-- 个人信息卡片 -->
       <el-col :xs="24" :lg="8">
-        <el-card shadow="never">
+        <el-card shadow="never" class="management-panel">
           <template #header>
             <span>个人信息</span>
           </template>
           <div class="profile-card">
-            <el-avatar :size="100" :src="userInfo.avatar">{{ (userInfo.realName || userInfo.username)?.charAt(0) }}</el-avatar>
+            <el-avatar :size="96" :src="userInfo.avatar" class="profile-avatar">{{ (userInfo.realName || userInfo.username)?.charAt(0) }}</el-avatar>
             <h3 class="profile-name">{{ userInfo.realName || userInfo.username }}</h3>
             <el-tag :type="getRoleType(userInfo.role)">{{ userInfo.roleName }}</el-tag>
             <div class="profile-info">
@@ -25,7 +25,7 @@
 
       <!-- 编辑信息 -->
       <el-col :xs="24" :lg="16">
-        <el-card shadow="never">
+        <el-card shadow="never" class="management-panel">
           <template #header>
             <span>编辑资料</span>
           </template>
@@ -215,29 +215,40 @@ async function handleChangePassword() {
 </script>
 
 <style scoped>
-.profile-card {
-  text-align: center;
-  padding: 20px;
+.profile-layout { align-items: start; row-gap: 20px; }
+
+.profile-card { text-align: center; padding: 10px 4px 6px; }
+
+.profile-avatar {
+  border: 3px solid #fff;
+  outline: 1px solid var(--app-border);
+  box-shadow: 0 6px 20px rgb(24 49 45 / 10%);
+  background: var(--app-brand-soft);
+  color: var(--app-brand-dark);
+  font-size: 30px;
 }
 
-.profile-name {
-  margin: 16px 0 8px;
-  font-size: 20px;
-}
+.profile-name { margin: 14px 0 8px; font-size: 20px; font-weight: 600; color: var(--app-ink); }
 
 .profile-info {
   text-align: left;
   margin-top: 20px;
-  padding: 20px;
-  background: #f5f7fa;
-  border-radius: 8px;
+  padding: 6px 16px;
+  background: var(--app-surface-soft);
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
 }
 
 .profile-info p {
-  margin: 12px 0;
-  color: #606266;
+  margin: 0;
+  padding: 10px 0;
+  color: var(--app-ink-secondary);
   display: flex;
   align-items: center;
   gap: 8px;
+  line-height: 1.55;
 }
+
+.profile-info p + p { border-top: 1px dashed var(--el-border-color-lighter); }
+.profile-info .el-icon { flex: none; color: var(--app-brand); font-size: 15px; }
 </style>

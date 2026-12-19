@@ -466,7 +466,7 @@ async function removeEvent() {
   margin: 16px 0 0;
   padding: 12px 14px;
   border-radius: 10px;
-  background: #f6faf9;
+  background: #f8f9f7;
   border: 1px solid #e3efec;
 }
 
@@ -499,7 +499,7 @@ async function removeEvent() {
 
 .lifecycle-step.is-done .lifecycle-dot {
   background: #d9f3ec;
-  color: #168578;
+  color: #0f766e;
 }
 
 .lifecycle-step.is-active {
@@ -508,7 +508,7 @@ async function removeEvent() {
 }
 
 .lifecycle-step.is-active .lifecycle-dot {
-  background: #168578;
+  background: #0f766e;
   color: #fff;
 }
 
@@ -523,7 +523,7 @@ async function removeEvent() {
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid #d9ebe6;
-  background: #fbfefd;
+  background: #fbfdfc;
 }
 
 .prep-checklist.is-attention {
@@ -547,7 +547,7 @@ async function removeEvent() {
 
 .prep-head strong {
   font-size: 14px;
-  color: #1b3b44;
+  color: #1f2a30;
 }
 
 .prep-sub {
@@ -576,7 +576,7 @@ async function removeEvent() {
 }
 
 .prep-chip:hover {
-  border-color: #168578;
+  border-color: #0f766e;
   background: #f3faf8;
 }
 
@@ -629,7 +629,7 @@ async function removeEvent() {
   gap: 12px 28px;
   margin: 16px 0 0;
   padding-top: 14px;
-  border-top: 1px solid var(--management-border, #e1ebea);
+  border-top: 1px solid var(--management-border, #dde3e1);
   font-size: 13px;
 }
 
@@ -639,13 +639,13 @@ async function removeEvent() {
 }
 
 .workspace-facts dt {
-  color: var(--management-muted, #6c8088);
+  color: var(--management-muted, #5f7078);
   font-size: 12px;
 }
 
 .workspace-facts dd {
   margin: 0;
-  color: var(--management-ink, #243b48);
+  color: var(--management-ink, #1f2a30);
   font-weight: 500;
 }
 

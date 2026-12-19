@@ -52,7 +52,12 @@ defineProps<{ rows: LeaderboardRow[]; loading: boolean; emptyText: string }>()
 const statusLabels: Record<string, string> = { DNS: '未出赛', DNF: '未完成', DSQ: '取消资格' }
 
 function rowClassName({ row }: { row: LeaderboardRow }) {
-  return row.mine ? 'own-result-row' : ''
+  const classes: string[] = []
+  if (row.mine) classes.push('own-result-row')
+  if (row.ranking === 1) classes.push('top-rank-one')
+  else if (row.ranking === 2) classes.push('top-rank-two')
+  else if (row.ranking === 3) classes.push('top-rank-three')
+  return classes.join(' ')
 }
 </script>
 
@@ -63,36 +68,44 @@ function rowClassName({ row }: { row: LeaderboardRow }) {
   }
 
   :deep(.el-table__body tr.own-result-row > td.el-table__cell:first-child) {
-    box-shadow: inset 3px 0 0 #168578;
+    box-shadow: inset 3px 0 0 #0f766e;
   }
+
+  :deep(.el-table__body tr.top-rank-one > td.el-table__cell:first-child) { box-shadow: inset 3px 0 0 #b78a2e; }
+  :deep(.el-table__body tr.top-rank-two > td.el-table__cell:first-child) { box-shadow: inset 3px 0 0 #91a2af; }
+  :deep(.el-table__body tr.top-rank-three > td.el-table__cell:first-child) { box-shadow: inset 3px 0 0 #b47d5d; }
 }
 
 .rank-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 10px;
+  gap: 5px;
+  padding: 4px 11px;
   border-radius: 99px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 
+  &::before { width: 5px; height: 5px; content: ''; border-radius: 50%; background: currentColor; opacity: .7; }
+
   &.is-rank-1 {
-    color: #926622;
-    background: #faf3e0;
-    border: 1px solid #ead4a1;
+    color: #7a4f0a;
+    background: linear-gradient(135deg, #fae9b9, #fff7dc);
+    border: 1px solid #d8b45c;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%);
   }
 
   &.is-rank-2 {
-    color: #546470;
-    background: #eef2f5;
-    border: 1px solid #d2dbe2;
+    color: #425666;
+    background: linear-gradient(135deg, #e6edf2, #f8fafb);
+    border: 1px solid #c4d1dc;
   }
 
   &.is-rank-3 {
-    color: #965733;
-    background: #f8eee7;
-    border: 1px solid #e6c6b1;
+    color: #7c4525;
+    background: linear-gradient(135deg, #f3decf, #fcf5ef);
+    border: 1px solid #dbb9a2;
   }
 }
 
@@ -115,8 +128,8 @@ function rowClassName({ row }: { row: LeaderboardRow }) {
 }
 
 .participant-name {
-  font-weight: 500;
-  color: #243b48;
+  font-weight: 600;
+  color: #1f2a30;
 }
 
 .score-cell {
@@ -125,13 +138,13 @@ function rowClassName({ row }: { row: LeaderboardRow }) {
   gap: 5px;
   font-variant-numeric: tabular-nums;
   strong {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
-    color: #243b48;
+    color: #1f2a30;
   }
   span {
     font-size: 12px;
-    color: #7c8c95;
+    color: #5f7078;
   }
 }
 

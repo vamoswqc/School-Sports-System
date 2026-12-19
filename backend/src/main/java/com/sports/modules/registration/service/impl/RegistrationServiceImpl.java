@@ -614,6 +614,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             if (user != null) {
                 vo.setUsername(user.getUsername());
                 vo.setRealName(user.getRealName());
+                vo.setGender(Integer.valueOf(1).equals(user.getGender()) ? "M" : Integer.valueOf(2).equals(user.getGender()) ? "F" : null);
                 vo.setStudentNo(user.getStudentNo());
                 if (registration.getCollege() == null) vo.setCollege(user.getCollege());
                 vo.setPhone(publicView ? null : user.getPhone());
@@ -639,6 +640,7 @@ public class RegistrationServiceImpl extends ServiceImpl<RegistrationMapper, Reg
             var members = roster.members(registration.getId());
             vo.setMemberNames(members.stream().map(com.sports.modules.registration.service.RegistrationRoster.Member::name).toList());
             vo.setMemberIds(members.stream().map(com.sports.modules.registration.service.RegistrationRoster.Member::id).toList());
+            vo.setMemberGenders(members.stream().map(com.sports.modules.registration.service.RegistrationRoster.Member::gender).toList());
             vo.setTeamSize(members.isEmpty() ? 1 : members.size());
             vo.setParticipationMode(registration.getTeamName() == null ? "INDIVIDUAL" : "TEAM");
             vo.setStatusName(getStatusName(registration.getStatus()));

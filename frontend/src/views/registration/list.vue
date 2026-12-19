@@ -1,7 +1,12 @@
 <template>
   <PublicRosterView v-if="isPublicView" key="public-roster" />
-  <ProjectRegistrationView v-else-if="isProjectView" key="project-roster" />
   <div v-else :class="isEmbedded ? 'management-page embedded-pane' : 'page-container management-page'">
+    <div v-if="isProjectView" class="project-registration-tabs-wrap">
+      <el-tabs v-model="projectRange" class="project-registration-tabs" @tab-change="handleProjectRangeChange">
+        <el-tab-pane :label="`当前负责项目（${currentOwnedOpenProjects.length}）`" name="current" />
+        <el-tab-pane :label="`历史负责项目（${historicalOwnedOpenProjects.length}）`" name="history" />
+      </el-tabs>
+    </div>
     <component
       :is="isEmbedded ? 'div' : EventProjectSplitLayout"
       v-bind="isEmbedded ? {} : {
@@ -69,8 +74,8 @@
         </el-tabs>
         <span class="management-meta">共 {{ total }} 条</span>
       </div>
-      <el-alert v-if="isCollegeView && !userStore.isCollegeResponsible" class="mb-10" type="info" :closable="false" show-icon
-        title="仅展示本院报名记录。" />
+      <el-alert v-if="collegeReviewNotice" class="mb-10" type="info" :closable="false" show-icon
+        :title="collegeReviewNotice" />
       <div v-if="projectSummary" class="mb-10">
         <strong v-if="isPublicView">已确认参赛 {{ projectSummary.approved }}{{ summaryUnit }}</strong>
         <strong v-else>待审核 {{ projectSummary.pending }}{{ summaryUnit }}，已通过 {{ projectSummary.approved }}{{ summaryUnit }}</strong>
@@ -115,11 +120,14 @@
                       <el-checkbox v-if="canReviewAny && canReview(row)"
                         :model-value="selectedIds.includes(row.id)"
                         @change="val => toggleCardSelection(row.id, Boolean(val))" />
-                      <span class="reg-avatar" :class="row.teamName ? 'is-team' : ''">
+                      <span class="reg-avatar" :class="row.teamName ? ['is-team', teamGenderClass(row.memberGenders)] : genderClass(row.gender)">
                         {{ (row.teamName || row.realName || row.username || '?').charAt(0) }}
                       </span>
                       <div class="reg-person-meta">
+                        <div class="reg-person-name">
                         <strong>{{ row.realName || row.username || '—' }}</strong>
+                        <span v-if="!row.teamName && genderLabel(row.gender)" class="reg-gender-tag" :class="genderClass(row.gender)">{{ genderLabel(row.gender) }}</span>
+                      </div>
                         <span>{{ row.studentNo || '—' }} · {{ row.college || '未填学院' }}</span>
                       </div>
                     </div>
@@ -132,7 +140,7 @@
                     <div v-if="row.teamName" class="reg-team-box">
                       <span class="reg-team-title">团队 · {{ row.teamName }}（{{ row.teamSize }}人）</span>
                       <div v-if="row.memberNames?.length" class="reg-team-members">
-                        <span v-for="member in row.memberNames" :key="member" class="reg-member-chip">{{ member }}</span>
+                        <span v-for="(member, index) in row.memberNames" :key="`${member}-${index}`" class="reg-member-chip" :class="genderClass(row.memberGenders?.[index])">{{ member }}<i v-if="genderLabel(row.memberGenders?.[index])" class="reg-member-sex">{{ genderLabel(row.memberGenders?.[index]) }}</i></span>
                       </div>
                     </div>
                     <div class="reg-mode-note">{{ row.teamName ? '团队参赛' : '个人参赛' }} · 报名时间 {{ row.createTime?.slice(0, 16) || '—' }}</div>
@@ -162,11 +170,14 @@
                   <el-checkbox v-if="canReviewAny && canReview(row)"
                     :model-value="selectedIds.includes(row.id)"
                     @change="val => toggleCardSelection(row.id, Boolean(val))" />
-                  <span class="reg-avatar" :class="row.teamName ? 'is-team' : ''">
+                  <span class="reg-avatar" :class="row.teamName ? ['is-team', teamGenderClass(row.memberGenders)] : genderClass(row.gender)">
                     {{ (row.teamName || row.realName || row.username || '?').charAt(0) }}
                   </span>
                   <div class="reg-person-meta">
-                    <strong>{{ row.realName || row.username || '—' }}</strong>
+                    <div class="reg-person-name">
+                        <strong>{{ row.realName || row.username || '—' }}</strong>
+                        <span v-if="!row.teamName && genderLabel(row.gender)" class="reg-gender-tag" :class="genderClass(row.gender)">{{ genderLabel(row.gender) }}</span>
+                      </div>
                     <span>{{ row.studentNo || '—' }} · {{ row.college || '未填学院' }}</span>
                   </div>
                 </div>
@@ -179,7 +190,7 @@
                 <div v-if="row.teamName" class="reg-team-box">
                   <span class="reg-team-title">团队 · {{ row.teamName }}（{{ row.teamSize }}人）</span>
                   <div v-if="row.memberNames?.length" class="reg-team-members">
-                    <span v-for="member in row.memberNames" :key="member" class="reg-member-chip">{{ member }}</span>
+                    <span v-for="(member, index) in row.memberNames" :key="`${member}-${index}`" class="reg-member-chip" :class="genderClass(row.memberGenders?.[index])">{{ member }}<i v-if="genderLabel(row.memberGenders?.[index])" class="reg-member-sex">{{ genderLabel(row.memberGenders?.[index]) }}</i></span>
                   </div>
                 </div>
                 <div class="reg-mode-note">{{ row.teamName ? '团队参赛' : '个人参赛' }} · 报名时间 {{ row.createTime?.slice(0, 16) || '—' }}</div>
@@ -200,7 +211,7 @@
             </article>
           </div>
         </template>
-        <el-empty v-else-if="!loading" :description="keyword ? '未找到匹配的报名记录' : '当前筛选下暂无报名记录'">
+        <el-empty v-else-if="!loading" :description="emptyRegistrationText">
           <el-button v-if="hasActiveFilters" @click="resetQuery">显示全部</el-button>
         </el-empty>
       </div>
@@ -210,7 +221,10 @@
         <el-table-column v-if="canReviewAny" type="selection" width="48" :selectable="canReview" />
         <el-table-column label="报名人 / 学号" min-width="145">
           <template #default="{ row }">
-            <strong class="management-row-title">{{ row.realName || row.username || '—' }}</strong>
+            <div class="reg-person-name">
+              <strong class="management-row-title">{{ row.realName || row.username || '—' }}</strong>
+              <span v-if="!row.teamName && genderLabel(row.gender)" class="reg-gender-tag" :class="genderClass(row.gender)">{{ genderLabel(row.gender) }}</span>
+            </div>
             <div class="management-meta">{{ row.studentNo || '—' }} · {{ row.college || '未填学院' }}</div>
           </template>
         </el-table-column>
@@ -223,7 +237,9 @@
         <el-table-column label="个人 / 团队" min-width="180">
           <template #default="{ row }">
             <span>{{ row.teamName ? row.teamName + ' · ' + row.teamSize + '人' : '个人' }}</span>
-            <div v-if="row.teamName" class="management-meta">{{ row.memberNames?.join('、') }}</div>
+            <div v-if="row.teamName && row.memberNames?.length" class="reg-table-members">
+              <span v-for="(member, index) in row.memberNames" :key="`${member}-${index}`" class="reg-member-chip" :class="genderClass(row.memberGenders?.[index])">{{ member }}<i v-if="genderLabel(row.memberGenders?.[index])" class="reg-member-sex">{{ genderLabel(row.memberGenders?.[index]) }}</i></span>
+            </div>
           </template>
         </el-table-column>
         <el-table-column v-if="!isEmbedded" prop="eventName" label="所属赛事" min-width="165" show-overflow-tooltip>
@@ -267,11 +283,11 @@
     <el-drawer v-model="detailDialogVisible" title="报名详情" size="min(480px, 94vw)" destroy-on-close>
       <div class="reg-drawer">
         <div class="reg-drawer-hero">
-          <span class="reg-avatar is-lg" :class="currentRow.teamName ? 'is-team' : ''">
+          <span class="reg-avatar is-lg" :class="currentRow.teamName ? ['is-team', teamGenderClass(currentRow.memberGenders)] : genderClass(currentRow.gender)">
             {{ (currentRow.teamName || currentRow.realName || currentRow.username || '?').charAt(0) }}
           </span>
           <div class="reg-drawer-hero-info">
-            <h3>{{ currentRow.realName || currentRow.username || '—' }}</h3>
+            <div class="reg-detail-name"><h3>{{ currentRow.realName || currentRow.username || '—' }}</h3><span v-if="!currentRow.teamName && genderLabel(currentRow.gender)" class="reg-gender-tag" :class="genderClass(currentRow.gender)">{{ genderLabel(currentRow.gender) }}</span></div>
             <p>{{ currentRow.studentNo || '—' }} · {{ currentRow.college || '未填学院' }}</p>
           </div>
           <el-tag :type="getStatusType(currentRow.status)" round>{{ currentRow.statusName }}</el-tag>
@@ -288,7 +304,7 @@
           </el-descriptions-item>
           <el-descriptions-item v-if="currentRow.teamName && currentRow.memberNames?.length" label="队伍成员">
             <div class="reg-team-members">
-              <span v-for="member in currentRow.memberNames" :key="member" class="reg-member-chip">{{ member }}</span>
+              <span v-for="(member, index) in currentRow.memberNames" :key="`${member}-${index}`" class="reg-member-chip" :class="genderClass(currentRow.memberGenders?.[index])">{{ member }}<i v-if="genderLabel(currentRow.memberGenders?.[index])" class="reg-member-sex">{{ genderLabel(currentRow.memberGenders?.[index]) }}</i></span>
             </div>
           </el-descriptions-item>
           <el-descriptions-item v-if="!isPublicView" label="联系电话">{{ currentRow.phone || '—' }}</el-descriptions-item>
@@ -350,8 +366,8 @@ import { useUserStore } from '@/stores/user'
 import type { ProjectRegistrationSummary } from '@/types/registration'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import service, { get, post } from '@/utils/request'
+import { genderClass, genderLabel, teamGenderClass } from '@/utils/gender'
 import PublicRosterView from './PublicRosterView.vue'
-import ProjectRegistrationView from './ProjectRegistrationView.vue'
 import EventProjectSplitLayout, { type SplitEventItem, type SplitProjectItem } from '@/components/EventProjectSplitLayout.vue'
 
 const props = defineProps<{ embeddedEventId?: number; eventStatus?: number; active?: boolean }>()
@@ -377,6 +393,7 @@ type FilterOption = { id: number; name: string; type?: string; scoreType?: strin
 let keywordTimer: number | undefined
 const eventOptions = ref<FilterOption[]>([])
 const projectOptions = ref<FilterOption[]>([])
+const eventReviewStats = ref<Record<number, { pending: number; approved: number }>>({})
 const loadingEvents = ref(false)
 const loadingProjects = ref(false)
 const selectedProjectIds = ref<number[]>([])
@@ -400,6 +417,22 @@ const isPublicView = computed(() =>
 )
 const isCollegeView = computed(() => userStore.isCoach && !isEmbedded.value && teacherView.value === 'college')
 const isProjectView = computed(() => userStore.isCoach && !isEmbedded.value && teacherView.value === 'project')
+const currentOwnedOpenProjects = computed(() => userStore.assignedProjects.filter(
+  p => p.participationScope === 'OPEN' && p.eventStatus !== 4
+))
+const historicalOwnedOpenProjects = computed(() => {
+  const endedAssigned = userStore.assignedProjects.filter(
+    p => p.participationScope === 'OPEN' && p.eventStatus === 4
+  )
+  const previous = userStore.historicalProjects.filter(p => p.participationScope === 'OPEN')
+  return Array.from(new Map([...endedAssigned, ...previous].map(p => [p.id, p])).values())
+})
+const projectRange = ref<'current' | 'history'>(
+  currentOwnedOpenProjects.value.length ? 'current' : historicalOwnedOpenProjects.value.length ? 'history' : 'current'
+)
+const projectRangeProjects = computed(() =>
+  projectRange.value === 'current' ? currentOwnedOpenProjects.value : historicalOwnedOpenProjects.value
+)
 const apiScope = computed(() => {
   if (isEmbedded.value) return undefined
   if (isPublicView.value) return 'PUBLIC'
@@ -409,9 +442,32 @@ const apiScope = computed(() => {
 const visibleStatusFilters = computed(() => statusFilters)
 const canReviewAny = computed(() =>
   !isEventLocked.value && (
-    (userStore.isEventOrganizer && !isPublicView.value) || (isCollegeView.value && userStore.isCollegeResponsible)
+    (userStore.isEventOrganizer && !isPublicView.value)
+    || (isCollegeView.value && userStore.isCollegeResponsible)
+    || (isProjectView.value && projectRange.value === 'current' && currentOwnedOpenProjects.value.length > 0)
   )
 )
+const isFormerCollegeLead = computed(() =>
+  isCollegeView.value && !userStore.isCollegeResponsible && userStore.userInfo?.hasCollegeReviewAccess === true
+)
+const collegeReviewNotice = computed(() => {
+  if (!isCollegeView.value || userStore.isCollegeResponsible) return ''
+  const college = (userStore.userInfo?.college || userStore.userInfo?.department || '本院').trim()
+  if (isFormerCollegeLead.value) return '你曾任学院负责人：可查看本院报名记录和你曾审核过的记录，当前仅可查看，不能审核。'
+  return `当前为只读查看：可查看${college}的学院赛报名记录，审核由现任学院负责人操作。`
+})
+const emptyRegistrationText = computed(() => {
+  if (keyword.value) return '未找到匹配的报名记录'
+  if (isProjectView.value && projectRangeProjects.value.length === 0) {
+    return projectRange.value === 'history' ? '暂无历史负责的公开赛项目' : '暂无当前负责的公开赛项目'
+  }
+  if (isCollegeView.value) {
+    if (isFormerCollegeLead.value) return '你担任学院负责人期间暂无经手过的学院赛报名记录。'
+    if (!userStore.isCollegeResponsible) return '当前筛选下暂无本院报名记录。'
+    if (queryParams.status === 'PENDING') return '当前没有待审核的报名，可切换到“已通过”查看。'
+  }
+  return '当前筛选下暂无报名记录'
+})
 const canFilterAllStatuses = computed(() =>
   (userStore.isEventOrganizer && !isPublicView.value) || isCollegeView.value || isProjectView.value
 )
@@ -425,7 +481,7 @@ const hasActiveFilters = computed(() =>
 )
 const splitEvents = computed<SplitEventItem[]>(() => {
   if (isProjectView.value) {
-    const all = [...userStore.assignedProjects, ...userStore.historicalProjects]
+    const all = projectRangeProjects.value
     const map = new Map<number, SplitEventItem & { _count: number }>()
     for (const p of all) {
       const existing = map.get(p.eventId)
@@ -441,28 +497,30 @@ const splitEvents = computed<SplitEventItem[]>(() => {
   const source = isCollegeView.value
     ? eventOptions.value.filter(ev => ev.participationScope === 'COLLEGE')
     : eventOptions.value
-  return source.map(ev => ({
-    id: ev.id,
-    name: ev.name,
-    status: ev.status,
-    participationScope: ev.participationScope,
-    sportItemCount: ev.sportItemCount,
-    startDate: ev.startDate,
-    location: ev.location
-  }))
+  return source.map(ev => {
+    const stats = isCollegeView.value ? eventReviewStats.value[ev.id] : undefined
+    return {
+      id: ev.id,
+      name: ev.name,
+      status: ev.status,
+      participationScope: ev.participationScope,
+      sportItemCount: ev.sportItemCount,
+      startDate: ev.startDate,
+      location: ev.location,
+      subText: stats ? `学院赛 · 待审核 ${stats.pending} · 已通过 ${stats.approved}` : undefined
+    }
+  })
 })
 
 const splitProjects = computed<SplitProjectItem[]>(() => {
   if (isProjectView.value && queryParams.eventId) {
-    const curIds = new Set(userStore.assignedProjects.map(p => p.id))
-    const all = [...userStore.assignedProjects, ...userStore.historicalProjects]
+    return projectRangeProjects.value
       .filter(p => p.eventId === queryParams.eventId)
-    return all.map(p => ({
-      id: p.id,
-      name: p.name,
-      participationMode: p.participationMode,
-      badge: curIds.has(p.id) ? undefined : '历史'
-    }))
+      .map(p => ({
+        id: p.id,
+        name: p.name,
+        participationMode: p.participationMode
+      }))
   }
   return projectOptions.value.map(p => ({
     id: p.id,
@@ -559,8 +617,18 @@ watch(() => route.fullPath, () => {
   selectedIds.value = []
   queryParams.eventId = parseId(query.eventId)
   queryParams.sportItemId = queryParams.eventId ? parseId(query.sportItemId) : null
+  if (isProjectView.value) {
+    const availableIds = new Set(projectRangeProjects.value.map(p => p.eventId))
+    if (!queryParams.eventId || !availableIds.has(queryParams.eventId)) {
+      queryParams.eventId = projectRangeProjects.value[0]?.eventId ?? null
+      queryParams.sportItemId = null
+    }
+  }
   queryParams.status = !isPublicView.value && typeof query.status === 'string' && ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(query.status)
     ? query.status : ''
+  // 现任学院负责人进入时默认先看待审核，直接去处理任务
+  if (isCollegeView.value && userStore.isCollegeResponsible && !query.status) queryParams.status = 'PENDING'
+  if (isProjectView.value && projectRange.value === 'current' && !queryParams.status) queryParams.status = 'PENDING'
   void loadEventOptions(queryParams.eventId)
   void loadProjectOptions()
   search()
@@ -592,10 +660,26 @@ async function loadEventOptions(eventId: number | null) {
       options.push(detail.data)
     }
     if (queryParams.eventId === eventId || !eventOptions.value.length) eventOptions.value = options
+    if (isCollegeView.value) void loadCollegeEventStats()
   } catch {
     // 请求错误由全局提示处理
   } finally {
     loadingEvents.value = false
+  }
+}
+
+async function loadCollegeEventStats() {
+  const collegeEvents = eventOptions.value.filter(ev => ev.participationScope === 'COLLEGE')
+  for (const ev of collegeEvents) {
+    try {
+      const [pending, approved] = await Promise.all([
+        get<{ total: number }>('/registrations', { current: 1, size: 1, eventId: ev.id, status: 'PENDING', scope: 'COLLEGE' }),
+        get<{ total: number }>('/registrations', { current: 1, size: 1, eventId: ev.id, status: 'APPROVED', scope: 'COLLEGE' })
+      ])
+      eventReviewStats.value = { ...eventReviewStats.value, [ev.id]: { pending: pending.data?.total ?? 0, approved: approved.data?.total ?? 0 } }
+    } catch {
+      // 计数加载失败不阻塞报名列表
+    }
   }
 }
 
@@ -638,6 +722,24 @@ async function loadProjectOptions() {
   } finally {
     loadingProjects.value = false
   }
+}
+
+async function handleProjectRangeChange(value: string | number) {
+  projectRange.value = value === 'history' ? 'history' : 'current'
+  selectedIds.value = []
+  selectedProjectIds.value = []
+  queryParams.sportItemId = null
+  queryParams.status = projectRange.value === 'current' ? 'PENDING' : ''
+  queryParams.current = 1
+  const firstEventId = projectRangeProjects.value[0]?.eventId ?? null
+  if (firstEventId !== null) {
+    await handleSplitSelectEvent(firstEventId)
+    return
+  }
+  queryParams.eventId = null
+  projectSummary.value = undefined
+  tableData.value = []
+  total.value = 0
 }
 
 async function handleSplitSelectEvent(eventId: number | null) {
@@ -928,10 +1030,10 @@ async function submitReject() {
 
 .reg-status-pill {
   padding: 6px 12px;
-  border: 1px solid var(--management-border, #e1ebea);
+  border: 1px solid var(--management-border, #dde3e1);
   border-radius: 99px;
   background: #fff;
-  color: var(--management-muted, #6c8088);
+  color: var(--management-muted, #5f7078);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -940,13 +1042,13 @@ async function submitReject() {
 
 .reg-status-pill:hover {
   border-color: #9ecfc2;
-  color: var(--management-accent, #168578);
+  color: var(--management-accent, #0f766e);
 }
 
 .reg-status-pill[aria-pressed='true'] {
-  border-color: #168578;
+  border-color: #0f766e;
   background: #eaf4f2;
-  color: #168578;
+  color: #0f766e;
   font-weight: 600;
 }
 
@@ -958,7 +1060,7 @@ async function submitReject() {
   margin-bottom: 14px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: #f6faf9;
+  background: #f8f9f7;
   border: 1px solid #e2eeeb;
 }
 
@@ -996,7 +1098,7 @@ async function submitReject() {
 }
 
 .assigned-quick-chip.is-active {
-  border-color: #168578;
+  border-color: #0f766e;
   background: #e6f4f1;
   color: #12695f;
   font-weight: 600;
@@ -1035,7 +1137,7 @@ async function submitReject() {
   padding: 14px 16px;
   margin-bottom: 14px;
   border-radius: 12px;
-  background: #f6faf9;
+  background: #f8f9f7;
   border: 1px solid #e1ecea;
 }
 
@@ -1079,10 +1181,10 @@ async function submitReject() {
   font-size: 13px;
   cursor: pointer;
   transition: border-color .15s, background-color .15s, color .15s;
-  &:hover { border-color: #8bc4b6; color: #168578; }
+  &:hover { border-color: #8bc4b6; color: #0f766e; }
   &.is-active {
-    border-color: #168578;
-    background: #168578;
+    border-color: #0f766e;
+    background: #0f766e;
     color: #fff;
     font-weight: 600;
     .event-status-dot { background: #c9f2df !important; }
@@ -1107,7 +1209,7 @@ async function submitReject() {
 .reg-nav-more {
   border: 0;
   background: transparent;
-  color: #168578;
+  color: #0f766e;
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -1142,7 +1244,7 @@ async function submitReject() {
   gap: 8px 12px;
   padding: 9px 14px;
   border-radius: 10px;
-  background: #f2f8f6;
+  background: #eef7f3;
   border: 1px solid #dfece8;
 }
 
@@ -1151,7 +1253,7 @@ async function submitReject() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  strong { font-size: 14px; color: #1f3c46; }
+  strong { font-size: 14px; color: #1f2a30; }
 }
 
 .reg-group-event {
@@ -1167,7 +1269,7 @@ async function submitReject() {
 .reg-group-drill {
   border: 0;
   background: transparent;
-  color: #168578;
+  color: #0f766e;
   font: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -1196,7 +1298,7 @@ async function submitReject() {
   background: #fff;
   transition: border-color .16s, box-shadow .16s;
   &:hover { border-color: #a9d6c9; box-shadow: 0 6px 18px rgb(22 72 66 / 6%); }
-  &.is-selected { border-color: #168578; background: #f4fbf9; }
+  &.is-selected { border-color: #0f766e; background: #f4fbf9; }
   &.is-pending { border-left: 3px solid #d49a3a; }
 }
 
@@ -1223,16 +1325,42 @@ async function submitReject() {
   place-items: center;
   font-weight: 700;
   font-size: 14px;
-  color: #167b70;
-  background: #e6f4f0;
-  &.is-team { color: #365d8c; background: #e8f0fa; }
+  color: #566a73;
+  background: #eef2f4;
+  &.is-male { color: #1f5f8a; background: #e2f0fa; }
+  &.is-female { color: #96445f; background: #fbe8f0; }
+  &.is-team { color: #7a5416; background: #fbf1e2; }
+  &.is-team.is-male-team { color: #1f5f8a; background: #e2f0fa; }
+  &.is-team.is-female-team { color: #96445f; background: #fbe8f0; }
+  &.is-team.is-mixed-team { color: #35505e; background: linear-gradient(135deg, #dcecf8 0 50%, #f8deea 50% 100%); box-shadow: inset 0 0 0 1px #fff, 0 0 0 2px #bacdd8; }
   &.is-lg { width: 46px; height: 46px; font-size: 18px; border-radius: 12px; }
+}
+
+.reg-person-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.reg-person-name strong { display: inline-block; }
+.reg-detail-name { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.reg-table-members { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+
+.reg-gender-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  &.is-male { color: #1f5f8a; background: #e8f3fb; border-color: #c4dceb; }
+  &.is-female { color: #96445f; background: #fceef3; border-color: #efc9d7; }
 }
 
 .reg-person-meta {
   min-width: 0;
-  strong { display: block; font-size: 15px; color: #243b48; }
-  span { display: block; font-size: 12px; color: #7b9098; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  strong { display: block; font-size: 15px; color: #1f2a30; }
+  > span { display: block; font-size: 12px; color: #7b9098; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 .reg-card-body {
@@ -1280,13 +1408,19 @@ async function submitReject() {
 }
 
 .reg-member-chip {
+  display: inline-flex;
+  align-items: center;
   padding: 2px 8px;
   border-radius: 99px;
-  font-size: 11px;
+  font-size: 12px;
   background: #fff;
   border: 1px solid #dce7ea;
   color: #49636d;
+  &.is-male { color: #255f84; background: #edf5fb; border-color: #cfdfec; }
+  &.is-female { color: #96445f; background: #fcf1f5; border-color: #efd0db; }
 }
+
+.reg-member-sex { margin-left: 4px; font-size: 11px; font-style: normal; font-weight: 700; opacity: .82; }
 
 .reg-mode-note {
   font-size: 12px;
@@ -1335,12 +1469,12 @@ async function submitReject() {
 .reg-drawer-hero-info {
   flex: 1;
   min-width: 0;
-  h3 { margin: 0; font-size: 17px; color: #243b48; }
+  h3 { margin: 0; font-size: 17px; color: #1f2a30; }
   p { margin: 4px 0 0; font-size: 12px; color: #758a92; }
 }
 
 .reg-drawer-section {
-  h4 { margin: 0 0 12px; font-size: 14px; color: #243b48; }
+  h4 { margin: 0 0 12px; font-size: 14px; color: #1f2a30; }
 }
 
 .reg-timeline-note {
@@ -1354,5 +1488,17 @@ async function submitReject() {
   gap: 10px;
   padding-top: 12px;
   border-top: 1px solid #ebf1f1;
+}
+
+.project-registration-tabs-wrap {
+  margin-bottom: 12px;
+  padding: 0 16px;
+  border: 1px solid #e0ecea;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.project-registration-tabs :deep(.el-tabs__header) {
+  margin-bottom: 0;
 }
 </style>

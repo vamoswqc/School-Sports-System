@@ -279,7 +279,7 @@ async function review(row: RecordRow, approved: boolean) {
 }
 
 .record-kind {
-  color: #243b48;
+  color: #1f2a30;
   font-weight: 600;
 }
 
@@ -298,7 +298,7 @@ async function review(row: RecordRow, approved: boolean) {
 
 .record-score span {
   font-size: 12px;
-  color: #7c8c95;
+  color: #5f7078;
 }
 
 .record-wall-stage {
@@ -345,7 +345,7 @@ async function review(row: RecordRow, approved: boolean) {
   align-items: center;
   gap: 6px;
   font-size: 15px;
-  color: #243b48;
+  color: #1f2a30;
 }
 
 .honor-trophy {
@@ -388,12 +388,12 @@ async function review(row: RecordRow, approved: boolean) {
   justify-content: space-between;
   gap: 8px;
   font-size: 14px;
-  color: #243b48;
+  color: #1f2a30;
 }
 
 .honor-meta-label {
   font-size: 12px;
-  color: #7c8c95;
+  color: #5f7078;
 }
 
 .honor-sub-row {
